@@ -1,0 +1,62 @@
+{
+  "defaultAgent": "opencode",
+  "defaultMode": "plan",
+  "agents": {
+    "agy": {
+      "id": "agy",
+      "label": "Antigravity (agy acp)",
+      "shortLabel": "Antigravity",
+      "command": "agy",
+      "args": ["acp"],
+      "transport": "stdio",
+      "modes": ["default", "plan", "accept-edits"],
+      "accent": "#2563eb",
+      "description": "Google Antigravity CLI over Agent Client Protocol (stdio)."
+    },
+    "claude": {
+      "id": "claude",
+      "label": "Claude Code (claude-agent-acp)",
+      "shortLabel": "Claude Code",
+      "command": "claude-agent-acp",
+      "args": [],
+      "transport": "stdio",
+      "modes": ["default", "plan", "accept-edits"],
+      "accent": "#d97757",
+      "description": "Anthropic Claude Code over the official ACP adapter."
+    },
+    "codex": {
+      "id": "codex",
+      "label": "OpenAI Codex (codex-acp)",
+      "shortLabel": "Codex",
+      "command": "codex-acp",
+      "args": [],
+      "transport": "stdio",
+      "modes": ["default", "plan", "accept-edits"],
+      "accent": "#10a37f",
+      "description": "OpenAI Codex CLI over the official ACP adapter."
+    },
+    "opencode": {
+      "id": "opencode",
+      "label": "OpenCode (opencode acp)",
+      "shortLabel": "OpenCode",
+      "command": "opencode",
+      "args": ["acp"],
+      "transport": "stdio",
+      "modes": ["default", "plan", "accept-edits"],
+      "accent": "#0f766e",
+      "description": "OpenCode local ACP server with multi-provider models and reasoning effort."
+    },
+    "copilot": {
+      "id": "copilot",
+      "label": "GitHub Copilot (copilot --acp)",
+      "shortLabel": "Copilot",
+      "command": "copilot",
+      "args": ["--acp"],
+      "transport": "stdio",
+      "tcpPort": 8080,
+      "modes": ["default", "plan", "accept-edits"],
+      "accent": "#7c3aed",
+      "description": "GitHub Copilot CLI running in ACP mode."
+    }
+  }
+}

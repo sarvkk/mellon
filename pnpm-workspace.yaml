@@ -1,0 +1,6 @@
+onlyBuiltDependencies:
+  - electron
+  - sharp
+  - "@tailwindcss/oxide"
+  - esbuild
+  - unrs-resolver

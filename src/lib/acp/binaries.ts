@@ -1,0 +1,234 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
+import { isHttpAgentId } from "@/lib/llm/providers";
+
+const execFileAsync = promisify(execFile);
+
+function expandHome(input: string): string {
+  if (input.startsWith("~/")) return path.join(os.homedir(), input.slice(2));
+  return input;
+}
+
+function listDirSafe(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function t3ToolBinCandidates(toolDir: string, binName: string): string[] {
+  const root = path.join(os.homedir(), ".t3", "tools", toolDir);
+  return listDirSafe(root)
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+    .flatMap((version) => [
+      path.join(root, version, "npm", "bin", binName),
+      path.join(root, version, binName),
+    ])
+    .filter((candidate) => fs.existsSync(candidate));
+}
+
+export function t3CopilotCandidates(): string[] {
+  return t3ToolBinCandidates("github-copilot-cli", "copilot");
+}
+
+export function t3AntigravityCandidates(): string[] {
+  const root = path.join(os.homedir(), ".t3", "tools", "antigravity-acp", "linux-x64");
+  const versionsDir = path.join(root, "versions");
+  const candidates: string[] = [];
+  try {
+    const active = JSON.parse(fs.readFileSync(path.join(root, "active.json"), "utf8")) as {
+      releaseId?: string;
+    };
+    if (active.releaseId) {
+      candidates.push(path.join(versionsDir, active.releaseId, "antigravity"));
+    }
+  } catch {
+    // ignore
+  }
+  for (const version of listDirSafe(versionsDir)) {
+    candidates.push(path.join(versionsDir, version, "antigravity"));
+  }
+  return candidates.filter((candidate) => fs.existsSync(candidate));
+}
+
+function binaryCandidates(agentId: AcpAgentId): string[] {
+  const envOverride = process.env[ACP_AGENTS[agentId].envVar];
+
+  if (agentId === "copilot") {
+    // Prefer T3 Code's managed Copilot CLI before system PATH stubs (e.g. /usr/bin/copilot installer wrapper).
+    return [
+      ...(envOverride ? [envOverride] : []),
+      ...t3CopilotCandidates(),
+      expandHome("~/.local/bin/copilot"),
+      ACP_AGENTS.copilot.command,
+    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
+  }
+
+  if (agentId === "claude") {
+    return [
+      ...(envOverride ? [envOverride] : []),
+      ...t3ToolBinCandidates("claude-acp", "claude-agent-acp"),
+      expandHome("~/.local/bin/claude-agent-acp"),
+      "claude-agent-acp",
+    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
+  }
+
+  if (agentId === "codex") {
+    return [
+      ...(envOverride ? [envOverride] : []),
+      ...t3ToolBinCandidates("codex-acp", "codex-acp"),
+      expandHome("~/.local/bin/codex-acp"),
+      "codex-acp",
+    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
+  }
+
+  const fallbackPaths =
+    agentId === "agy"
+      ? ["~/local/bin/agy", "~/.local/bin/agy", ...t3AntigravityCandidates()]
+      : ["~/.opencode/bin/opencode"];
+
+  return [
+    ...(envOverride ? [envOverride] : []),
+    ...fallbackPaths.map(expandHome),
+    ACP_AGENTS[agentId].command,
+  ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
+}
+
+async function resolveOnPath(command: string): Promise<string | undefined> {
+  if (command.includes("/") || command.includes("\\")) {
+    return fs.existsSync(command) ? command : undefined;
+  }
+  const checker = process.platform === "win32" ? "where" : "which";
+  try {
+    const { stdout } = await execFileAsync(checker, [command], { timeout: 2500 });
+    const firstLine = stdout.trim().split(/\r?\n/)[0];
+    return firstLine || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function probeVersion(bin: string): Promise<string | undefined> {
+  try {
+    const { stdout, stderr } = await execFileAsync(bin, ["--version"], {
+      timeout: 5000,
+      windowsHide: true,
+    });
+    const output = `${stdout}\n${stderr}`.trim();
+    if (
+      /was not found|not found on PATH|command not found|Install GitHub Copilot CLI\?/i.test(
+        output,
+      )
+    ) {
+      return undefined;
+    }
+    const match = output.match(/\d+\.\d+(?:\.\d+)?/);
+    if (match) return match[0];
+    return output.split(/\r?\n/)[0]?.slice(0, 60) || "ready";
+  } catch {
+    // Some ACP adapters (like claude-agent-acp) don't implement --version and exit non-zero;
+    // if the file exists and is executable, treat it as installed.
+    try {
+      fs.accessSync(bin, fs.constants.X_OK);
+      return "acp";
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+export interface ResolvedAcpBinary {
+  bin: string;
+  path?: string;
+  version?: string;
+  installed: boolean;
+}
+
+const binaryCache = new Map<AcpAgentId, { at: number; value: ResolvedAcpBinary }>();
+const CACHE_TTL_MS = 15_000;
+
+async function probeLocalHttpEndpoint(): Promise<ResolvedAcpBinary> {
+  const host = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(/\/+$/, "");
+  const llamaHost = (process.env.LLAMA_CPP_URL || "http://127.0.0.1:8080/v1").replace(/\/+$/, "");
+
+  const tryUrl = async (url: string, label: string, displayPath: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 800);
+    try {
+      const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+      if (res.ok) {
+        return { bin: displayPath, path: displayPath, version: label, installed: true };
+      }
+    } catch {
+      // not running
+    } finally {
+      clearTimeout(timer);
+    }
+    return null;
+  };
+
+  const ollama = await tryUrl(`${host}/api/tags`, "ollama", host);
+  if (ollama) return ollama;
+
+  const llama = await tryUrl(`${llamaHost}/models`, "llama.cpp", llamaHost);
+  if (llama) return llama;
+
+  return { bin: host, path: host, version: "configure", installed: false };
+}
+
+export async function resolveAcpBinary(
+  agentId: AcpAgentId,
+  useCache = true,
+): Promise<ResolvedAcpBinary> {
+  if (isHttpAgentId(agentId)) {
+    if (agentId === "local") return probeLocalHttpEndpoint();
+    const hasEnvKey = Boolean(
+      process.env.OPENROUTER_API_KEY ||
+        process.env.OPENAI_API_KEY ||
+        process.env.ANTHROPIC_API_KEY ||
+        process.env.MELLON_API_KEY,
+    );
+    return {
+      bin: ACP_AGENTS.api.command,
+      path: ACP_AGENTS.api.command,
+      version: hasEnvKey ? "env key" : "custom",
+      installed: true,
+    };
+  }
+
+  const cached = binaryCache.get(agentId);
+  if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+
+  let resolved: ResolvedAcpBinary = { bin: ACP_AGENTS[agentId].command, installed: false };
+  for (const candidate of binaryCandidates(agentId)) {
+    const resolvedPath = await resolveOnPath(candidate);
+    if (!resolvedPath) continue;
+    const version = await probeVersion(resolvedPath);
+    if (!version) continue;
+    resolved = { bin: resolvedPath, path: resolvedPath, version, installed: true };
+    break;
+  }
+
+  binaryCache.set(agentId, { at: Date.now(), value: resolved });
+  return resolved;
+}
+
+export async function detectInstalledAcpAgents(): Promise<AcpBinaryStatus[]> {
+  return Promise.all(
+    ACP_AGENT_IDS.map(async (id) => {
+      const resolved = await resolveAcpBinary(id, false);
+      return {
+        id,
+        command: ACP_AGENTS[id].command,
+        installed: resolved.installed,
+        path: resolved.path,
+        version: resolved.version,
+      };
+    }),
+  );
+}
