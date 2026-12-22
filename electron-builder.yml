@@ -1,0 +1,43 @@
+appId: dev.mellon.app
+productName: Mellon
+copyright: Copyright © 2026 sarvkk
+
+directories:
+  output: release
+  buildResources: public/brand
+
+# The app ships Next's standalone server (`.next/standalone`, produced by
+# `pnpm build`). The Electron launcher runs `node .next/standalone/server.js`
+# and expects a normal on-disk layout, so asar stays off.
+asar: false
+npmRebuild: false
+
+files:
+  - electron/**
+  - .next/standalone/**
+  - package.json
+  - "!**/*.map"
+  - "!**/{test,tests,__tests__,coverage,example,examples}/**"
+  # Root node_modules is build tooling only; the standalone bundle carries its
+  # own traced copy under .next/standalone/node_modules.
+  - "!node_modules/**"
+
+artifactName: ${productName}-${version}-${arch}.${ext}
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Education
+  icon: public/brand/app-icon.png
+  syncDesktopName: true
+  maintainer: sarvkk <sarvkk@users.noreply.github.com>
+  synopsis: Active learning workbench for local coding agents
+  description: >-
+    Mellon turns local coding and reasoning agents into structured tutors that
+    ask for your reasoning before giving full answers.
+
+publish:
+  provider: github
+  owner: sarvkk
+  repo: mellon

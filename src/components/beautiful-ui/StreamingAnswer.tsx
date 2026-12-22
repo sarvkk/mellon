@@ -9,14 +9,16 @@ import rehypeHighlight from "rehype-highlight";
 import { ExternalLink, Copy, Check, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import type { SourceLink } from "@/lib/acp/protocol";
+import { stripConceptsBlock } from "@/lib/knowledge-graph";
 
 /**
  * Converts LaTeX \( ... \) and \[ ... \] delimiters to $...$ / $$...$$ outside code blocks
  * so both standard LaTeX delimiters and Markdown dollar delimiters render cleanly via KaTeX.
  */
 function preprocessMarkdown(raw: string, isStreaming: boolean): string {
+  const cleanedRaw = stripConceptsBlock(raw);
   // Split out fenced code blocks so we never alter code contents
-  const parts = raw.split(/(```[\s\S]*?(?:```|$))/g);
+  const parts = cleanedRaw.split(/(```[\s\S]*?(?:```|$))/g);
   let out = parts
     .map((segment) => {
       if (segment.startsWith("```")) return segment;
@@ -115,7 +117,119 @@ const REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
   [rehypeHighlight, { detect: true, ignoreMissing: true }],
 ];
 
-export function StreamingAnswer({
+const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
+  h1: ({ children }) => (
+    <h1 className="pt-3 text-[19px] font-semibold tracking-tight text-ink">{children}</h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="pt-2.5 text-[17px] font-semibold tracking-tight text-ink">{children}</h2>
+  ),
+  h3: ({ children }) => <h3 className="pt-2 text-[15px] font-semibold text-ink">{children}</h3>,
+  h4: ({ children }) => <h4 className="pt-1.5 text-[14px] font-semibold text-ink">{children}</h4>,
+  p: ({ children }) => <p className="leading-7 text-ink">{children}</p>,
+  ul: ({ children }) => (
+    <ul className="list-disc space-y-1 pl-5 marker:text-dim">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal space-y-1 pl-5 marker:text-dim">{children}</ol>
+  ),
+  li: ({ children }) => <li className="leading-7 text-ink">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-brand pl-3.5 text-[14px] leading-6 text-dim">
+      {children}
+    </blockquote>
+  ),
+  hr: () => <hr className="my-4 border-line" />,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-brand underline decoration-brand/40 underline-offset-4 transition-colors hover:decoration-brand"
+    >
+      {children}
+    </a>
+  ),
+  table: ({ children }) => (
+    <div className="my-3 overflow-x-auto rounded-lg border border-line">
+      <table className="w-full border-collapse text-left text-[13px]">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="border-b border-line bg-panel-2/60 text-[12px] font-medium text-dim">
+      {children}
+    </thead>
+  ),
+  tbody: ({ children }) => <tbody className="divide-y divide-line">{children}</tbody>,
+  th: ({ children }) => <th className="px-3 py-2 font-medium text-ink">{children}</th>,
+  td: ({ children }) => <td className="px-3 py-2 text-ink">{children}</td>,
+  pre: ({ children }) => {
+    const child = React.Children.toArray(children)[0];
+    let language = "";
+    let codeText = "";
+    if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)) {
+      const cls = child.props.className || "";
+      const match = cls.match(/language-([\w+-]+)/);
+      if (match) language = match[1];
+      codeText = extractText(child.props.children).replace(/\n$/, "");
+    } else {
+      codeText = extractText(children).replace(/\n$/, "");
+    }
+    return (
+      <CodeBlock language={language} codeText={codeText}>
+        {children}
+      </CodeBlock>
+    );
+  },
+  code: ({ className, children, ...props }) => {
+    const isBlock = Boolean(className && /(?:language-|hljs)/.test(className));
+    if (isBlock) {
+      return (
+        <code className={className} {...props}>
+          {children}
+        </code>
+      );
+    }
+    return (
+      <code
+        className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[0.86em] text-ink"
+        {...props}
+      >
+        {children}
+      </code>
+    );
+  },
+};
+
+const MarkdownBody = React.memo(function MarkdownBody({
+  markdown,
+  isStreaming,
+}: {
+  markdown: string;
+  isStreaming: boolean;
+}) {
+  const processed = React.useMemo(
+    () => (markdown ? preprocessMarkdown(markdown, isStreaming) : ""),
+    [markdown, isStreaming],
+  );
+
+  return (
+    <div className="space-y-3 text-[14.5px] leading-7 text-ink">
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={MARKDOWN_COMPONENTS}
+      >
+        {processed}
+      </ReactMarkdown>
+      {isStreaming && (
+        <span className="inline-block h-4 w-[2px] animate-pulse bg-brand align-middle" />
+      )}
+    </div>
+  );
+});
+
+export const StreamingAnswer = React.memo(function StreamingAnswer({
   markdown,
   sources,
   followUps,
@@ -130,11 +244,6 @@ export function StreamingAnswer({
 }) {
   const [selectedText, setSelectedText] = React.useState("");
 
-  const processed = React.useMemo(
-    () => (markdown ? preprocessMarkdown(markdown, isStreaming) : ""),
-    [markdown, isStreaming],
-  );
-
   if (!markdown) return null;
 
   const handleMouseUp = () => {
@@ -143,111 +252,8 @@ export function StreamingAnswer({
   };
 
   return (
-    <div className="space-y-4" onMouseUp={handleMouseUp}>
-      <div className="space-y-3 text-[14.5px] leading-7 text-ink">
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={REHYPE_PLUGINS}
-          components={{
-            h1: ({ children }) => (
-              <h1 className="pt-3 text-[19px] font-semibold tracking-tight text-ink">
-                {children}
-              </h1>
-            ),
-            h2: ({ children }) => (
-              <h2 className="pt-2.5 text-[17px] font-semibold tracking-tight text-ink">
-                {children}
-              </h2>
-            ),
-            h3: ({ children }) => (
-              <h3 className="pt-2 text-[15px] font-semibold text-ink">{children}</h3>
-            ),
-            h4: ({ children }) => (
-              <h4 className="pt-1.5 text-[14px] font-semibold text-ink">{children}</h4>
-            ),
-            p: ({ children }) => <p className="leading-7 text-ink">{children}</p>,
-            ul: ({ children }) => (
-              <ul className="list-disc space-y-1 pl-5 marker:text-dim">{children}</ul>
-            ),
-            ol: ({ children }) => (
-              <ol className="list-decimal space-y-1 pl-5 marker:text-dim">{children}</ol>
-            ),
-            li: ({ children }) => <li className="leading-7 text-ink">{children}</li>,
-            blockquote: ({ children }) => (
-              <blockquote className="border-l-2 border-brand pl-3.5 text-[14px] leading-6 text-dim">
-                {children}
-              </blockquote>
-            ),
-            hr: () => <hr className="my-4 border-line" />,
-            a: ({ href, children }) => (
-              <a
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="text-brand underline decoration-brand/40 underline-offset-4 transition-colors hover:decoration-brand"
-              >
-                {children}
-              </a>
-            ),
-            table: ({ children }) => (
-              <div className="my-3 overflow-x-auto rounded-lg border border-line">
-                <table className="w-full border-collapse text-left text-[13px]">{children}</table>
-              </div>
-            ),
-            thead: ({ children }) => (
-              <thead className="border-b border-line bg-panel-2/60 text-[12px] font-medium text-dim">
-                {children}
-              </thead>
-            ),
-            tbody: ({ children }) => <tbody className="divide-y divide-line">{children}</tbody>,
-            th: ({ children }) => <th className="px-3 py-2 font-medium text-ink">{children}</th>,
-            td: ({ children }) => <td className="px-3 py-2 text-ink">{children}</td>,
-            pre: ({ children }) => {
-              const child = React.Children.toArray(children)[0];
-              let language = "";
-              let codeText = "";
-              if (
-                React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)
-              ) {
-                const cls = child.props.className || "";
-                const match = cls.match(/language-([\w+-]+)/);
-                if (match) language = match[1];
-                codeText = extractText(child.props.children).replace(/\n$/, "");
-              } else {
-                codeText = extractText(children).replace(/\n$/, "");
-              }
-              return (
-                <CodeBlock language={language} codeText={codeText}>
-                  {children}
-                </CodeBlock>
-              );
-            },
-            code: ({ className, children, ...props }) => {
-              const isBlock = Boolean(className && /(?:language-|hljs)/.test(className));
-              if (isBlock) {
-                return (
-                  <code className={className} {...props}>
-                    {children}
-                  </code>
-                );
-              }
-              return (
-                <code
-                  className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[0.86em] text-ink"
-                  {...props}
-                >
-                  {children}
-                </code>
-              );
-            },
-          }}
-        >
-          {processed}
-        </ReactMarkdown>
-        {isStreaming && (
-          <span className="inline-block h-4 w-[2px] animate-pulse bg-brand align-middle" />
-        )}
-      </div>
+    <div className="space-y-4" aria-live={isStreaming ? "polite" : "off"} onMouseUp={handleMouseUp}>
+      <MarkdownBody markdown={markdown} isStreaming={isStreaming} />
 
       {selectedText && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel-2 px-2.5 py-1.5 text-xs">
@@ -298,8 +304,10 @@ export function StreamingAnswer({
           <button
             type="button"
             onClick={() => {
-              navigator.clipboard.writeText(markdown);
-              toast.success("Lesson copied as Markdown.");
+              navigator.clipboard.writeText(stripConceptsBlock(markdown)).then(
+                () => toast.success("Lesson copied as Markdown."),
+                () => toast.error("Could not copy lesson."),
+              );
             }}
             className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
           >
@@ -329,4 +337,4 @@ export function StreamingAnswer({
       )}
     </div>
   );
-}
+});

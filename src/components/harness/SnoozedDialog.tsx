@@ -32,12 +32,14 @@ export function SnoozedDialog({
   onOpenChange,
   sessions,
   onWakeSession,
+  onRescheduleSession,
   onDeleteSession,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sessions: StudySessionSummary[];
   onWakeSession: (id: string) => void;
+  onRescheduleSession?: (id: string, until: string) => void;
   onDeleteSession: (id: string) => void;
 }) {
   const [nowMs, setNowMs] = React.useState(() => Date.now());
@@ -120,6 +122,30 @@ export function SnoozedDialog({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {onRescheduleSession && (
+                        <div className="hidden items-center gap-0.5 sm:flex">
+                          {[
+                            ["1d", 1],
+                            ["3d", 3],
+                            ["7d", 7],
+                          ].map(([label, days]) => (
+                            <button
+                              key={String(label)}
+                              type="button"
+                              title={`Reschedule review in ${label}`}
+                              onClick={() =>
+                                onRescheduleSession(
+                                  s.id,
+                                  new Date(Date.now() + Number(days) * 86_400_000).toISOString(),
+                                )
+                              }
+                              className="rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[10px] text-dim transition-colors hover:border-line-strong hover:text-ink"
+                            >
+                              +{label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <Button
                         type="button"
                         variant="outline"

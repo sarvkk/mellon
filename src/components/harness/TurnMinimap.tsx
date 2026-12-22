@@ -21,17 +21,19 @@ export function TurnMinimap({
     top: number;
   } | null>(null);
   const railRef = React.useRef<HTMLDivElement | null>(null);
+  const turnIdsKey = turns.map((t) => t.id).join("|");
 
   React.useEffect(() => {
-    if (turns.length === 0) {
+    if (!turnIdsKey) {
       setActiveId(null);
       return;
     }
     const root = scrollRootRef.current;
     if (!root) return;
 
-    const elements = turns
-      .map((t) => document.getElementById(`turn-${t.id}`))
+    const elements = turnIdsKey
+      .split("|")
+      .map((id) => document.getElementById(`turn-${id}`))
       .filter((el): el is HTMLElement => el !== null);
 
     if (elements.length === 0) return;
@@ -55,7 +57,7 @@ export function TurnMinimap({
 
     for (const el of elements) observer.observe(el);
     return () => observer.disconnect();
-  }, [turns, scrollRootRef]);
+  }, [turnIdsKey, scrollRootRef]);
 
   if (turns.length < 2) return null;
 
@@ -93,7 +95,7 @@ export function TurnMinimap({
                 });
               }}
               aria-label={`Jump to prompt ${index + 1}`}
-              className="group flex h-2.5 items-center py-1 pr-2 outline-none"
+              className="group flex h-2.5 items-center rounded-sm py-1 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
             >
               <span
                 className={cn(

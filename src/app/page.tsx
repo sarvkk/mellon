@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpRight, Clock3, Copy, Paperclip, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Clock3, Copy, GitFork, Network, Paperclip, RefreshCw, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import {
   SidebarNav,
@@ -15,6 +15,10 @@ import { ThinkingTrace } from "@/components/beautiful-ui/ThinkingTrace";
 import { ToolChips } from "@/components/beautiful-ui/ToolChips";
 import { TaskPlan } from "@/components/beautiful-ui/TaskPlan";
 import { StreamingAnswer } from "@/components/beautiful-ui/StreamingAnswer";
+import {
+  PermissionApprovalCard,
+  type PermissionRequestItem,
+} from "@/components/beautiful-ui/ApprovalCard";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
 import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { CommandPalette } from "@/components/harness/CommandPalette";
@@ -26,9 +30,29 @@ import {
   formatCost,
   formatTokens,
 } from "@/components/harness/UsageDialog";
-import { SettingsSheet } from "@/components/harness/SettingsSheet";
+import { SettingsSheet, THEME_CHANGE_EVENT } from "@/components/harness/SettingsSheet";
 import { SetupModal } from "@/components/harness/SetupModal";
 import { SnoozedDialog } from "@/components/harness/SnoozedDialog";
+import { NotesDrawer } from "@/components/harness/NotesDrawer";
+import { OnboardingModal } from "@/components/harness/OnboardingModal";
+import { KnowledgeGraphDialog } from "@/components/harness/KnowledgeGraphDialog";
+import { ErrorBoundary } from "@/components/harness/ErrorBoundary";
+import { formatTrackAsMarkdown, slugifyFilename } from "@/lib/track-export";
+import {
+  DEFAULT_LEARNER_PROFILE,
+  compileLearnerSystemPrompt,
+  loadLearnerProfile,
+  saveLearnerProfile,
+  type LearnerProfile,
+} from "@/lib/learner-profile";
+import {
+  EMPTY_KNOWLEDGE_GRAPH,
+  extractConceptsFromAnswer,
+  loadKnowledgeGraph,
+  mergeConceptsIntoGraph,
+  saveKnowledgeGraph,
+  type KnowledgeGraphData,
+} from "@/lib/knowledge-graph";
 import {
   ACP_AGENT_IDS,
   ACP_AGENTS,
@@ -125,6 +149,8 @@ export default function MellonPage() {
     ACP_AGENT_IDS.map((id) => ({ id, command: ACP_AGENTS[id].command, installed: false })),
   );
   const [statusLoaded, setStatusLoaded] = React.useState(false);
+  const [statusError, setStatusError] = React.useState(false);
+  const [isNearBottom, setIsNearBottom] = React.useState(true);
   const [rechecking, setRechecking] = React.useState(false);
   const [probeErrors, setProbeErrors] = React.useState<Partial<Record<AcpAgentId, string>>>({});
   const [cwd, setCwd] = React.useState("");
@@ -149,16 +175,28 @@ export default function MellonPage() {
   const [usageOpen, setUsageOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [snoozedOpen, setSnoozedOpen] = React.useState(false);
+  const [notesOpen, setNotesOpen] = React.useState(false);
   const [setupOpen, setSetupOpen] = React.useState(false);
+  const [onboardingOpen, setOnboardingOpen] = React.useState(false);
+  const [graphOpen, setGraphOpen] = React.useState(false);
+  const [graphScope, setGraphScope] = React.useState<"track" | "all">("all");
+  const [learnerProfile, setLearnerProfile] = React.useState<LearnerProfile>(DEFAULT_LEARNER_PROFILE);
+  const [knowledgeGraph, setKnowledgeGraph] = React.useState<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [modelPickerOpen, setModelPickerOpen] = React.useState(false);
   const [httpProviders, setHttpProviders] = React.useState<
     Record<HttpProviderId, HttpProviderConfig>
   >(DEFAULT_HTTP_PROVIDERS);
   const [keybinds, setKeybinds] = React.useState<KeybindConfig>(DEFAULT_KEYBIND_CONFIG);
+  const [pendingPermissions, setPendingPermissions] = React.useState<
+    Record<string, PermissionRequestItem[]>
+  >({});
   const promptTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const feedScrollRef = React.useRef<HTMLDivElement | null>(null);
-  const abortControllerRef = React.useRef<AbortController | null>(null);
+  const abortControllersRef = React.useRef<
+    Map<string, { controller: AbortController; agentId: AcpAgentId; cwd?: string }>
+  >(new Map());
+  const quotaWarnedRef = React.useRef(false);
   const probedAgentsRef = React.useRef<Set<AcpAgentId>>(new Set());
 
   // Restore persisted learning tracks (client only).
@@ -293,34 +331,107 @@ export default function MellonPage() {
       // ignore corrupted projects config
     }
     setKeybinds(loadKeybindConfig());
+    const localProfile = loadLearnerProfile();
+    setLearnerProfile(localProfile);
+    if (localProfile.defaultMode) setLearningMode(localProfile.defaultMode);
+    setKnowledgeGraph(loadKnowledgeGraph());
     setHydrated(true);
+
+    fetch("/api/profile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { profile?: LearnerProfile | null } | null) => {
+        if (data?.profile) {
+          setLearnerProfile(data.profile);
+          saveLearnerProfile(data.profile);
+          if (data.profile.defaultMode) setLearningMode(data.profile.defaultMode);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/knowledge-graph")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { graph?: KnowledgeGraphData } | null) => {
+        if (data?.graph && Array.isArray(data.graph.nodes) && data.graph.nodes.length > 0) {
+          setKnowledgeGraph(data.graph);
+          saveKnowledgeGraph(data.graph);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  // Persist heavy track/turn history only when sessions, turns, or settings change (never on keystrokes).
+  // Ensure previously saved projects from localStorage are registered in the server allowlist.
+  const syncedProjectsRef = React.useRef(false);
   React.useEffect(() => {
-    if (!hydrated) return;
-    const trimmedTurns: Record<string, HarnessTurn[]> = {};
-    for (const [trackId, list] of Object.entries(turnsByTrack)) {
-      trimmedTurns[trackId] = list.map((t) => ({
-        ...t,
-        isStreaming: false,
-        rawWireEvents: t.rawWireEvents.slice(-200),
-      }));
+    if (!hydrated || syncedProjectsRef.current || projects.length === 0) return;
+    syncedProjectsRef.current = true;
+    for (const proj of projects) {
+      fetch("/api/projects/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: proj.path }),
+      }).catch(() => {
+        // best-effort registration
+      });
     }
-    try {
-      const payload: PersistedState = {
-        sessions,
-        activeSessionId,
-        turnsByTrack: trimmedTurns,
-        selectedModels,
-        selectedEfforts,
-        showCalibration,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // storage full or unavailable; keep in-memory session
-    }
-  }, [hydrated, sessions, activeSessionId, turnsByTrack, selectedModels, selectedEfforts, showCalibration]);
+  }, [hydrated, projects]);
+
+  const anyStreaming = React.useMemo(
+    () => Object.values(turnsByTrack).some((list) => list.some((t) => t.isStreaming)),
+    [turnsByTrack],
+  );
+
+  // Persist heavy track/turn history debounced when idle (never at 10 Hz during streaming,
+  // and never storing multi-megabyte base64 attachment blobs in localStorage).
+  React.useEffect(() => {
+    if (!hydrated || anyStreaming) return;
+    const handle = window.setTimeout(() => {
+      const trimmedTurns: Record<string, HarnessTurn[]> = {};
+      for (const [trackId, list] of Object.entries(turnsByTrack)) {
+        trimmedTurns[trackId] = list.map((t) => ({
+          ...t,
+          isStreaming: false,
+          elapsedSeconds: Math.round(t.elapsedSeconds * 10) / 10,
+          attachments: t.attachments?.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            size: a.size,
+            data: "",
+          })),
+          rawWireEvents: Array.isArray(t.rawWireEvents) ? t.rawWireEvents.slice(-200) : [],
+        }));
+      }
+      try {
+        const payload: PersistedState = {
+          sessions,
+          activeSessionId,
+          turnsByTrack: trimmedTurns,
+          selectedModels,
+          selectedEfforts,
+          showCalibration,
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (err) {
+        if (
+          !quotaWarnedRef.current &&
+          err instanceof DOMException &&
+          (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED")
+        ) {
+          quotaWarnedRef.current = true;
+          toast.error("Browser storage is full — delete old tracks to keep saving history.");
+        }
+      }
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [
+    hydrated,
+    anyStreaming,
+    sessions,
+    activeSessionId,
+    turnsByTrack,
+    selectedModels,
+    selectedEfforts,
+    showCalibration,
+  ]);
 
   // Persist lightweight drafts separately and flush any in-flight typing on page close.
   const saveDraftsNow = React.useCallback(
@@ -364,14 +475,45 @@ export default function MellonPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [saveDraftsNow]);
 
+  const handleLearnerProfileChange = React.useCallback((next: LearnerProfile) => {
+    const updated = { ...next, updatedAt: new Date().toISOString() };
+    setLearnerProfile(updated);
+    saveLearnerProfile(updated);
+    if (updated.defaultMode) setLearningMode(updated.defaultMode);
+    fetch("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile: updated }),
+    }).catch(() => {});
+  }, []);
+
+  const handleUpdateKnowledgeGraph = React.useCallback((next: KnowledgeGraphData) => {
+    setKnowledgeGraph(next);
+    saveKnowledgeGraph(next);
+    fetch("/api/knowledge-graph", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ graph: next }),
+    }).catch(() => {});
+  }, []);
+
+  const knowledgeGraphRef = React.useRef(knowledgeGraph);
+  knowledgeGraphRef.current = knowledgeGraph;
+
   React.useEffect(() => {
-    if (hydrated && showCalibration) setSetupOpen(true);
-  }, [hydrated, showCalibration]);
+    if (hydrated && !learnerProfile.onboardingCompleted) {
+      setOnboardingOpen(true);
+    }
+  }, [hydrated, learnerProfile.onboardingCompleted]);
 
   const refreshAgentStatuses = React.useCallback((autoPickInstalled = false) => {
     setRechecking(true);
+    setStatusError(false);
     fetch("/api/acp/status")
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((data) => {
         if (Array.isArray(data.agents)) {
           const list = data.agents as AcpBinaryStatus[];
@@ -388,7 +530,7 @@ export default function MellonPage() {
         if (data.cwd) setCwd(data.cwd);
       })
       .catch(() => {
-        // ignore transient errors
+        setStatusError(true);
       })
       .finally(() => {
         setStatusLoaded(true);
@@ -431,7 +573,6 @@ export default function MellonPage() {
         }
         return updated;
       });
-      probedAgentsRef.current.delete(id);
       if (next.customModel?.trim()) {
         setSelectedModels((prev) => ({ ...prev, [id]: next.customModel!.trim() }));
       }
@@ -564,10 +705,21 @@ export default function MellonPage() {
 
   const handleRemoveProject = React.useCallback(
     (id: string) => {
+      const removed = projects.find((p) => p.id === id);
+      const prevProjects = projects;
+      const prevActive = activeProjectId;
       const nextList = projects.filter((p) => p.id !== id);
       const nextActive = activeProjectId === id ? null : activeProjectId;
       persistProjects(nextList, nextActive);
-      toast("Project removed.");
+      toast(removed ? `Removed project "${removed.name}".` : "Project removed.", {
+        duration: 6000,
+        action: removed
+          ? {
+              label: "Undo",
+              onClick: () => persistProjects(prevProjects, prevActive),
+            }
+          : undefined,
+      });
     },
     [projects, activeProjectId, persistProjects],
   );
@@ -688,6 +840,10 @@ export default function MellonPage() {
     const agentForTurn = agentId;
     const isDraft = !activeSessionId || !sessions.some((s) => s.id === activeSessionId);
     const trackId = isDraft ? `track-${Date.now()}` : activeSessionId;
+    if (!isDraft && abortControllersRef.current.has(trackId)) {
+      toast("A turn is already running on this track.");
+      return;
+    }
     const turnId = `turn-${Date.now()}`;
     const modelForTurn =
       selectedModels[agentForTurn] ||
@@ -773,10 +929,15 @@ export default function MellonPage() {
       );
     }, 100);
 
-    try {
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+    const controller = new AbortController();
+    const cwdForTurn = effectiveCwd || undefined;
+    abortControllersRef.current.set(trackId, {
+      controller,
+      agentId: agentForTurn,
+      cwd: cwdForTurn,
+    });
 
+    try {
       const res = await fetch("/api/acp/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -790,7 +951,8 @@ export default function MellonPage() {
           model: modelForTurn,
           effort: effortForTurn,
           attachments,
-          cwd: effectiveCwd || undefined,
+          cwd: cwdForTurn,
+          learnerPrompt: compileLearnerSystemPrompt(learnerProfile),
           providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
           history: isHttpAgentId(agentForTurn)
             ? (turnsByTrack[trackId] ?? []).map((t) => ({
@@ -801,11 +963,32 @@ export default function MellonPage() {
         }),
       });
 
+      if (!res.ok) {
+        let errMessage = `HTTP ${res.status} ${res.statusText}`;
+        try {
+          const text = await res.text();
+          if (text) {
+            try {
+              const parsed = JSON.parse(text) as { error?: string; message?: string };
+              errMessage = parsed.error || parsed.message || text.slice(0, 300);
+            } catch {
+              errMessage = text.slice(0, 300);
+            }
+          }
+        } catch {
+          // keep status message
+        }
+        throw new Error(errMessage);
+      }
+
       if (!res.body) throw new Error("No response stream returned");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let receivedDone = false;
+      let receivedError = false;
+      let accumulatedAnswer = "";
 
       while (true) {
         const { value, done } = await reader.read();
@@ -820,7 +1003,42 @@ export default function MellonPage() {
           const dataMatch = frame.match(/^data:\s*(.+)$/m);
           if (!eventMatch || !dataMatch) continue;
           const eventName = eventMatch[1].trim();
-          const data = JSON.parse(dataMatch[1]);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          let data: any;
+          try {
+            data = JSON.parse(dataMatch[1]);
+          } catch {
+            continue;
+          }
+
+          if (eventName === "permission") {
+            const perm = data as PermissionRequestItem;
+            if (perm?.requestId) {
+              setPendingPermissions((prev) => ({
+                ...prev,
+                [turnId]: [...(prev[turnId] ?? []), perm],
+              }));
+            }
+            continue;
+          }
+
+          if (eventName === "delta" && typeof data?.text === "string") {
+            accumulatedAnswer += data.text;
+          }
+          if (eventName === "done") {
+            receivedDone = true;
+            const { extracted } = extractConceptsFromAnswer(accumulatedAnswer);
+            if (extracted) {
+              const merged = mergeConceptsIntoGraph(knowledgeGraphRef.current, extracted, {
+                trackId,
+                turnId,
+                mode: modeToUse,
+                projectId: activeProject?.id,
+              });
+              handleUpdateKnowledgeGraph(merged);
+            }
+          }
+          if (eventName === "error") receivedError = true;
 
           if (eventName === "session") {
             const info = data as AcpSessionInfo;
@@ -914,17 +1132,42 @@ export default function MellonPage() {
         }
       }
 
+      if (!receivedDone && !receivedError && !controller.signal.aborted) {
+        throw new Error("Connection closed before the agent finished responding.");
+      }
+
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         toast("Stopped current turn.");
       } else {
-        toast.error(err instanceof Error ? err.message : "Failed to run ACP turn");
+        const message = err instanceof Error ? err.message : "Failed to run ACP turn";
+        toast.error(message);
+        updateTrackTurns(trackId, (prev) =>
+          prev.map((t) =>
+            t.id === turnId
+              ? {
+                  ...t,
+                  isStreaming: false,
+                  answerMarkdown: t.answerMarkdown || `Error: ${message}`,
+                }
+              : t,
+          ),
+        );
       }
       updateTrackTurns(trackId, (prev) =>
         prev.map((t) => (t.id === turnId ? { ...t, isStreaming: false } : t)),
       );
     } finally {
-      abortControllerRef.current = null;
+      const currentEntry = abortControllersRef.current.get(trackId);
+      if (currentEntry?.controller === controller) {
+        abortControllersRef.current.delete(trackId);
+      }
+      setPendingPermissions((prev) => {
+        if (!(turnId in prev)) return prev;
+        const next = { ...prev };
+        delete next[turnId];
+        return next;
+      });
       window.clearInterval(timer);
       updateTrackTurns(trackId, (prev) =>
         prev.map((t) => (t.id === turnId ? { ...t, isStreaming: false } : t)),
@@ -932,8 +1175,55 @@ export default function MellonPage() {
     }
   };
 
+  const runPromptRef = React.useRef(runPrompt);
+  runPromptRef.current = runPrompt;
+
+  const handleFollowUp = React.useCallback((q: string) => {
+    void runPromptRef.current(q);
+  }, []);
+
+  const handleResolvePermission = React.useCallback(
+    async (turnId: string, requestId: string, optionId: string | null) => {
+      setPendingPermissions((prev) => {
+        const list = (prev[turnId] ?? []).filter((item) => item.requestId !== requestId);
+        const next = { ...prev };
+        if (list.length > 0) next[turnId] = list;
+        else delete next[turnId];
+        return next;
+      });
+      try {
+        const res = await fetch("/api/acp/permission", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId, optionId }),
+        });
+        if (!res.ok) {
+          toast.error("Permission request expired.");
+        }
+      } catch {
+        toast.error("Failed to send permission decision.");
+      }
+    },
+    [],
+  );
+
   const stopActiveTurn = () => {
-    abortControllerRef.current?.abort();
+    const entry = activeSessionId ? abortControllersRef.current.get(activeSessionId) : undefined;
+    if (entry) {
+      entry.controller.abort();
+      fetch("/api/acp/abort", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId: entry.agentId,
+          trackId: activeSessionId,
+          cwd: entry.cwd,
+        }),
+      }).catch(() => {
+        // best-effort cancel
+      });
+      return;
+    }
     if (!activeSessionId) return;
     fetch("/api/acp/abort", {
       method: "POST",
@@ -1252,6 +1542,12 @@ export default function MellonPage() {
   };
 
   const onDeleteSession = (id: string) => {
+    const deletedSession = sessions.find((s) => s.id === id);
+    const deletedIndex = sessions.findIndex((s) => s.id === id);
+    const deletedTurns = turnsByTrack[id];
+    const deletedDraft = draftsByTrack[id];
+    const wasActive = activeSessionId === id;
+
     setSessions((prev) => prev.filter((s) => s.id !== id));
     setTurnsByTrack((prev) => {
       const next = { ...prev };
@@ -1264,9 +1560,104 @@ export default function MellonPage() {
       delete next[id];
       return next;
     });
-    if (activeSessionId === id) selectNextActiveSession(id);
-    toast("Track deleted.");
+    if (wasActive) selectNextActiveSession(id);
+    toast(deletedSession ? `Deleted "${deletedSession.title}".` : "Track deleted.", {
+      duration: 6000,
+      action: deletedSession
+        ? {
+            label: "Undo",
+            onClick: () => {
+              setSessions((prev) => {
+                if (prev.some((s) => s.id === deletedSession.id)) return prev;
+                const copy = prev.slice();
+                copy.splice(Math.min(Math.max(0, deletedIndex), copy.length), 0, deletedSession);
+                return copy;
+              });
+              if (deletedTurns) {
+                setTurnsByTrack((prev) => ({ ...prev, [id]: deletedTurns }));
+              }
+              if (deletedDraft !== undefined) {
+                setDraftsByTrack((prev) => ({ ...prev, [id]: deletedDraft }));
+              }
+              if (wasActive) setActiveSessionId(id);
+            },
+          }
+        : undefined,
+    });
   };
+
+  const handleFeedScroll = React.useCallback(() => {
+    const el = feedScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsNearBottom(distanceFromBottom < 96);
+  }, []);
+
+  const scrollToBottom = React.useCallback((behavior: ScrollBehavior = "smooth") => {
+    const el = feedScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+    setIsNearBottom(true);
+  }, []);
+
+  const lastTurnTextLength = turns.length > 0 ? turns[turns.length - 1].answerMarkdown.length : 0;
+  React.useEffect(() => {
+    if (!isNearBottom || turns.length === 0) return;
+    const el = feedScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [isNearBottom, turns.length, lastTurnTextLength]);
+
+  React.useEffect(() => {
+    setIsNearBottom(true);
+  }, [activeSessionId]);
+
+  const exportActiveTrackMarkdown = React.useCallback(() => {
+    if (!activeSessionId || turns.length === 0) return;
+    const session = sessions.find((s) => s.id === activeSessionId);
+    const title = session?.title || "Mellon Study Track";
+    const markdown = formatTrackAsMarkdown(title, turns);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const slug = slugifyFilename(title);
+    a.href = url;
+    a.download = `${slug}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${slug}.md`);
+  }, [activeSessionId, sessions, turns]);
+
+  const forkFromTurn = React.useCallback(
+    (turnIndex: number) => {
+      if (!activeSessionId) return;
+      const sourceSession = sessions.find((s) => s.id === activeSessionId);
+      const slicedTurns = turns.slice(0, turnIndex + 1).map((t) => ({
+        ...t,
+        isStreaming: false,
+      }));
+      if (slicedTurns.length === 0) return;
+      const forkId = `track-${Date.now()}`;
+      const baseTitle = sourceSession?.title || "Track";
+      const forkTitle = baseTitle.endsWith("(fork)") ? baseTitle : `${baseTitle} (fork)`;
+      setSessions((prev) => [
+        {
+          id: forkId,
+          title: forkTitle,
+          agentId,
+          updatedAt: "Just now",
+          projectId: sourceSession?.projectId ?? activeProject?.id,
+        },
+        ...prev,
+      ]);
+      setTurnsByTrack((prev) => ({ ...prev, [forkId]: slicedTurns }));
+      setActiveSessionId(forkId);
+      toast.success(`Forked into "${forkTitle}".`);
+    },
+    [activeSessionId, sessions, turns, agentId, activeProject],
+  );
 
   const handleRecheck = () => {
     probedAgentsRef.current.clear();
@@ -1285,7 +1676,7 @@ export default function MellonPage() {
   const activeStatus = agentStatuses.find((a) => a.id === agentId);
   const installedRuntimes = agentStatuses.filter((a) => a.installed);
   const activeProbeError = probeErrors[agentId];
-  const needsInstall = statusLoaded && !activeStatus?.installed;
+  const needsInstall = statusLoaded && !statusError && !activeStatus?.installed;
   const needsAuth =
     statusLoaded &&
     Boolean(activeStatus?.installed) &&
@@ -1316,17 +1707,30 @@ export default function MellonPage() {
     const toggleQuickTheme = () => {
       const root = document.documentElement;
       const nextDark = !root.classList.contains("dark");
+      const nextMode = nextDark ? "dark" : "light";
       root.classList.toggle("dark", nextDark);
-      root.style.colorScheme = nextDark ? "dark" : "light";
+      root.style.colorScheme = nextMode;
       try {
-        window.localStorage.setItem("mellon-theme", nextDark ? "dark" : "light");
+        window.localStorage.setItem("mellon-theme", nextMode);
       } catch {
         // ignore
       }
+      window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: nextMode }));
       toast(nextDark ? "Switched to dark theme." : "Switched to light theme.");
     };
 
     const editable = isEditable(e.target);
+    const anyOverlayOpen =
+      cmdOpen ||
+      settingsOpen ||
+      usageOpen ||
+      inspectorOpen ||
+      setupOpen ||
+      onboardingOpen ||
+      graphOpen ||
+      modelPickerOpen ||
+      snoozedOpen ||
+      notesOpen;
 
     // 1. Built-in shortcuts (user-configurable)
     if (matchesCombo(e, getEffectiveCombo(keybinds, "commandPalette"))) {
@@ -1334,6 +1738,7 @@ export default function MellonPage() {
       setCmdOpen((o) => !o);
       return;
     }
+    if (anyOverlayOpen) return;
     if (matchesCombo(e, getEffectiveCombo(keybinds, "toggleSidebar"))) {
       e.preventDefault();
       setSidebarCollapsed((c) => !c);
@@ -1399,8 +1804,9 @@ export default function MellonPage() {
       return;
     }
     if (
-      matchesCombo(e, getEffectiveCombo(keybinds, "prevTrack")) ||
-      matchesCombo(e, getEffectiveCombo(keybinds, "nextTrack"))
+      !editable &&
+      (matchesCombo(e, getEffectiveCombo(keybinds, "prevTrack")) ||
+        matchesCombo(e, getEffectiveCombo(keybinds, "nextTrack")))
     ) {
       const visibleTracks = sessions.filter((s) => !s.archived && !s.settled && !s.snoozedUntil);
       if (visibleTracks.length === 0) return;
@@ -1420,12 +1826,7 @@ export default function MellonPage() {
     if (
       matchesCombo(e, getEffectiveCombo(keybinds, "stopGeneration")) &&
       isStreaming &&
-      !cmdOpen &&
-      !settingsOpen &&
-      !usageOpen &&
-      !inspectorOpen &&
-      !setupOpen &&
-      !modelPickerOpen
+      !editable
     ) {
       e.preventDefault();
       stopActiveTurn();
@@ -1466,6 +1867,7 @@ export default function MellonPage() {
   }, []);
 
   return (
+    <ErrorBoundary>
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
       <SidebarNav
         sessions={sessions}
@@ -1494,6 +1896,11 @@ export default function MellonPage() {
         onOpenCommandPalette={() => setCmdOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenSnoozed={() => setSnoozedOpen(true)}
+        onOpenKnowledgeGraph={() => {
+          setGraphScope("all");
+          setGraphOpen(true);
+        }}
+        knowledgeNodeCount={knowledgeGraph.nodes.length}
         collapsed={sidebarCollapsed}
         onCollapsedChange={setSidebarCollapsed}
       />
@@ -1501,17 +1908,51 @@ export default function MellonPage() {
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         {/* Top bar */}
         <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <AgentAvatar agentId={agentId} state={isStreaming ? "working" : "idle"} size="sm" />
-            <div className="min-w-0">
-              <h1 className="truncate text-[13px] font-medium text-ink">
-                {ACP_AGENTS[agentId].label}
-              </h1>
-              <p className="truncate font-mono text-[11px] text-dim">{headerRuntime}</p>
+          {turns.length === 0 ? (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="min-w-0">
+                <h1 className="truncate text-[13px] font-medium text-ink">
+                  {activeProject ? activeProject.name : "New study track"}
+                </h1>
+                <p className="truncate text-[11px] text-dim">
+                  {learnerProfile.name
+                    ? `Learning as ${learnerProfile.name} · /${learningMode}`
+                    : `Active learning · /${learningMode}`}
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AgentAvatar agentId={agentId} state={isStreaming ? "working" : "idle"} size="sm" />
+              <div className="min-w-0">
+                <h1 className="truncate text-[13px] font-medium text-ink">
+                  {ACP_AGENTS[agentId].label}
+                </h1>
+                <p className="truncate font-mono text-[11px] text-dim">{headerRuntime}</p>
+              </div>
+            </div>
+          )}
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setGraphScope(turns.length > 0 && activeSessionId ? "track" : "all");
+                setGraphOpen(true);
+              }}
+              title="Open 2D / 3D Knowledge Graph"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            >
+              <Network className="h-3.5 w-3.5 text-brand" />
+              <span>Graph</span>
+              {knowledgeGraph.nodes.length > 0 && (
+                <span className="font-mono tabular-nums text-ink">
+                  {turns.length > 0 && activeSessionId
+                    ? knowledgeGraph.nodes.filter((n) => n.trackIds.includes(activeSessionId)).length
+                    : knowledgeGraph.nodes.length}
+                </span>
+              )}
+            </button>
             {sessions.some(
               (s) =>
                 s.snoozedUntil &&
@@ -1577,7 +2018,7 @@ export default function MellonPage() {
         {/* Learning feed */}
         <div className="relative min-h-0 flex-1">
           <TurnMinimap turns={turns} scrollRootRef={feedScrollRef} />
-          <div ref={feedScrollRef} className="h-full overflow-y-auto">
+          <div ref={feedScrollRef} onScroll={handleFeedScroll} className="h-full overflow-y-auto">
           <div
             className="mx-auto w-full px-6 pt-8 pb-40"
             style={{ maxWidth: "var(--chat-width, 760px)" }}
@@ -1612,14 +2053,14 @@ export default function MellonPage() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setSetupOpen(true)}
+                    onClick={() => setOnboardingOpen(true)}
                     className="mt-4 rounded-md border border-line bg-panel px-2.5 py-1.5 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                   >
-                    Track setup
+                    {learnerProfile.onboardingCompleted ? "Edit learning profile" : "Take 30s walkthrough"}
                   </button>
                 </div>
 
-                {(needsInstall || needsAuth) && (
+                {((needsInstall && installedRuntimes.length === 0) || needsAuth) && (
                   <section className="mt-8 rounded-lg border border-line bg-panel p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
@@ -1697,10 +2138,27 @@ export default function MellonPage() {
                     id="starting-points"
                     className="mb-2 text-[11px] font-medium text-dim"
                   >
-                    Starting points
+                    {learnerProfile.focusTopics.length > 0
+                      ? "Tailored to your focus topics"
+                      : "Starting points"}
                   </h3>
                   <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-                    {STARTER_TOPICS.map((item) => (
+                    {(learnerProfile.focusTopics.length > 0
+                      ? learnerProfile.focusTopics.slice(0, 4).map((topic, idx) => {
+                          const modes: LearningMode[] = ["explain", "plan", "feynman", "quiz"];
+                          const mode = idx === 0 ? learnerProfile.defaultMode : modes[idx % modes.length];
+                          const prompt =
+                            mode === "plan"
+                              ? `/plan Build a 4-step first-principles study roadmap for ${topic}`
+                              : mode === "feynman"
+                                ? `/feynman Ask me to explain a core concept in ${topic} in plain words and probe my gaps`
+                                : mode === "quiz"
+                                  ? `/quiz Give me a prediction and transfer drill on ${topic}`
+                                  : `/explain Start a Socratic session on the most important mental model in ${topic}`;
+                          return { title: topic, prompt, mode };
+                        })
+                      : STARTER_TOPICS
+                    ).map((item) => (
                       <button
                         key={item.title}
                         type="button"
@@ -1726,7 +2184,7 @@ export default function MellonPage() {
               </div>
             ) : (
               <div className="space-y-10">
-                {turns.map((turn) => (
+                {turns.map((turn, turnIndex) => (
                   <article key={turn.id} id={`turn-${turn.id}`} className="scroll-mt-6">
                     {/* Prompt */}
                     <div className="flex gap-4 border-b border-line pb-5">
@@ -1778,8 +2236,30 @@ export default function MellonPage() {
                                 : ""}
                             </span>
                           </div>
-                          {turn.isStreaming && (
+                          {turn.isStreaming ? (
                             <LoadingState label="Working" elapsedSeconds={turn.elapsedSeconds} />
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isStreaming}
+                                onClick={() => void runPrompt(turn.prompt, turn.learningMode)}
+                                title={`Retry with ${ACP_AGENTS[agentId].shortLabel}${activeModel ? ` (${activeModel})` : ""}`}
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink disabled:opacity-40"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>Retry</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => forkFromTurn(turnIndex)}
+                                title="Fork track from this turn"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                              >
+                                <GitFork className="h-3 w-3" />
+                                <span>Fork</span>
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -1790,6 +2270,16 @@ export default function MellonPage() {
                         />
 
                         <ToolChips tools={turn.toolCalls} />
+
+                        {(pendingPermissions[turn.id] ?? []).map((perm) => (
+                          <PermissionApprovalCard
+                            key={perm.requestId}
+                            request={perm}
+                            onResolve={(reqId, optionId) =>
+                              void handleResolvePermission(turn.id, reqId, optionId)
+                            }
+                          />
+                        ))}
 
                         {turn.taskPlan && (
                           <TaskPlan
@@ -1806,7 +2296,7 @@ export default function MellonPage() {
                           sources={turn.sources}
                           followUps={turn.followUps}
                           isStreaming={turn.isStreaming}
-                          onFollowUp={(q) => runPrompt(q)}
+                          onFollowUp={handleFollowUp}
                         />
 
                         {turn.codeSnippet && <CodeBlockDiff snippet={turn.codeSnippet} />}
@@ -1827,11 +2317,25 @@ export default function MellonPage() {
 
         {/* Floating transparent prompt bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-6 pb-4 pt-6">
+          {!isNearBottom && turns.length > 0 && (
+            <div className="pointer-events-auto mb-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => scrollToBottom("smooth")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] font-medium text-ink shadow-md transition-colors hover:border-line-strong hover:bg-panel-2"
+              >
+                <ArrowDown className="h-3.5 w-3.5 text-brand" />
+                <span>Jump to latest</span>
+              </button>
+            </div>
+          )}
           <div
             className="pointer-events-auto mx-auto w-full"
             style={{ maxWidth: "var(--chat-width, 760px)" }}
           >
             <PromptBar
+              resetKey={activeSessionId || activeDraftId || "new"}
+              compactNewThread={turns.length === 0}
               agentId={agentId}
               onAgentChange={handleAgentChange}
               sessionMode={sessionMode}
@@ -1853,6 +2357,21 @@ export default function MellonPage() {
               textareaRef={promptTextareaRef}
               modelPickerOpen={modelPickerOpen}
               onModelPickerOpenChange={setModelPickerOpen}
+              agentStatuses={agentStatuses}
+              agentSessions={agentSessions}
+              selectedModels={selectedModels}
+              selectedEfforts={selectedEfforts}
+              probeErrors={probeErrors}
+              probingAgent={probingAgent}
+              onRecheck={handleRecheck}
+              onCopyCommand={copyCommand}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onSelectModelForAgent={(targetAgent, nextModel) =>
+                setSelectedModels((prev) => ({ ...prev, [targetAgent]: nextModel }))
+              }
+              onSelectEffortForAgent={(targetAgent, nextEffort) =>
+                setSelectedEfforts((prev) => ({ ...prev, [targetAgent]: nextEffort }))
+              }
               onSubmit={(p, attachments) => runPrompt(p, undefined, attachments)}
               onStop={stopActiveTurn}
             />
@@ -1864,6 +2383,23 @@ export default function MellonPage() {
       <CommandPalette
         open={cmdOpen}
         onOpenChange={setCmdOpen}
+        sessions={sessions}
+        turnsByTrack={turnsByTrack}
+        hasActiveTurns={turns.length > 0}
+        onSelectSession={(trackId, turnId) => {
+          handleSelectSession(trackId);
+          if (turnId) {
+            window.setTimeout(() => {
+              document.getElementById(`turn-${turnId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 80);
+          }
+        }}
+        onExportTrack={exportActiveTrackMarkdown}
+        onOpenNotes={() => setNotesOpen(true)}
+        onOpenKnowledgeGraph={() => {
+          setGraphScope(turns.length > 0 && activeSessionId ? "track" : "all");
+          setGraphOpen(true);
+        }}
         onSelectAgent={handleAgentChange}
         onRunTemplate={(mode, prompt) => {
           setLearningMode(mode);
@@ -1898,7 +2434,52 @@ export default function MellonPage() {
             !s.settled,
         )}
         onWakeSession={onRestoreSession}
+        onRescheduleSession={onSnoozeSession}
         onDeleteSession={onDeleteSession}
+      />
+
+      <NotesDrawer
+        open={notesOpen}
+        onOpenChange={setNotesOpen}
+        projectPath={activeProject?.path}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onOpenChange={setOnboardingOpen}
+        profile={learnerProfile}
+        agentId={agentId}
+        agentStatuses={agentStatuses}
+        onComplete={(nextProfile) => {
+          setShowCalibration(false);
+          handleLearnerProfileChange(nextProfile);
+          toast.success("Learner profile & tutoring prompt saved.");
+        }}
+        onOpenRuntimeSettings={() => setSettingsOpen(true)}
+      />
+
+      <KnowledgeGraphDialog
+        open={graphOpen}
+        onOpenChange={setGraphOpen}
+        graph={knowledgeGraph}
+        initialScope={graphScope}
+        activeTrackId={activeSessionId}
+        sessions={sessions}
+        onUpdateGraph={handleUpdateKnowledgeGraph}
+        onJumpToTurn={(trackId, turnId) => {
+          handleSelectSession(trackId);
+          if (turnId) {
+            window.setTimeout(() => {
+              document
+                .getElementById(`turn-${turnId}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 80);
+          }
+        }}
+        onStudyConcept={(mode, prompt) => {
+          setLearningMode(mode);
+          void runPrompt(prompt, mode);
+        }}
       />
 
       <AcpInspectorDrawer
@@ -1911,7 +2492,10 @@ export default function MellonPage() {
 
       <SetupModal
         open={setupOpen}
-        onOpenChange={setSetupOpen}
+        onOpenChange={(nextOpen) => {
+          setSetupOpen(nextOpen);
+          if (!nextOpen) setShowCalibration(false);
+        }}
         agentId={agentId}
         onAgentChange={handleAgentChange}
         agentStatuses={agentStatuses}
@@ -1930,6 +2514,10 @@ export default function MellonPage() {
         onCopyCommand={copyCommand}
         onComplete={(answers) => {
           setShowCalibration(false);
+          if (answers.recall === "Quick quiz") setLearningMode("quiz");
+          else if (answers.recall === "Teach-back") setLearningMode("feynman");
+          else if (answers.recall === "Mini build") setLearningMode("code");
+          else if (answers.depth === "Build with me") setLearningMode("code");
           toast.success(
             `Study setup saved${answers.depth ? ` · ${answers.depth}` : ""}${answers.recall ? ` · ${answers.recall}` : ""}`,
           );
@@ -1962,9 +2550,13 @@ export default function MellonPage() {
         onProbeHttpProvider={probeHttpProvider}
         keybinds={keybinds}
         onKeybindsChange={handleKeybindsChange}
+        learnerProfile={learnerProfile}
+        onLearnerProfileChange={handleLearnerProfileChange}
+        onReplayWalkthrough={() => setOnboardingOpen(true)}
         onOpenUsage={() => setUsageOpen(true)}
         onOpenInspector={() => setInspectorOpen(true)}
       />
     </div>
+    </ErrorBoundary>
   );
 }

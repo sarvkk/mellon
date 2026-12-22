@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Menu } from "@base-ui/react/menu";
 import {
   Plus,
   PanelLeftClose,
@@ -23,6 +24,7 @@ import {
   FolderPlus,
   ArrowUp,
   Home,
+  Network,
   Search,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -82,6 +84,8 @@ export function SidebarNav({
   onOpenCommandPalette,
   onOpenSettings,
   onOpenSnoozed,
+  onOpenKnowledgeGraph,
+  knowledgeNodeCount = 0,
   collapsed: controlledCollapsed,
   onCollapsedChange,
 }: {
@@ -111,6 +115,8 @@ export function SidebarNav({
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
   onOpenSnoozed?: () => void;
+  onOpenKnowledgeGraph?: () => void;
+  knowledgeNodeCount?: number;
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
 }) {
@@ -124,6 +130,63 @@ export function SidebarNav({
     },
     [collapsed, controlledCollapsed, onCollapsedChange],
   );
+  const [sidebarWidth, setSidebarWidth] = React.useState(264);
+  const [isResizing, setIsResizing] = React.useState(false);
+  const sidebarWidthRef = React.useRef(264);
+
+  React.useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("mellon-sidebar-width:v1"));
+      if (Number.isFinite(saved) && saved >= 200 && saved <= 480) {
+        setSidebarWidth(saved);
+        sidebarWidthRef.current = saved;
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (collapsed) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidthRef.current;
+    setIsResizing(true);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = Math.min(480, Math.max(200, Math.round(startWidth + (moveEvent.clientX - startX))));
+      sidebarWidthRef.current = next;
+      setSidebarWidth(next);
+    };
+
+    const onUp = () => {
+      setIsResizing(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        window.localStorage.setItem("mellon-sidebar-width:v1", String(sidebarWidthRef.current));
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const resetSidebarWidth = () => {
+    sidebarWidthRef.current = 264;
+    setSidebarWidth(264);
+    try {
+      window.localStorage.setItem("mellon-sidebar-width:v1", "264");
+    } catch {
+      // ignore
+    }
+  };
   const [trackMenu, setTrackMenu] = React.useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = React.useState(false);
   const [settledOpen, setSettledOpen] = React.useState(false);
@@ -307,11 +370,27 @@ export function SidebarNav({
   return (
     <>
       <aside
+      style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
       className={cn(
-        "flex h-screen shrink-0 flex-col border-r border-line bg-[var(--sidebar)] transition-[width] duration-150",
-        collapsed ? "w-[52px]" : "w-[264px]",
+        "relative flex h-screen shrink-0 flex-col border-r border-line bg-[var(--sidebar)]",
+        !isResizing && "transition-[width] duration-150",
+        collapsed && "w-[52px]",
       )}
     >
+      {!collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          title="Drag to resize sidebar (double-click to reset)"
+          onPointerDown={startResize}
+          onDoubleClick={resetSidebarWidth}
+          className={cn(
+            "absolute top-0 -right-[3px] bottom-0 z-20 w-[6px] cursor-col-resize transition-colors",
+            isResizing ? "bg-brand/60" : "hover:bg-brand/35",
+          )}
+        />
+      )}
       {/* Workspace header */}
       <div
         className={cn(
@@ -452,7 +531,7 @@ export function SidebarNav({
                           e.stopPropagation();
                           onDeleteDraft?.(draft.id);
                         }}
-                        className="absolute right-1.5 top-1.5 rounded p-0.5 text-dim opacity-0 transition-opacity hover:bg-panel hover:text-ink group-hover:opacity-100"
+                        className="absolute right-1.5 top-1.5 rounded p-0.5 text-dim opacity-0 transition-opacity hover:bg-panel hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
                         aria-label="Discard draft"
                         title="Discard draft"
                       >
@@ -533,7 +612,7 @@ export function SidebarNav({
                               e.stopPropagation();
                               onRemoveProject(proj.id);
                             }}
-                            className="absolute right-1 rounded p-0.5 text-dim opacity-0 transition-opacity hover:bg-panel hover:text-danger group-hover:opacity-100"
+                            className="absolute right-1 rounded p-0.5 text-dim opacity-0 transition-opacity hover:bg-panel hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
                             aria-label={`Remove ${proj.name}`}
                             title="Remove project"
                           >
@@ -611,134 +690,130 @@ export function SidebarNav({
                               )}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTrackMenu((m) => (m === s.id ? null : s.id));
-                            }}
-                            className={cn(
-                              "absolute top-2.5 right-1.5 shrink-0 rounded p-1 opacity-0 transition-opacity hover:bg-panel group-hover:opacity-100",
-                              trackMenu === s.id && "bg-panel opacity-100",
-                            )}
-                            aria-label="Track actions"
+                          <Menu.Root
+                            open={trackMenu === s.id}
+                            onOpenChange={(open) => setTrackMenu(open ? s.id : null)}
                           >
-                            <MoreHorizontal className="h-3.5 w-3.5 text-dim" />
-                          </button>
-                          {trackMenu === s.id && (
-                            <div className="absolute top-9 right-0 z-20 mr-1.5 w-44 rounded-md border border-line bg-panel py-1 text-[12px] text-ink shadow-lg animate-in fade-in slide-in-from-right-2 duration-100">
-                              <button
-                                type="button"
-                                onClick={() => startRename(s)}
-                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                              >
-                                <Pencil className="h-3.5 w-3.5 text-dim" />
-                                <span>Rename</span>
-                              </button>
-                              {onMoveSessionToProject && projects.length > 0 && (
-                                <>
-                                  <div className="my-1 border-t border-line" />
-                                  <p className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium text-dim">
-                                    Project
-                                  </p>
-                                  {projects.map((p) => {
-                                    const inProj = s.projectId === p.id;
-                                    return (
-                                      <button
-                                        key={p.id}
-                                        type="button"
-                                        onClick={() => {
-                                          setTrackMenu(null);
-                                          onMoveSessionToProject(s.id, inProj ? undefined : p.id);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                                      >
-                                        <Folder className={cn("h-3.5 w-3.5 shrink-0", inProj ? "text-brand" : "text-dim")} />
-                                        <span className={cn("min-w-0 flex-1 truncate", inProj && "font-medium text-ink")}>
-                                          {p.name}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
-                                  {s.projectId && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setTrackMenu(null);
-                                        onMoveSessionToProject(s.id, undefined);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-dim hover:bg-panel-2 hover:text-ink"
-                                    >
-                                      <X className="h-3.5 w-3.5" />
-                                      <span>Remove from project</span>
-                                    </button>
-                                  )}
-                                </>
+                            <Menu.Trigger
+                              onClick={(e) => e.stopPropagation()}
+                              className={cn(
+                                "absolute top-2.5 right-1.5 shrink-0 rounded p-1 opacity-0 transition-opacity hover:bg-panel focus-visible:opacity-100 group-hover:opacity-100",
+                                trackMenu === s.id && "bg-panel opacity-100",
                               )}
-                              <div className="my-1 border-t border-line" />
-                              <p className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium text-dim">Snooze</p>
-                              {[
-                                ["Later today", 2 * 60 * 60 * 1000],
-                                ["Tomorrow", 24 * 60 * 60 * 1000],
-                                ["Next week", 7 * 24 * 60 * 60 * 1000],
-                              ].map(([label, delay]) => (
-                                <button
-                                  key={String(label)}
-                                  type="button"
-                                  onClick={() => {
-                                    setTrackMenu(null);
-                                    onSnoozeSession(s.id, new Date(Date.now() + Number(delay)).toISOString());
-                                  }}
-                                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                                >
-                                  <Clock3 className="h-3.5 w-3.5 text-dim" />
-                                  <span>{String(label)}</span>
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => startCustomSnooze(s)}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                        >
-                          <CalendarClock className="h-3.5 w-3.5 text-dim" />
-                          <span>Custom timer…</span>
-                        </button>
-                        <div className="my-1 border-t border-line" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTrackMenu(null);
-                            onArchiveSession(s.id);
-                          }}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                        >
-                          <Archive className="h-3.5 w-3.5 text-dim" />
-                          <span>Archive</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTrackMenu(null);
-                            onSettleSession(s.id);
-                          }}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-panel-2"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 text-dim" />
-                          <span>Settle</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTrackMenu(null);
-                            onDeleteSession(s.id);
-                          }}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-danger/10 hover:text-danger"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-dim" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    )}
+                              aria-label="Track actions"
+                            >
+                              <MoreHorizontal className="h-3.5 w-3.5 text-dim" />
+                            </Menu.Trigger>
+                            <Menu.Portal>
+                              <Menu.Positioner side="right" align="start" sideOffset={6} className="z-50">
+                                <Menu.Popup className="w-48 rounded-md border border-line bg-panel py-1 text-[12px] text-ink shadow-xl outline-none transition-[opacity,transform] duration-120 data-[starting-style]:opacity-0 data-[starting-style]:scale-95 data-[ending-style]:opacity-0">
+                                  <Menu.Item
+                                    onClick={() => startRename(s)}
+                                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5 text-dim" />
+                                    <span>Rename</span>
+                                  </Menu.Item>
+                                  {onMoveSessionToProject && projects.length > 0 && (
+                                    <>
+                                      <Menu.Separator className="my-1 border-t border-line" />
+                                      <p className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium text-dim">
+                                        Project
+                                      </p>
+                                      {projects.map((p) => {
+                                        const inProj = s.projectId === p.id;
+                                        return (
+                                          <Menu.Item
+                                            key={p.id}
+                                            onClick={() =>
+                                              onMoveSessionToProject(s.id, inProj ? undefined : p.id)
+                                            }
+                                            className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                          >
+                                            <Folder
+                                              className={cn(
+                                                "h-3.5 w-3.5 shrink-0",
+                                                inProj ? "text-brand" : "text-dim",
+                                              )}
+                                            />
+                                            <span
+                                              className={cn(
+                                                "min-w-0 flex-1 truncate",
+                                                inProj && "font-medium text-ink",
+                                              )}
+                                            >
+                                              {p.name}
+                                            </span>
+                                          </Menu.Item>
+                                        );
+                                      })}
+                                      {s.projectId && (
+                                        <Menu.Item
+                                          onClick={() => onMoveSessionToProject(s.id, undefined)}
+                                          className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-dim outline-none data-[highlighted]:bg-panel-2 data-[highlighted]:text-ink"
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                          <span>Remove from project</span>
+                                        </Menu.Item>
+                                      )}
+                                    </>
+                                  )}
+                                  <Menu.Separator className="my-1 border-t border-line" />
+                                  <p className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium text-dim">
+                                    Snooze
+                                  </p>
+                                  {[
+                                    ["Later today", 2 * 60 * 60 * 1000],
+                                    ["Tomorrow", 24 * 60 * 60 * 1000],
+                                    ["Next week", 7 * 24 * 60 * 60 * 1000],
+                                  ].map(([label, delay]) => (
+                                    <Menu.Item
+                                      key={String(label)}
+                                      onClick={() =>
+                                        onSnoozeSession(
+                                          s.id,
+                                          new Date(Date.now() + Number(delay)).toISOString(),
+                                        )
+                                      }
+                                      className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                    >
+                                      <Clock3 className="h-3.5 w-3.5 text-dim" />
+                                      <span>{String(label)}</span>
+                                    </Menu.Item>
+                                  ))}
+                                  <Menu.Item
+                                    onClick={() => startCustomSnooze(s)}
+                                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                  >
+                                    <CalendarClock className="h-3.5 w-3.5 text-dim" />
+                                    <span>Custom timer…</span>
+                                  </Menu.Item>
+                                  <Menu.Separator className="my-1 border-t border-line" />
+                                  <Menu.Item
+                                    onClick={() => onArchiveSession(s.id)}
+                                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                  >
+                                    <Archive className="h-3.5 w-3.5 text-dim" />
+                                    <span>Archive</span>
+                                  </Menu.Item>
+                                  <Menu.Item
+                                    onClick={() => onSettleSession(s.id)}
+                                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-dim" />
+                                    <span>Settle</span>
+                                  </Menu.Item>
+                                  <Menu.Item
+                                    onClick={() => onDeleteSession(s.id)}
+                                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-danger/10 data-[highlighted]:text-danger"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-dim" />
+                                    <span>Delete</span>
+                                  </Menu.Item>
+                                </Menu.Popup>
+                              </Menu.Positioner>
+                            </Menu.Portal>
+                          </Menu.Root>
                   </div>
                 );
               })}
@@ -923,6 +998,25 @@ export function SidebarNav({
               </span>
             </button>
 
+            {onOpenKnowledgeGraph && (
+              <button
+                type="button"
+                onClick={onOpenKnowledgeGraph}
+                className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[12px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                aria-label="Open knowledge graph"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Network className="h-3.5 w-3.5 text-brand" />
+                  Knowledge Graph
+                </span>
+                {knowledgeNodeCount > 0 && (
+                  <span className="font-mono text-[10px] tabular-nums text-dim">
+                    {knowledgeNodeCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenSettings}
@@ -938,6 +1032,17 @@ export function SidebarNav({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1">
+            {onOpenKnowledgeGraph && (
+              <button
+                type="button"
+                onClick={onOpenKnowledgeGraph}
+                className="rounded-md p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                aria-label="Open knowledge graph"
+                title="Knowledge Graph"
+              >
+                <Network className="h-4 w-4 text-brand" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSettings}

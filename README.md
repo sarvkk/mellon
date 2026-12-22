@@ -2,6 +2,8 @@
   <img src="public/brand/banner.png" alt="Mellon — The Active Learning Workbench" width="640" />
 </p>
 
+[![GitHub Release](https://img.shields.io/github/v/release/sarvkk/mellon)](https://github.com/sarvkk/mellon/releases)
+
 # Mellon
 
 Mellon is an active learning workbench for understanding technical concepts, papers, and codebases. It turns your local models, API keys, or coding agents into structured tutors that ask for your reasoning before giving full answers.
@@ -47,14 +49,16 @@ Four study skills live in `.agents/skills/` and load automatically for ACP agent
 ## Documentation
 
 - [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, and `.env.local` setup
-- [Features](docs/features.md) — Projects, saved tracks, Markdown/LaTeX rendering, token usage, themes, and Electron
+- [Features](docs/features.md) — Walkthrough, learner profile, study modes, knowledge graph, projects, and desktop app
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding
 - [Architecture & UI Stack](docs/architecture.md) — Directory layout and component libraries
+- [Releases & Update Logs](docs/releases.md) — Commit convention, automated releases, Electron packaging, and the in-app changelog
 - [AGENTS.md](AGENTS.md) — Workspace rules for coding and learning agents
 
 ## Development Checks
 
 ```bash
+pnpm test        # unit tests (no dependencies needed)
 pnpm typecheck
 pnpm lint
 pnpm build

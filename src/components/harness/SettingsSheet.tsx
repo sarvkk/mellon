@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { Select } from "@base-ui/react/select";
 import { Switch } from "@base-ui/react/switch";
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
   Copy,
   Cpu,
   Gauge,
@@ -15,11 +17,10 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Server,
   Sun,
   Terminal,
   Trash2,
-  Type,
+  User,
   Wrench,
 } from "lucide-react";
 import {
@@ -56,8 +57,19 @@ import {
   type CustomShortcutKind,
   type KeybindConfig,
 } from "@/lib/keybinds";
+import type { ReleaseInfo } from "@/lib/changelog";
+import {
+  FOCUS_TOPIC_PRESETS,
+  compileLearnerSystemPrompt,
+  type FrictionLevel,
+  type LearnerLevel,
+  type LearnerProfile,
+  type ResponseStyle,
+} from "@/lib/learner-profile";
+import type { LearningMode } from "@/lib/acp/protocol";
 
 const STORAGE_KEY = "mellon-theme";
+export const THEME_CHANGE_EVENT = "mellon-theme-change";
 const LEGACY_STORAGE_KEY = "learnharness-theme";
 const PRESET_STORAGE_KEY = "mellon-preset";
 const CONTRAST_STORAGE_KEY = "mellon-contrast";
@@ -70,7 +82,12 @@ const CUSTOM_THEMES_STORAGE_KEY = "mellon-custom-themes";
 
 type ThemeMode = "system" | "dark" | "light";
 type ThemePreset = string;
-type SettingsSection = "agents" | "providers" | "appearance" | "typography" | "shortcuts" | "system";
+type SettingsSection =
+  | "learner"
+  | "appearance"
+  | "agents"
+  | "shortcuts"
+  | "system";
 
 interface CustomTheme {
   id: string;
@@ -98,14 +115,34 @@ const THEME_PRESETS: Array<{
   light: ThemeSwatchPalette;
 }> = [
   {
+    id: "slate",
+    label: "Slate (T3)",
+    dark: {
+      canvas: "#12151a",
+      surface: "#191e25",
+      sidebar: "#161a20",
+      line: "#262d38",
+      fg: "#dce2ec",
+      brand: "#6ba7d6",
+    },
+    light: {
+      canvas: "#f4f6f9",
+      surface: "#ffffff",
+      sidebar: "#edf1f6",
+      line: "#d8dfe9",
+      fg: "#1b222c",
+      brand: "#2f6fa3",
+    },
+  },
+  {
     id: "true-dark",
     label: "True Dark",
     dark: {
       canvas: "#000000",
-      surface: "#0a0a0a",
-      sidebar: "#050505",
-      line: "#1f1f1f",
-      fg: "#f4f4f4",
+      surface: "#0c0c0d",
+      sidebar: "#060607",
+      line: "#202024",
+      fg: "#dcdcd8",
       brand: "#c9a86a",
     },
     light: {
@@ -113,7 +150,7 @@ const THEME_PRESETS: Array<{
       surface: "#ffffff",
       sidebar: "#f0f0ee",
       line: "#e2e2df",
-      fg: "#141413",
+      fg: "#1c1c1a",
       brand: "#7d6129",
     },
   },
@@ -233,28 +270,22 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   {
-    id: "agents",
-    label: "Agents",
-    description: "Installed ACP runtimes, auth status, and per-agent model defaults.",
-    icon: Cpu,
-  },
-  {
-    id: "providers",
-    label: "Local & APIs",
-    description: "Ollama, llama.cpp, LM Studio, OpenRouter, OpenAI-compatible, and Anthropic APIs.",
-    icon: Server,
+    id: "learner",
+    label: "Learning",
+    description: "Your learning priorities, productive friction level, and personal tutoring system prompt.",
+    icon: User,
   },
   {
     id: "appearance",
     label: "Appearance",
-    description: "Color mode, theme presets, custom palettes, and surface contrast.",
+    description: "Theme presets, color mode, reading width, and typography comfort.",
     icon: Palette,
   },
   {
-    id: "typography",
-    label: "Reading & Code",
-    description: "Conversation width, interface scale, monospace size, and wrapping.",
-    icon: Type,
+    id: "agents",
+    label: "Models & Agents",
+    description: "Local ACP coding agents, Ollama, and hosted API providers.",
+    icon: Cpu,
   },
   {
     id: "shortcuts",
@@ -310,7 +341,7 @@ function readPreset(): ThemePreset {
   } catch {
     // ignore
   }
-  return "true-dark";
+  return "slate";
 }
 
 function readNumber(key: string, fallback: number) {
@@ -333,6 +364,63 @@ function readBoolean(key: string, fallback: boolean) {
   }
 }
 
+function StyledSelect({
+  value,
+  options,
+  onValueChange,
+  ariaLabel,
+}: {
+  value: string;
+  options: { value: string; label: string; description?: string }[];
+  onValueChange: (value: string) => void;
+  ariaLabel: string;
+}) {
+  const selected = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <Select.Root
+      value={value}
+      onValueChange={(next) => {
+        if (next) onValueChange(String(next));
+      }}
+    >
+      <Select.Trigger
+        aria-label={ariaLabel}
+        className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-line bg-panel px-2.5 text-left text-[12px] text-ink outline-none transition-colors hover:border-line-strong focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+      >
+        <Select.Value>
+          <span className="truncate">{selected?.label ?? value}</span>
+        </Select.Value>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-dim" />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner side="bottom" align="start" sideOffset={4} className="z-[70]">
+          <Select.Popup className="max-h-64 min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-line bg-panel p-1 text-ink shadow-xl outline-none transition-[opacity,transform] duration-150 data-[starting-style]:opacity-0 data-[starting-style]:-translate-y-1 data-[ending-style]:opacity-0">
+            {options.map((opt) => (
+              <Select.Item
+                key={opt.value}
+                value={opt.value}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-[12px] text-ink outline-none transition-colors data-[highlighted]:bg-panel-2 data-[selected]:font-medium"
+              >
+                <div className="min-w-0">
+                  <Select.ItemText className="block truncate">{opt.label}</Select.ItemText>
+                  {opt.description && (
+                    <span className="block truncate text-[10.5px] font-normal text-dim">
+                      {opt.description}
+                    </span>
+                  )}
+                </div>
+                <Select.ItemIndicator className="shrink-0 text-brand">
+                  <Check className="h-3.5 w-3.5" />
+                </Select.ItemIndicator>
+              </Select.Item>
+            ))}
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
 interface SettingsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -350,6 +438,9 @@ interface SettingsSheetProps {
   onProbeHttpProvider: (id: HttpProviderId) => Promise<void>;
   keybinds: KeybindConfig;
   onKeybindsChange: (next: KeybindConfig) => void;
+  learnerProfile?: LearnerProfile;
+  onLearnerProfileChange?: (next: LearnerProfile) => void;
+  onReplayWalkthrough?: () => void;
   onOpenUsage: () => void;
   onOpenInspector: () => void;
 }
@@ -371,14 +462,43 @@ export function SettingsSheet({
   onProbeHttpProvider,
   keybinds,
   onKeybindsChange,
+  learnerProfile,
+  onLearnerProfileChange,
+  onReplayWalkthrough,
   onOpenUsage,
   onOpenInspector,
 }: SettingsSheetProps) {
-  const [section, setSection] = React.useState<SettingsSection>("agents");
+  const [section, setSection] = React.useState<SettingsSection>("learner");
+  const [runtimeSubTab, setRuntimeSubTab] = React.useState<"acp" | "http">("acp");
   const [copiedCmd, setCopiedCmd] = React.useState<string | null>(null);
   const [rechecking, setRechecking] = React.useState(false);
   const [testingProvider, setTestingProvider] = React.useState<HttpProviderId | null>(null);
   const [showApiKey, setShowApiKey] = React.useState(false);
+  const [releaseInfo, setReleaseInfo] = React.useState<ReleaseInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = React.useState(false);
+  const [updateStatus, setUpdateStatus] = React.useState<{
+    checked: boolean;
+    hasUpdate: boolean;
+    latestVersion?: string;
+    url?: string;
+    error?: string;
+  } | null>(null);
+
+  const checkForUpdates = React.useCallback(() => {
+    setCheckingUpdate(true);
+    fetch("/api/release?check=1")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: (ReleaseInfo & { update?: typeof updateStatus }) | null) => {
+        if (data) {
+          setReleaseInfo(data);
+          if (data.update) setUpdateStatus(data.update);
+        }
+      })
+      .catch(() => {
+        setUpdateStatus({ checked: false, hasUpdate: false, error: "Update check failed" });
+      })
+      .finally(() => setCheckingUpdate(false));
+  }, []);
   const [recordingTarget, setRecordingTarget] = React.useState<
     { type: "builtin"; id: BuiltinShortcutAction } | { type: "custom-new" } | null
   >(null);
@@ -386,6 +506,22 @@ export function SettingsSheet({
   const [newShortcutCombo, setNewShortcutCombo] = React.useState("");
   const [newShortcutKind, setNewShortcutKind] = React.useState<CustomShortcutKind>("prompt");
   const [newShortcutPayload, setNewShortcutPayload] = React.useState("/feynman ");
+
+  React.useEffect(() => {
+    if (!open || releaseInfo) return;
+    let cancelled = false;
+    fetch("/api/release")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: ReleaseInfo | null) => {
+        if (!cancelled && data) setReleaseInfo(data);
+      })
+      .catch(() => {
+        // release info is decorative; ignore failures
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, releaseInfo]);
 
   React.useEffect(() => {
     if (!recordingTarget) return;
@@ -425,6 +561,16 @@ export function SettingsSheet({
   }, [recordingTarget, keybinds, onKeybindsChange]);
 
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(readTheme);
+
+  // Stay in sync with the Alt+T quick toggle so Settings never reverts it.
+  React.useEffect(() => {
+    const onExternalTheme = (event: Event) => {
+      const mode = (event as CustomEvent<ThemeMode>).detail;
+      if (mode === "dark" || mode === "light" || mode === "system") setThemeMode(mode);
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onExternalTheme);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onExternalTheme);
+  }, []);
   const [themePreset, setThemePreset] = React.useState<ThemePreset>(readPreset);
   const [customThemes, setCustomThemes] = React.useState<CustomTheme[]>(() => {
     try {
@@ -718,7 +864,7 @@ export function SettingsSheet({
               </Button>
             )}
 
-            {section === "typography" && readingIsCustom && (
+            {section === "appearance" && readingIsCustom && (
               <Button
                 type="button"
                 variant="ghost"
@@ -727,14 +873,239 @@ export function SettingsSheet({
                 className="shrink-0 text-[11.5px] text-dim hover:text-ink"
               >
                 <RotateCcw className="h-3 w-3" />
-                Reset
+                Reset reading
               </Button>
             )}
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {/* AGENTS (Runtimes + Models unified) */}
+            {/* LEARNER PROFILE & SYSTEM PROMPT */}
+            {section === "learner" && learnerProfile && onLearnerProfileChange && (
+              <div className="space-y-5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[11.5px] font-medium text-dim">Name (optional)</span>
+                    <input
+                      type="text"
+                      value={learnerProfile.name}
+                      onChange={(e) =>
+                        onLearnerProfileChange({ ...learnerProfile, name: e.target.value })
+                      }
+                      placeholder="e.g. Alex"
+                      className="h-8 w-full rounded-md border border-line bg-canvas px-2.5 text-xs text-ink outline-none focus:border-line-strong"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11.5px] font-medium text-dim">Preferred analogies</span>
+                    <input
+                      type="text"
+                      value={learnerProfile.analogyDomain}
+                      onChange={(e) =>
+                        onLearnerProfileChange({ ...learnerProfile, analogyDomain: e.target.value })
+                      }
+                      placeholder="e.g. code and distributed systems"
+                      className="h-8 w-full rounded-md border border-line bg-canvas px-2.5 text-xs text-ink outline-none focus:border-line-strong"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1">
+                    <span className="text-[11.5px] font-medium text-dim">Background level</span>
+                    <select
+                      value={learnerProfile.level}
+                      onChange={(e) =>
+                        onLearnerProfileChange({
+                          ...learnerProfile,
+                          level: e.target.value as LearnerLevel,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-line bg-canvas px-2 text-xs text-ink outline-none focus:border-line-strong"
+                    >
+                      <option value="beginner">Beginner</option>
+                      <option value="practitioner">Practitioner</option>
+                      <option value="research">Deep / Research</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11.5px] font-medium text-dim">Productive friction</span>
+                    <select
+                      value={learnerProfile.frictionLevel}
+                      onChange={(e) =>
+                        onLearnerProfileChange({
+                          ...learnerProfile,
+                          frictionLevel: e.target.value as FrictionLevel,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-line bg-canvas px-2 text-xs text-ink outline-none focus:border-line-strong"
+                    >
+                      <option value="gentle">Gentle</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="strict">Strict</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11.5px] font-medium text-dim">Default mode</span>
+                    <select
+                      value={learnerProfile.defaultMode}
+                      onChange={(e) =>
+                        onLearnerProfileChange({
+                          ...learnerProfile,
+                          defaultMode: e.target.value as LearningMode,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-line bg-canvas px-2 text-xs text-ink outline-none focus:border-line-strong"
+                    >
+                      <option value="explain">/explain</option>
+                      <option value="plan">/plan</option>
+                      <option value="feynman">/feynman</option>
+                      <option value="quiz">/quiz</option>
+                      <option value="code">/code</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11.5px] font-medium text-dim">Response style</span>
+                  <div className="flex gap-2">
+                    {(["concise", "thorough"] as ResponseStyle[]).map((style) => (
+                      <button
+                        key={style}
+                        type="button"
+                        onClick={() =>
+                          onLearnerProfileChange({ ...learnerProfile, responseStyle: style })
+                        }
+                        className={cn(
+                          "rounded-md border px-3 py-1.5 text-xs capitalize transition-colors",
+                          learnerProfile.responseStyle === style
+                            ? "border-brand bg-brand-soft font-medium text-ink"
+                            : "border-line bg-canvas text-dim hover:text-ink",
+                        )}
+                      >
+                        {style}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11.5px] font-medium text-dim">Focus topics</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FOCUS_TOPIC_PRESETS.map((topic) => {
+                      const active = learnerProfile.focusTopics.includes(topic);
+                      return (
+                        <button
+                          key={topic}
+                          type="button"
+                          onClick={() => {
+                            const nextTopics = active
+                              ? learnerProfile.focusTopics.filter((t) => t !== topic)
+                              : [...learnerProfile.focusTopics, topic].slice(0, 8);
+                            onLearnerProfileChange({ ...learnerProfile, focusTopics: nextTopics });
+                          }}
+                          className={cn(
+                            "rounded-full border px-2.5 py-1 text-[11.5px] transition-colors",
+                            active
+                              ? "border-brand bg-brand-soft font-medium text-ink"
+                              : "border-line bg-canvas text-dim hover:text-ink",
+                          )}
+                        >
+                          {topic}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-medium text-dim">
+                      Active tutoring system prompt
+                    </span>
+                    {learnerProfile.customSystemPrompt?.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onLearnerProfileChange({ ...learnerProfile, customSystemPrompt: "" })
+                        }
+                        className="text-[11px] text-brand hover:underline"
+                      >
+                        Reset to generated
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={6}
+                    value={
+                      learnerProfile.customSystemPrompt?.trim()
+                        ? learnerProfile.customSystemPrompt
+                        : compileLearnerSystemPrompt(learnerProfile)
+                    }
+                    onChange={(e) =>
+                      onLearnerProfileChange({
+                        ...learnerProfile,
+                        customSystemPrompt: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-md border border-line bg-canvas p-2.5 font-mono text-[11.5px] leading-relaxed text-ink outline-none focus:border-line-strong"
+                  />
+                </div>
+
+                {onReplayWalkthrough && (
+                  <div className="flex items-center justify-between rounded-lg border border-line bg-canvas/60 px-3.5 py-2.5">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-ink">Guided walkthrough</div>
+                      <div className="text-[11px] text-dim">
+                        Replay the 4-step Mellon tour and re-calibrate your profile.
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onReplayWalkthrough();
+                      }}
+                    >
+                      Replay tour
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MODELS & AGENTS (Unified ACP + Local & APIs) */}
             {section === "agents" && (
+              <div className="space-y-4">
+                <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => setRuntimeSubTab("acp")}
+                    className={cn(
+                      "rounded-md px-3 py-1 transition-colors",
+                      runtimeSubTab === "acp"
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    ACP Agents ({readyCount}/{ACP_AGENT_IDS.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRuntimeSubTab("http")}
+                    className={cn(
+                      "rounded-md px-3 py-1 transition-colors",
+                      runtimeSubTab === "http"
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    Local &amp; APIs
+                  </button>
+                </div>
+
+                {runtimeSubTab === "acp" && (
               <div className="space-y-3">
                 {ACP_AGENT_IDS.map((id) => {
                   const agent = ACP_AGENTS[id];
@@ -817,47 +1188,44 @@ export function SettingsSheet({
                       {/* Installed & ready: inline Model + Effort controls */}
                       {installed && !needsAuth && (
                         <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2">
-                          <label className="space-y-1">
+                          <div className="space-y-1">
                             <span className="block text-[11px] text-dim">Model</span>
                             {models.length > 0 ? (
-                              <select
+                              <StyledSelect
+                                ariaLabel={`${agent.shortLabel} model`}
                                 value={selectedModels[id] || models[0]?.value || ""}
-                                onChange={(e) => handleModelChange(id, e.target.value)}
-                                className="h-8 w-full rounded-md border border-line bg-panel px-2.5 text-[12px] text-ink outline-none transition-colors hover:border-line-strong focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-                              >
-                                {models.map((m) => (
-                                  <option key={m.value} value={m.value}>
-                                    {m.name || m.value}
-                                  </option>
-                                ))}
-                              </select>
+                                options={models.map((m) => ({
+                                  value: m.value,
+                                  label: m.name || m.value,
+                                  description: m.description,
+                                }))}
+                                onValueChange={(next) => handleModelChange(id, next)}
+                              />
                             ) : (
                               <div className="flex h-8 items-center rounded-md border border-dashed border-line bg-panel/50 px-2.5 text-[11.5px] text-dim">
                                 Loads on first turn
                               </div>
                             )}
-                          </label>
+                          </div>
 
-                          <label className="space-y-1">
+                          <div className="space-y-1">
                             <span className="block text-[11px] text-dim">Reasoning effort</span>
                             {efforts.length > 0 ? (
-                              <select
+                              <StyledSelect
+                                ariaLabel={`${agent.shortLabel} reasoning effort`}
                                 value={selectedEfforts[id] || efforts[0]?.value || ""}
-                                onChange={(e) => handleEffortChange(id, e.target.value)}
-                                className="h-8 w-full rounded-md border border-line bg-panel px-2.5 text-[12px] text-ink outline-none transition-colors hover:border-line-strong focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-                              >
-                                {efforts.map((m) => (
-                                  <option key={m.value} value={m.value}>
-                                    {m.name || m.value}
-                                  </option>
-                                ))}
-                              </select>
+                                options={efforts.map((m) => ({
+                                  value: m.value,
+                                  label: m.name || m.value,
+                                }))}
+                                onValueChange={(next) => handleEffortChange(id, next)}
+                              />
                             ) : (
                               <div className="flex h-8 items-center rounded-md border border-dashed border-line bg-panel/50 px-2.5 text-[11.5px] text-dim">
                                 Default
                               </div>
                             )}
-                          </label>
+                          </div>
                         </div>
                       )}
 
@@ -896,10 +1264,9 @@ export function SettingsSheet({
                   the prompt bar.
                 </p>
               </div>
-            )}
+                )}
 
-            {/* LOCAL & API PROVIDERS */}
-            {section === "providers" && (
+                {runtimeSubTab === "http" && (
               <div className="space-y-4">
                 {(["local", "api"] as HttpProviderId[]).map((providerId) => {
                   const cfg = httpProviders[providerId];
@@ -973,23 +1340,34 @@ export function SettingsSheet({
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="mb-1 block text-[11px] text-dim">API standard</label>
-                          <select
+                          <span className="mb-1 block text-[11px] text-dim">API standard</span>
+                          <StyledSelect
+                            ariaLabel={`${providerId} API standard`}
                             value={cfg.standard}
-                            onChange={(e) =>
+                            options={[
+                              {
+                                value: "openai-compatible",
+                                label: "OpenAI-compatible",
+                                description: "/v1/chat/completions",
+                              },
+                              {
+                                value: "ollama",
+                                label: "Ollama native",
+                                description: "/api/chat",
+                              },
+                              {
+                                value: "anthropic",
+                                label: "Anthropic Messages",
+                                description: "/v1/messages",
+                              },
+                            ]}
+                            onValueChange={(next) =>
                               onHttpProviderChange(providerId, {
                                 ...cfg,
-                                standard: e.target.value as ApiStandard,
+                                standard: next as ApiStandard,
                               })
                             }
-                            className="h-8 w-full rounded-md border border-line bg-panel px-2 text-[12px] text-ink outline-none focus-visible:border-line-strong"
-                          >
-                            <option value="openai-compatible">
-                              OpenAI-compatible (/v1/chat/completions)
-                            </option>
-                            <option value="ollama">Ollama native (/api/chat)</option>
-                            <option value="anthropic">Anthropic Messages (/v1/messages)</option>
-                          </select>
+                          />
                         </div>
 
                         <div>
@@ -1080,6 +1458,8 @@ export function SettingsSheet({
                   API keys are stored only in your local browser storage (or read from server env
                   vars: OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, MELLON_API_KEY).
                 </p>
+              </div>
+                )}
               </div>
             )}
 
@@ -1324,12 +1704,15 @@ export function SettingsSheet({
                     </div>
                   </div>
                 </section>
-              </div>
-            )}
 
-            {/* READING & CODE */}
-            {section === "typography" && (
-              <div className="space-y-5">
+                {/* READING & CODE (consolidated under Appearance) */}
+                <section className="space-y-3 border-t border-line pt-5">
+                  <div>
+                    <h3 className="text-[12.5px] font-medium text-ink">Reading &amp; Code</h3>
+                    <p className="mt-0.5 text-[11.5px] text-dim">
+                      Conversation width, text scale, monospace size, and code wrapping.
+                    </p>
+                  </div>
                 <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
                   <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
                     <div>
@@ -1453,6 +1836,7 @@ export function SettingsSheet({
                     </code>
                   </pre>
                 </div>
+                </section>
               </div>
             )}
 
@@ -1804,6 +2188,40 @@ export function SettingsSheet({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
+                      <span className="text-dim">Version</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono text-[11.5px] text-ink">
+                          v{releaseInfo?.version ?? "—"}
+                        </span>
+                        {updateStatus?.hasUpdate && updateStatus.url ? (
+                          <a
+                            href={updateStatus.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded border border-brand/50 bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand hover:underline"
+                          >
+                            v{updateStatus.latestVersion} available
+                            <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={checkForUpdates}
+                            disabled={checkingUpdate}
+                            className="rounded border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-dim transition-colors hover:text-ink disabled:opacity-50"
+                          >
+                            {checkingUpdate
+                              ? "Checking…"
+                              : updateStatus?.checked
+                                ? "Up to date"
+                                : updateStatus?.error
+                                  ? "Retry check"
+                                  : "Check for updates"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 py-2.5">
                       <span className="text-dim">Protocol</span>
                       <span className="font-mono text-[11.5px] text-ink">ACP v1 over stdio</span>
                     </div>
@@ -1814,6 +2232,64 @@ export function SettingsSheet({
                       </span>
                     </div>
                   </div>
+                </section>
+
+                <section className="border-t border-line pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[12.5px] font-medium text-ink">What&apos;s new</h3>
+                    <a
+                      href="https://github.com/sarvkk/mellon/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11.5px] text-dim transition-colors hover:text-ink"
+                    >
+                      Release notes
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                  {releaseInfo && releaseInfo.entries.length > 0 ? (
+                    <div className="mt-2.5 space-y-2.5">
+                      {releaseInfo.entries.slice(0, 2).map((entry) => (
+                        <div
+                          key={`${entry.version}-${entry.date ?? ""}`}
+                          className="rounded-lg border border-line bg-canvas/55 px-4 py-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-mono text-[11.5px] font-medium text-ink">
+                              v{entry.version}
+                            </span>
+                            {entry.date && (
+                              <span className="text-[11px] text-dim">{entry.date}</span>
+                            )}
+                          </div>
+                          <div className="mt-2 space-y-2">
+                            {entry.sections.map((group) => (
+                              <div key={group.title}>
+                                <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-dim">
+                                  {group.title}
+                                </div>
+                                <ul className="mt-1 space-y-1">
+                                  {group.items.slice(0, 4).map((item, index) => (
+                                    <li
+                                      key={`${group.title}-${index}`}
+                                      className="flex gap-2 text-[11.5px] leading-relaxed text-ink"
+                                    >
+                                      <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-brand/70" />
+                                      <span>{item}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[11.5px] text-dim">
+                      No release notes bundled with this build.
+                    </p>
+                  )}
                 </section>
               </div>
             )}

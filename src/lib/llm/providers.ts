@@ -162,27 +162,58 @@ export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, "");
 }
 
-export function resolveEnvApiKey(config: HttpProviderConfig): string {
-  if (config.apiKey?.trim()) return config.apiKey.trim();
-  if (config.preset === "openrouter" || config.baseUrl.includes("openrouter.ai")) {
-    return process.env.OPENROUTER_API_KEY || process.env.MELLON_API_KEY || "";
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function validateProviderBaseUrl(
+  providerId: HttpProviderId,
+  rawUrl: string,
+): { ok: true; baseUrl: string; parsed: URL } | { ok: false; error: string } {
+  const normalized = normalizeBaseUrl(rawUrl);
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return { ok: false, error: `Invalid provider base URL: "${rawUrl}"` };
   }
-  if (config.preset === "anthropic" || config.standard === "anthropic") {
-    return process.env.ANTHROPIC_API_KEY || process.env.MELLON_API_KEY || "";
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: "Provider base URL must use http:// or https://." };
   }
-  if (config.preset === "openai" || config.baseUrl.includes("api.openai.com")) {
-    return process.env.OPENAI_API_KEY || process.env.MELLON_API_KEY || "";
+  if (providerId === "local" && !LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase())) {
+    return {
+      ok: false,
+      error: "Local provider base URL must point to localhost / 127.0.0.1 / [::1].",
+    };
   }
-  return (
-    process.env.MELLON_API_KEY ||
-    process.env.OPENROUTER_API_KEY ||
-    process.env.OPENAI_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    ""
-  );
+  return { ok: true, baseUrl: normalized, parsed };
 }
 
-export function buildStudySystemPrompt(learningMode: LearningMode, projectContext?: string): string {
+export function resolveEnvApiKey(config: HttpProviderConfig): string {
+  if (config.apiKey?.trim()) return config.apiKey.trim();
+  let hostname = "";
+  try {
+    hostname = new URL(normalizeBaseUrl(config.baseUrl)).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  // Only auto-attach host environment API keys to their official endpoints so
+  // a custom baseUrl can never exfiltrate server environment secrets.
+  if (hostname === "openrouter.ai") {
+    return process.env.OPENROUTER_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  if (hostname === "api.anthropic.com") {
+    return process.env.ANTHROPIC_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  if (hostname === "api.openai.com") {
+    return process.env.OPENAI_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  return "";
+}
+
+export function buildStudySystemPrompt(
+  learningMode: LearningMode,
+  projectContext?: string,
+  extraSystemPrompt?: string,
+): string {
   const core =
     "You are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused.";
   let base: string;
@@ -203,15 +234,25 @@ export function buildStudySystemPrompt(learningMode: LearningMode, projectContex
       base = `${core} Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.`;
       break;
   }
-  return projectContext ? `${base}${projectContext}` : base;
+  const parts = [base];
+  if (extraSystemPrompt?.trim()) parts.push(extraSystemPrompt.trim());
+  if (projectContext?.trim()) parts.push(projectContext.trim());
+  return parts.join("\n\n");
 }
 
 export async function probeHttpProviderModels(
   providerId: HttpProviderId,
   config: HttpProviderConfig,
 ): Promise<{ models: AcpConfigOptionValue[]; reachable: boolean; detail?: string }> {
-  const baseUrl = normalizeBaseUrl(config.baseUrl || DEFAULT_HTTP_PROVIDERS[providerId].baseUrl);
-  const apiKey = resolveEnvApiKey(config);
+  const checked = validateProviderBaseUrl(
+    providerId,
+    config.baseUrl || DEFAULT_HTTP_PROVIDERS[providerId].baseUrl,
+  );
+  if (!checked.ok) {
+    return { models: [], reachable: false, detail: checked.error };
+  }
+  const baseUrl = checked.baseUrl;
+  const apiKey = resolveEnvApiKey({ ...config, baseUrl });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
@@ -403,6 +444,7 @@ export async function runHttpProviderPrompt(options: {
   model?: string;
   learningMode?: LearningMode;
   projectContext?: string;
+  extraSystemPrompt?: string;
   cwd?: string;
   sessionMode?: AcpSessionMode;
   tools?: HttpToolDefinition[];
@@ -418,6 +460,7 @@ export async function runHttpProviderPrompt(options: {
     prompt,
     learningMode = "explain",
     projectContext,
+    extraSystemPrompt,
     cwd,
     sessionMode = "plan",
     tools,
@@ -427,8 +470,16 @@ export async function runHttpProviderPrompt(options: {
     signal,
     callbacks,
   } = options;
-  const baseUrl = normalizeBaseUrl(config.baseUrl || DEFAULT_HTTP_PROVIDERS[providerId].baseUrl);
-  const apiKey = resolveEnvApiKey(config);
+  const checked = validateProviderBaseUrl(
+    providerId,
+    config.baseUrl || DEFAULT_HTTP_PROVIDERS[providerId].baseUrl,
+  );
+  if (!checked.ok) {
+    callbacks.onError(checked.error);
+    return;
+  }
+  const baseUrl = checked.baseUrl;
+  const apiKey = resolveEnvApiKey({ ...config, baseUrl });
   const model = (options.model || config.customModel || "").trim();
 
   if (!model) {
@@ -436,7 +487,7 @@ export async function runHttpProviderPrompt(options: {
     return;
   }
 
-  const systemPrompt = buildStudySystemPrompt(learningMode, projectContext);
+  const systemPrompt = buildStudySystemPrompt(learningMode, projectContext, extraSystemPrompt);
   const userText = buildUserTextWithAttachments(prompt, attachments);
   const imageAttachments = (attachments ?? []).filter((a) => a.mimeType.startsWith("image/"));
 

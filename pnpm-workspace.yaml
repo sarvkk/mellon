@@ -1,6 +1,12 @@
-onlyBuiltDependencies:
-  - electron
-  - sharp
-  - "@tailwindcss/oxide"
-  - esbuild
-  - unrs-resolver
+allowBuilds:
+  electron: true
+  sharp: true
+  "@tailwindcss/oxide": true
+  esbuild: true
+  unrs-resolver: true
+  # Squirrel-based Windows installer tooling; we only package Linux for now.
+  electron-winstaller: false
+
+overrides:
+  postcss: 8.5.35
+  katex: 0.19.1

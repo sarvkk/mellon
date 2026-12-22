@@ -1,5 +1,7 @@
 import { exec } from "node:child_process";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -228,17 +230,45 @@ function notesDirFor(cwd?: string): string {
     : path.join(os.homedir(), ".mellon", "notes");
 }
 
+function deepestExistingRealpath(target: string): string | null {
+  let cursor = target;
+  while (true) {
+    if (fs.existsSync(cursor)) {
+      try {
+        return fs.realpathSync(cursor);
+      } catch {
+        return null;
+      }
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) return null;
+    cursor = parent;
+  }
+}
+
 function resolveInsideProject(
   cwd: string | undefined,
   relPath: string,
 ): { ok: true; root: string; resolved: string } | { ok: false; error: string } {
   if (!cwd) return { ok: false, error: "No active project directory is selected." };
   const root = path.resolve(cwd);
-  const resolved = path.resolve(root, relPath || ".");
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(root);
+  } catch {
+    return { ok: false, error: "Active project directory does not exist." };
+  }
+  const resolved = path.resolve(realRoot, relPath || ".");
+  if (resolved !== realRoot && !resolved.startsWith(realRoot + path.sep)) {
     return { ok: false, error: "Access denied: path must stay inside the active project directory." };
   }
-  return { ok: true, root, resolved };
+  // Re-check the deepest existing ancestor after symlink resolution so symlinks
+  // inside the project cannot escape to arbitrary host paths.
+  const realAncestor = deepestExistingRealpath(resolved);
+  if (!realAncestor || (realAncestor !== realRoot && !realAncestor.startsWith(realRoot + path.sep))) {
+    return { ok: false, error: "Access denied: symlink target escapes the active project directory." };
+  }
+  return { ok: true, root: realRoot, resolved };
 }
 
 function walkProjectFiles(root: string, limit = 500): string[] {
@@ -290,12 +320,103 @@ function htmlToReadableText(html: string): { title: string; text: string } {
   return { title, text: cleaned.slice(0, 12_000) };
 }
 
-function isDisallowedUrl(parsed: URL): boolean {
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return true;
-  const host = parsed.hostname.toLowerCase();
-  if (host === "169.254.169.254" || host.startsWith("169.254.")) return true;
-  if (host === "metadata.google.internal") return true;
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast / reserved
   return false;
+}
+
+function isPrivateIp(rawIp: string): boolean {
+  const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, "");
+  const version = net.isIP(ip);
+  if (version === 4) return isPrivateIpv4(ip);
+  if (version === 6) {
+    if (ip === "::1" || ip === "::") return true;
+    if (ip.startsWith("::ffff:")) return isPrivateIpv4(ip.slice("::ffff:".length));
+    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(ip)) return true;
+    return false;
+  }
+  return true;
+}
+
+function isDisallowedHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal"
+  ) {
+    return true;
+  }
+  if (net.isIP(host)) return isPrivateIp(host);
+  return false;
+}
+
+async function assertSafePublicUrl(parsed: URL): Promise<string | null> {
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "Blocked URL scheme: only http:// and https:// are allowed.";
+  }
+  if (isDisallowedHostname(parsed.hostname)) {
+    return "Blocked private, loopback, or internal address.";
+  }
+  if (!net.isIP(parsed.hostname.replace(/^\[|\]$/g, ""))) {
+    try {
+      const records = await dns.lookup(parsed.hostname, { all: true });
+      if (records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
+        return "Blocked URL: hostname resolves to a private or loopback address.";
+      }
+    } catch {
+      return "Unable to resolve hostname.";
+    }
+  }
+  return null;
+}
+
+async function readResponseTextCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remaining = maxBytes - total;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total += remaining;
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -506,7 +627,7 @@ export async function executeHttpTool(
           isError: true,
         };
       }
-      const updated = existing.replace(oldText, newText);
+      const updated = existing.replace(oldText, () => newText);
       fs.writeFileSync(check.resolved, updated, "utf8");
       return {
         kind: "file",
@@ -566,45 +687,68 @@ export async function executeHttpTool(
     } catch {
       return { kind: "search", title: "Fetch web page", detail: rawUrl || "Invalid URL", output: `Invalid URL: ${rawUrl}`, isError: true };
     }
-    if (isDisallowedUrl(parsed)) {
-      return { kind: "search", title: "Fetch web page", detail: rawUrl, output: "Blocked URL scheme or metadata address.", isError: true };
+    let currentUrl = parsed;
+    const initialErr = await assertSafePublicUrl(currentUrl);
+    if (initialErr) {
+      return { kind: "search", title: "Fetch web page", detail: rawUrl, output: initialErr, isError: true };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
     const onOuterAbort = () => controller.abort();
     options.signal?.addEventListener("abort", onOuterAbort, { once: true });
     try {
-      const res = await fetch(parsed.toString(), {
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "Mellon-Learning-Workbench/0.1",
-          Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5",
-        },
-        redirect: "follow",
-      });
-      if (!res.ok) {
-        return { kind: "search", title: `Fetch ${parsed.hostname}`, detail: parsed.toString(), output: `HTTP ${res.status} ${res.statusText}`, isError: true };
+      let res: Response | null = null;
+      for (let hop = 0; hop <= 5; hop++) {
+        res = await fetch(currentUrl.toString(), {
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "Mellon-Learning-Workbench/0.1",
+            Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5",
+          },
+          redirect: "manual",
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location");
+          if (!location) break;
+          if (hop === 5) {
+            return { kind: "search", title: `Fetch ${currentUrl.hostname}`, detail: currentUrl.toString(), output: "Too many redirects.", isError: true };
+          }
+          try {
+            currentUrl = new URL(location, currentUrl);
+          } catch {
+            return { kind: "search", title: "Fetch web page", detail: location, output: "Invalid redirect URL.", isError: true };
+          }
+          const hopErr = await assertSafePublicUrl(currentUrl);
+          if (hopErr) {
+            return { kind: "search", title: "Fetch web page", detail: currentUrl.toString(), output: hopErr, isError: true };
+          }
+          continue;
+        }
+        break;
+      }
+      if (!res || !res.ok) {
+        return { kind: "search", title: `Fetch ${currentUrl.hostname}`, detail: currentUrl.toString(), output: res ? `HTTP ${res.status} ${res.statusText}` : "Request failed", isError: true };
       }
       const contentType = res.headers.get("content-type") || "";
-      const body = await res.text();
+      const body = await readResponseTextCapped(res, 512 * 1024);
       if (contentType.includes("text/html")) {
         const { title, text } = htmlToReadableText(body);
-        const header = title ? `Title: ${title}\nURL: ${parsed.toString()}\n\n` : `URL: ${parsed.toString()}\n\n`;
+        const header = title ? `Title: ${title}\nURL: ${currentUrl.toString()}\n\n` : `URL: ${currentUrl.toString()}\n\n`;
         return {
           kind: "search",
-          title: title ? `Fetched: ${title.slice(0, 60)}` : `Fetched ${parsed.hostname}`,
-          detail: parsed.toString(),
+          title: title ? `Fetched: ${title.slice(0, 60)}` : `Fetched ${currentUrl.hostname}`,
+          detail: currentUrl.toString(),
           output: `${header}${text}`,
         };
       }
       return {
         kind: "search",
-        title: `Fetched ${parsed.hostname}`,
-        detail: parsed.toString(),
-        output: `URL: ${parsed.toString()}\n\n${body.slice(0, 12_000)}`,
+        title: `Fetched ${currentUrl.hostname}`,
+        detail: currentUrl.toString(),
+        output: `URL: ${currentUrl.toString()}\n\n${body.slice(0, 12_000)}`,
       };
     } catch (err) {
-      return { kind: "search", title: `Fetch ${parsed.hostname}`, detail: parsed.toString(), output: err instanceof Error ? err.message : "Failed to fetch URL", isError: true };
+      return { kind: "search", title: `Fetch ${currentUrl.hostname}`, detail: currentUrl.toString(), output: err instanceof Error ? err.message : "Failed to fetch URL", isError: true };
     } finally {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onOuterAbort);

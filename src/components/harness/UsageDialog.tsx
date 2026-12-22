@@ -256,14 +256,14 @@ export function UsageDialog({
   const report = React.useMemo(
     () =>
       buildUsageAnalytics({
-        turnsByTrack,
+        turnsByTrack: open ? turnsByTrack : {},
         activeTrackId,
         agentStatuses,
-        localUsage,
+        localUsage: open ? localUsage : null,
         range,
         providerFilter,
       }),
-    [turnsByTrack, activeTrackId, agentStatuses, localUsage, range, providerFilter],
+    [open, turnsByTrack, activeTrackId, agentStatuses, localUsage, range, providerFilter],
   );
 
   const activeProviders = report.byProvider.map((p) => p.agentId);

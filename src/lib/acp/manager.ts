@@ -53,6 +53,7 @@ export async function runLiveAcpPrompt(options: {
   agentId: AcpAgentId;
   trackId?: string;
   prompt: string;
+  systemContext?: string;
   sessionMode: AcpSessionMode;
   model?: string;
   effort?: string;
@@ -60,13 +61,14 @@ export async function runLiveAcpPrompt(options: {
   attachments?: AcpAttachment[];
   callbacks: LiveAcpCallbacks;
 }): Promise<void> {
-  const { agentId, prompt, sessionMode, model, effort, callbacks } = options;
+  const { agentId, prompt, systemContext, sessionMode, model, effort, callbacks } = options;
   const trackId = options.trackId || "default";
   const runtime = getRuntimeForAgent(agentId, resolveCwd(options.cwd));
 
   await runtime.runPrompt({
     trackId,
     prompt,
+    systemContext,
     sessionMode,
     model,
     effort,

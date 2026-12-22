@@ -7,6 +7,7 @@ import {
   probeHttpProviderModels,
   type HttpProviderConfig,
 } from "@/lib/llm/providers";
+import { isAllowedProjectPath } from "@/lib/project-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,9 @@ export async function GET(req: NextRequest) {
   const rawAgent = req.nextUrl.searchParams.get("agentId") as AcpAgentId | null;
   const agentId: AcpAgentId = rawAgent && VALID_AGENTS.has(rawAgent) ? rawAgent : "agy";
   const cwd = req.nextUrl.searchParams.get("cwd") || undefined;
+  if (cwd && !isAllowedProjectPath(cwd)) {
+    return NextResponse.json({ error: "Project directory is not registered." }, { status: 403 });
+  }
 
   if (isHttpAgentId(agentId)) {
     const result = await probeHttpProviderModels(agentId, DEFAULT_HTTP_PROVIDERS[agentId]);
@@ -67,10 +71,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json()) as {
+  let body: {
     agentId?: AcpAgentId;
     providerConfig?: HttpProviderConfig;
   };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
   const agentId = body.agentId;
   if (!agentId || !isHttpAgentId(agentId)) {
     return NextResponse.json({ error: "POST /api/acp/models is only for local/api HTTP providers" }, { status: 400 });

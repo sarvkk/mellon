@@ -2,8 +2,8 @@ node_modules/
 .next/
 .next-dev/
 out/
-dist/
-release/
+/dist/
+/release/
 coverage/
 .mellon/
 .env

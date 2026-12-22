@@ -1,7 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { Terminal, BookOpen, RefreshCw, Gauge, Settings, Plus, Clock3 } from "lucide-react";
+import {
+  Terminal,
+  BookOpen,
+  RefreshCw,
+  Gauge,
+  Settings,
+  Plus,
+  Clock3,
+  Download,
+  MessageSquare,
+  Network,
+} from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -11,11 +22,25 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type LearningMode } from "@/lib/acp/protocol";
+import {
+  ACP_AGENT_IDS,
+  ACP_AGENTS,
+  type AcpAgentId,
+  type HarnessTurn,
+  type LearningMode,
+} from "@/lib/acp/protocol";
+import type { StudySessionSummary } from "@/components/beautiful-ui/SidebarNav";
 
 export function CommandPalette({
   open,
   onOpenChange,
+  sessions = [],
+  turnsByTrack = {},
+  hasActiveTurns = false,
+  onSelectSession,
+  onExportTrack,
+  onOpenNotes,
+  onOpenKnowledgeGraph,
   onSelectAgent,
   onRunTemplate,
   onRecheckRuntimes,
@@ -29,6 +54,13 @@ export function CommandPalette({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  sessions?: StudySessionSummary[];
+  turnsByTrack?: Record<string, HarnessTurn[]>;
+  hasActiveTurns?: boolean;
+  onSelectSession?: (trackId: string, turnId?: string) => void;
+  onExportTrack?: () => void;
+  onOpenNotes?: () => void;
+  onOpenKnowledgeGraph?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
   onRunTemplate: (mode: LearningMode, prompt: string) => void;
   onRecheckRuntimes: () => void;
@@ -45,18 +77,61 @@ export function CommandPalette({
     onOpenChange(false);
   };
 
+  const searchableTurns = React.useMemo(() => {
+    if (!open) return [];
+    const items: Array<{
+      trackId: string;
+      turnId: string;
+      trackTitle: string;
+      prompt: string;
+      snippet: string;
+    }> = [];
+    for (const s of sessions) {
+      if (s.archived) continue;
+      const list = turnsByTrack[s.id] ?? [];
+      for (const t of list) {
+        items.push({
+          trackId: s.id,
+          turnId: t.id,
+          trackTitle: s.title,
+          prompt: t.prompt.slice(0, 120),
+          snippet: t.answerMarkdown.replace(/\s+/g, " ").slice(0, 160),
+        });
+      }
+    }
+    return items.slice(0, 40);
+  }, [open, sessions, turnsByTrack]);
+
   return (
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Commands"
-      description="Switch runtime, start a study drill, or open the wire inspector."
+      description="Search tracks, switch runtime, start a study drill, or export notes."
       className="max-w-lg border-line bg-panel text-ink"
     >
       <Command className="bg-transparent text-ink">
-        <CommandInput placeholder="Search commands…" className="text-ink placeholder:text-dim" />
+        <CommandInput placeholder="Search commands, tracks, and turns…" className="text-ink placeholder:text-dim" />
         <CommandList className="max-h-80">
-          <CommandEmpty>No matching command.</CommandEmpty>
+          <CommandEmpty>No matching command or track.</CommandEmpty>
+
+          {onSelectSession && searchableTurns.length > 0 && (
+            <CommandGroup heading="Tracks & turns">
+              {searchableTurns.map((item) => (
+                <CommandItem
+                  key={`turn-${item.trackId}-${item.turnId}`}
+                  value={`turn ${item.trackTitle} ${item.prompt} ${item.snippet} ${item.turnId}`}
+                  onSelect={() => runAndClose(() => onSelectSession(item.trackId, item.turnId))}
+                >
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0 text-dim" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12.5px] text-ink">{item.prompt}</div>
+                    <div className="truncate text-[10.5px] text-dim">{item.trackTitle}</div>
+                  </div>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
 
           <CommandGroup heading="Runtimes">
             {ACP_AGENT_IDS.map((id) => (
@@ -107,6 +182,24 @@ export function CommandPalette({
               <span className="flex-1">New study track</span>
               <kbd className="font-mono text-[10px] text-dim">Alt+N</kbd>
             </CommandItem>
+            {onOpenKnowledgeGraph && (
+              <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(onOpenKnowledgeGraph)}>
+                <Network className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Open Knowledge Graph (2D / 3D)</span>
+              </CommandItem>
+            )}
+            {onOpenNotes && (
+              <CommandItem value="control-study-notes" onSelect={() => runAndClose(onOpenNotes)}>
+                <BookOpen className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Open study notes</span>
+              </CommandItem>
+            )}
+            {onExportTrack && hasActiveTurns && (
+              <CommandItem value="control-export-markdown" onSelect={() => runAndClose(onExportTrack)}>
+                <Download className="h-3.5 w-3.5 text-dim" />
+                <span className="flex-1">Export current track as Markdown</span>
+              </CommandItem>
+            )}
             {onOpenSnoozed && (
               <CommandItem value="control-snoozed-tracks" onSelect={() => runAndClose(onOpenSnoozed)}>
                 <Clock3 className="h-3.5 w-3.5 text-brand" />

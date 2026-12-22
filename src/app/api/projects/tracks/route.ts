@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
+import { isAllowedProjectPath } from "@/lib/project-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const MAX_TRACKS_PAYLOAD_BYTES = 5 * 1024 * 1024;
 
 function tracksFileFor(projectPath: string): string {
   const resolved = path.resolve(projectPath);
@@ -14,6 +17,9 @@ export async function GET(req: NextRequest) {
   const projectPath = req.nextUrl.searchParams.get("path") || "";
   if (!projectPath) {
     return NextResponse.json({ sessions: [], turnsByTrack: {} });
+  }
+  if (!isAllowedProjectPath(projectPath)) {
+    return NextResponse.json({ error: "Project path is not registered." }, { status: 403 });
   }
   const filePath = tracksFileFor(projectPath);
   try {
@@ -39,7 +45,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as {
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, "utf8") > MAX_TRACKS_PAYLOAD_BYTES) {
+      return NextResponse.json({ error: "Payload too large (5 MB limit)." }, { status: 413 });
+    }
+    const body = JSON.parse(rawText) as {
       projectPath?: string;
       sessions?: unknown[];
       turnsByTrack?: Record<string, unknown[]>;
@@ -47,6 +57,9 @@ export async function POST(req: NextRequest) {
     const projectPath = typeof body.projectPath === "string" ? body.projectPath.trim() : "";
     if (!projectPath || !fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
       return NextResponse.json({ error: "Valid projectPath is required." }, { status: 400 });
+    }
+    if (!isAllowedProjectPath(projectPath)) {
+      return NextResponse.json({ error: "Project path is not registered." }, { status: 403 });
     }
     const filePath = tracksFileFor(projectPath);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });

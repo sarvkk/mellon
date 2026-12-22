@@ -4,19 +4,24 @@
   "license": "MIT",
   "private": true,
   "description": "An active learning workbench that helps you truly understand concepts, papers, and code through productive friction.",
+  "author": "sarvkk",
   "scripts": {
     "dev": "next dev --turbopack -p 3000",
-    "build": "next build",
+    "build": "next build && node scripts/postbuild-standalone.mjs",
     "start": "next start",
-    "app": "pnpm build && env -u ELECTRON_RUN_AS_NODE electron .",
-    "app:dev": "env -u ELECTRON_RUN_AS_NODE ELECTRON_DEV=1 electron .",
+    "app": "pnpm build && node electron/launch.cjs",
+    "app:dev": "node electron/launch.cjs --dev",
+    "package": "pnpm build && electron-builder --publish never",
+    "package:dir": "pnpm build && electron-builder --dir",
+    "release:dry": "semantic-release --dry-run --no-ci",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit",
-    "skills:add": "pnpm dlx skills@latest add emilkowalski/skills"
+    "test": "node scripts/run-tests.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@number-flow/react": "^0.5.10",
+    "@shadcn/react": "^0.3.1",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.4.0",
@@ -26,26 +31,48 @@
     "next": "^15.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-force-graph-2d": "^1.29.4",
+    "react-force-graph-3d": "^1.30.0",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "sonner": "^2.0.1"
+    "sonner": "^2.0.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
+    "@semantic-release/changelog": "6.0.3",
+    "@semantic-release/commit-analyzer": "13.0.1",
+    "@semantic-release/exec": "7.1.0",
+    "@semantic-release/git": "10.0.1",
+    "@semantic-release/github": "11.0.6",
+    "@semantic-release/npm": "12.0.2",
+    "@semantic-release/release-notes-generator": "14.1.1",
     "@tailwindcss/postcss": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/react": "^19.0.6",
     "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.187.0",
+    "conventional-changelog-conventionalcommits": "9.3.1",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.21.0",
     "eslint-config-next": "^15.2.0",
+    "semantic-release": "24.2.5",
     "shadcn": "^4.24.1",
     "tailwindcss": "^4.0.9",
     "tw-animate-css": "^1.5.0",
     "typescript": "^5.7.3"
   },
   "packageManager": "pnpm@12.16.1",
-  "main": "electron/main.cjs"
+  "main": "electron/main.cjs",
+  "desktopName": "mellon.desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sarvkk/mellon.git"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

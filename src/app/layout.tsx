@@ -24,10 +24,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "dark light",
-  themeColor: "#000000",
+  themeColor: "#12151a",
 };
 
-const themeInitScript = `(function(){try{var r=document.documentElement,mode=localStorage.getItem('mellon-theme')||localStorage.getItem('learnharness-theme'),storedPreset=localStorage.getItem('mellon-preset'),preset=(!storedPreset||storedPreset==='t3')?'true-dark':storedPreset,dark=mode==='dark'||(mode!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);r.classList.toggle('dark',dark);r.style.colorScheme=dark?'dark':'light';if(preset)r.dataset.theme=preset;var w=Number(localStorage.getItem('mellon-chat-width'));if(w>=660&&w<=1120)r.style.setProperty('--chat-width',w+'px');else r.style.setProperty('--chat-width','760px');var z=Number(localStorage.getItem('mellon-interface-size'));if(z>=14&&z<=18)r.style.fontSize=z+'px';else r.style.fontSize='16px';var m=Number(localStorage.getItem('mellon-mono-size'));if(m>=11&&m<=15)r.style.setProperty('--mono-size',m+'px');else r.style.setProperty('--mono-size','13px');var wrap=localStorage.getItem('mellon-word-wrap');r.style.setProperty('--code-wrap',wrap==='false'?'pre':'pre-wrap');}catch(e){}})();`;
+const themeInitScript = `(function(){try{var r=document.documentElement,mode=localStorage.getItem('mellon-theme')||localStorage.getItem('learnharness-theme'),storedPreset=localStorage.getItem('mellon-preset'),preset=(!storedPreset||storedPreset==='t3')?'slate':storedPreset,dark=mode==='dark'||(mode!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);r.classList.toggle('dark',dark);r.style.colorScheme=dark?'dark':'light';if(preset)r.dataset.theme=preset;var w=Number(localStorage.getItem('mellon-chat-width'));if(w>=660&&w<=1120)r.style.setProperty('--chat-width',w+'px');else r.style.setProperty('--chat-width','760px');var z=Number(localStorage.getItem('mellon-interface-size'));if(z>=14&&z<=18)r.style.fontSize=z+'px';else r.style.fontSize='16px';var m=Number(localStorage.getItem('mellon-mono-size'));if(m>=11&&m<=15)r.style.setProperty('--mono-size',m+'px');else r.style.setProperty('--mono-size','13px');var wrap=localStorage.getItem('mellon-word-wrap');r.style.setProperty('--code-wrap',wrap==='false'?'pre':'pre-wrap');}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

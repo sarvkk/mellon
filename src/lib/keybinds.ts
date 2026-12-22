@@ -112,7 +112,13 @@ export function matchesCombo(e: KeyboardEvent, combo: string): boolean {
   const isLetterOrNamed = keyToken.length > 1 || /^[A-Z]$/.test(keyToken);
   if (isLetterOrNamed && e.shiftKey !== wantShift) return false;
 
-  return normalizeKeyName(e.key).toLowerCase() === keyToken.toLowerCase();
+  if (normalizeKeyName(e.key).toLowerCase() === keyToken.toLowerCase()) return true;
+
+  // macOS Option+letter produces composed characters (Option+N -> "ñ"), and non-Latin
+  // layouts change e.key entirely. Fall back to the physical key code for letters/digits.
+  if (/^[A-Z]$/.test(keyToken)) return e.code === `Key${keyToken}`;
+  if (/^[0-9]$/.test(keyToken)) return e.code === `Digit${keyToken}`;
+  return false;
 }
 
 export function formatCombo(combo: string): string {

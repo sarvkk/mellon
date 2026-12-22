@@ -16,7 +16,8 @@ Mellon keeps warm per-track ACP sessions across turns and probes `configOptions`
 
 ## Local Models & HTTP API Providers
 
-Configure these in **Settings → Local & APIs**. Keys stay in local browser storage or host environment variables.
+Configure these in **Settings → Models & Agents → Local & APIs**. Keys stay in
+local browser storage or host environment variables.
 
 | Runtime | Presets | Standards | Env variables |
 | --- | --- | --- | --- |
@@ -25,10 +26,18 @@ Configure these in **Settings → Local & APIs**. Keys stay in local browser sto
 
 ### Built-in Tools for HTTP Providers
 
-OpenAI-compatible HTTP providers support a server-side toolset (`src/lib/llm/tools.ts`) with up to 4 tool rounds, automatic fallback when a local model rejects `tools`, and mode-based access:
+OpenAI-compatible HTTP providers support a server-side toolset
+(`src/lib/llm/tools.ts`) with up to four tool rounds, fallback when a local
+model rejects `tools`, and mode-based access:
 
-- **Read-only (`plan` mode + all modes):** `read` (optional `offset`/`limit` lines), `ls`, `find`, `grep`, `web_fetch` (public HTTP/HTTPS pages, 10s timeout, 12K cap), `web_search` (no API key needed), `save_note` (writes Markdown to `<project>/.mellon/notes/` or `~/.mellon/notes/`), and `list_notes`.
-- **Write & shell (`default` / `accept-edits` only):** `write`, `edit` (exact search-and-replace), and `bash` (30s timeout, output capped, runs in the active project directory). File tools enforce project-root path traversal guards.
+- **Read-only tools:** `read`, `ls`, `find`, `grep`, `web_fetch`, `web_search`,
+  `save_note`, and `list_notes`. Project file reads remain inside the
+  registered project. `web_fetch` accepts public HTTP or HTTPS destinations,
+  checks resolved addresses and redirects, and caps its response size.
+- **Write and shell tools:** `write`, `edit`, and `bash` are available in
+  `default` and `accept-edits` modes. File tools remain inside the registered
+  project. Shell commands run in the active project directory and have a
+  30-second timeout with capped output.
 
 ## Binary Discovery & `.env.local`
 

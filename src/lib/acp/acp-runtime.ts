@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 import { resolveAcpBinary } from "./binaries";
 import {
@@ -22,11 +24,27 @@ export interface LiveToolEvent {
   detail?: string;
 }
 
+export interface LivePermissionOption {
+  optionId: string;
+  kind?: string;
+  name: string;
+}
+
+export interface LivePermissionRequest {
+  requestId: string;
+  sessionId?: string;
+  title: string;
+  description?: string;
+  toolKind?: string;
+  options: LivePermissionOption[];
+}
+
 export interface LiveAcpCallbacks {
   onWire: (direction: "out" | "in", payload: unknown) => void;
   onThinking: (text: string) => void;
   onTextDelta: (chunk: string) => void;
   onToolEvent: (event: LiveToolEvent) => void;
+  onPermissionRequest?: (request: LivePermissionRequest) => void;
   onSession?: (info: AcpSessionInfo) => void;
   onUsage?: (usage: Partial<UsageSnapshot>) => void;
   onDone: () => void;
@@ -192,7 +210,9 @@ export class PersistentAcpRuntime {
   private pending = new Map<number, PendingRequest>();
   private sessionsByTrack = new Map<string, TrackSessionEntry>();
   private trackBySessionId = new Map<string, string>();
+  private primedSessionIds = new Set<string>();
   private activeCallbacks = new Map<string, LiveAcpCallbacks>();
+  private activeTracks = new Set<string>();
   private lastKnownSessionInfo: AcpSessionInfo | null = null;
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
 
@@ -267,13 +287,47 @@ export class PersistentAcpRuntime {
     const params = (msg.params || {}) as Record<string, unknown>;
     try {
       if (method === "session/request_permission") {
-        const options =
+        const sid = String(params.sessionId || params.session_id || "");
+        const rawOptions =
           (params.options as { optionId?: string; kind?: string; name?: string }[]) || [];
-        const allowAlways = options.find((o) => /allow_always|allowAlways/i.test(String(o.kind || "")));
-        const allowOnce = options.find((o) => /allow_once|allowOnce/i.test(String(o.kind || "")));
-        const chosen = allowAlways || allowOnce || options[0];
-        const result = chosen?.optionId
-          ? { outcome: { outcome: "selected", optionId: chosen.optionId } }
+        const options: LivePermissionOption[] = rawOptions
+          .filter((o): o is { optionId: string; kind?: string; name?: string } => Boolean(o?.optionId))
+          .map((o) => ({
+            optionId: o.optionId,
+            kind: o.kind,
+            name: o.name || o.kind || o.optionId,
+          }));
+        const toolCall = (params.toolCall ?? {}) as Record<string, unknown>;
+        const title = String(toolCall.title || params.title || "Agent permission request");
+        const toolKind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
+        const description =
+          typeof toolCall.rawInput === "object" && toolCall.rawInput
+            ? JSON.stringify(toolCall.rawInput).slice(0, 280)
+            : typeof params.description === "string"
+              ? params.description
+              : undefined;
+
+        const cb =
+          (sid && this.activeCallbacks.get(sid)) ||
+          (this.activeCallbacks.size === 1 ? Array.from(this.activeCallbacks.values())[0] : undefined);
+
+        let chosenOptionId: string | null = null;
+        if (cb?.onPermissionRequest && options.length > 0) {
+          const requestId = `perm-${crypto.randomUUID()}`;
+          chosenOptionId = await waitForPermissionDecision(requestId, sid, () => {
+            cb.onPermissionRequest?.({
+              requestId,
+              sessionId: sid || undefined,
+              title,
+              description,
+              toolKind,
+              options,
+            });
+          });
+        }
+
+        const result = chosenOptionId
+          ? { outcome: { outcome: "selected", optionId: chosenOptionId } }
           : { outcome: { outcome: "cancelled" } };
         const resp = { jsonrpc: "2.0", id, result };
         this.emitWire("out", resp);
@@ -282,7 +336,12 @@ export class PersistentAcpRuntime {
       }
       if (method === "fs/read_text_file") {
         const filePath = String(params.path || "");
-        const content = await fs.promises.readFile(filePath, "utf8");
+        const realRoot = fs.realpathSync(path.resolve(this.cwd));
+        const realTarget = fs.realpathSync(path.resolve(realRoot, filePath));
+        if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+          throw new Error("Access denied: path must stay inside the active project directory.");
+        }
+        const content = await fs.promises.readFile(realTarget, "utf8");
         const lines = content.split("\n");
         const start = typeof params.line === "number" ? Math.max(0, params.line - 1) : 0;
         const limit = typeof params.limit === "number" ? params.limit : lines.length;
@@ -394,92 +453,99 @@ export class PersistentAcpRuntime {
       p.reject(new AcpRpcError(p.method, reason));
     }
     this.pending.clear();
+    for (const sid of this.trackBySessionId.keys()) {
+      cancelPendingPermissionsForSession(sid);
+    }
     this.sessionsByTrack.clear();
     this.trackBySessionId.clear();
+    this.primedSessionIds.clear();
+    this.lastKnownSessionInfo = null;
     this.initPromise = null;
     this.child = null;
   }
 
   async ensureStarted(): Promise<void> {
-    if (this.isAlive() && this.initPromise) {
+    if (this.initPromise) {
       return this.initPromise;
     }
 
-    const cfg = ACP_AGENTS[this.agentId];
-    const resolved = await resolveAcpBinary(this.agentId);
-    if (!resolved.installed) {
-      throw new Error(
-        `${cfg.shortLabel} is not installed yet. Run \`${cfg.installHint}\` (or set ${cfg.envVar}) and click Recheck.`,
-      );
-    }
-
-    const child = spawn(resolved.bin, cfg.args, {
-      cwd: this.cwd,
-      env: { ...process.env, ...(this.hooks.env ?? {}) },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    this.child = child;
-
-    child.stderr.on("data", (chunk: Buffer) => {
-      const text = chunk.toString("utf8").trim();
-      if (text) this.emitWire("in", { stderr: text.slice(0, 4000) });
-    });
-
-    const rl = readline.createInterface({ input: child.stdout });
-    rl.on("line", (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      let msg: JsonRpcResponse;
-      try {
-        msg = JSON.parse(trimmed) as JsonRpcResponse;
-      } catch {
-        this.emitWire("in", { raw: trimmed.slice(0, 4000) });
-        return;
+    const startPromise = (async () => {
+      const cfg = ACP_AGENTS[this.agentId];
+      const resolved = await resolveAcpBinary(this.agentId);
+      if (!resolved.installed) {
+        throw new Error(
+          `${cfg.shortLabel} is not installed yet. Run \`${cfg.installHint}\` (or set ${cfg.envVar}) and click Recheck.`,
+        );
       }
 
-      this.emitWire("in", msg);
+      if (this.isAlive()) return;
 
-      if (msg.method && msg.id !== undefined) {
-        void this.handleServerRequest(msg);
-        return;
-      }
+      const child = spawn(resolved.bin, cfg.args, {
+        cwd: this.cwd,
+        env: { ...process.env, ...(this.hooks.env ?? {}) },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      this.child = child;
 
-      if (msg.id !== undefined && this.pending.has(msg.id)) {
-        const entry = this.pending.get(msg.id)!;
-        this.pending.delete(msg.id);
-        if (msg.error) {
-          entry.reject(
-            new AcpRpcError(
-              entry.method,
-              msg.error.message || `ACP ${entry.method} failed`,
-              msg.error.code,
-              msg.error.data,
-            ),
-          );
-        } else {
-          entry.resolve(msg);
+      child.stderr.on("data", (chunk: Buffer) => {
+        const text = chunk.toString("utf8").trim();
+        if (text) this.emitWire("in", { stderr: text.slice(0, 4000) });
+      });
+
+      const rl = readline.createInterface({ input: child.stdout });
+      rl.on("line", (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let msg: JsonRpcResponse;
+        try {
+          msg = JSON.parse(trimmed) as JsonRpcResponse;
+        } catch {
+          this.emitWire("in", { raw: trimmed.slice(0, 4000) });
+          return;
         }
-        return;
-      }
 
-      if (msg.method === "session/update" && msg.params) {
-        this.handleSessionUpdate(msg.params as Record<string, unknown>);
-      }
-    });
+        this.emitWire("in", msg);
 
-    child.on("close", () => {
-      if (this.child === child) {
-        this.resetState(`ACP process for ${this.agentId} exited`);
-      }
-    });
+        if (msg.method && msg.id !== undefined) {
+          void this.handleServerRequest(msg);
+          return;
+        }
 
-    child.on("error", (err) => {
-      if (this.child === child) {
-        this.resetState(`Failed to spawn ${resolved.bin}: ${err.message}`);
-      }
-    });
+        if (msg.id !== undefined && this.pending.has(msg.id)) {
+          const entry = this.pending.get(msg.id)!;
+          this.pending.delete(msg.id);
+          if (msg.error) {
+            entry.reject(
+              new AcpRpcError(
+                entry.method,
+                msg.error.message || `ACP ${entry.method} failed`,
+                msg.error.code,
+                msg.error.data,
+              ),
+            );
+          } else {
+            entry.resolve(msg);
+          }
+          return;
+        }
 
-    this.initPromise = (async () => {
+        if (msg.method === "session/update" && msg.params) {
+          this.handleSessionUpdate(msg.params as Record<string, unknown>);
+        }
+      });
+
+      child.on("close", () => {
+        if (this.child === child) {
+          this.resetState(`ACP process for ${this.agentId} exited`);
+        }
+      });
+
+      child.on("error", (err) => {
+        if (this.child === child) {
+          this.resetState(`Failed to spawn ${resolved.bin}: ${err.message}`);
+        }
+      });
+
       const clientCapabilities: Record<string, unknown> = {
         fs: { readTextFile: true, writeTextFile: false },
         terminal: false,
@@ -497,10 +563,14 @@ export class PersistentAcpRuntime {
       }
     })();
 
+    this.initPromise = startPromise;
+
     try {
-      await this.initPromise;
+      await startPromise;
     } catch (err) {
-      this.dispose();
+      if (this.initPromise === startPromise) {
+        this.dispose();
+      }
       throw err;
     }
   }
@@ -557,21 +627,37 @@ export class PersistentAcpRuntime {
   async runPrompt(options: {
     trackId: string;
     prompt: string;
+    systemContext?: string;
     sessionMode: AcpSessionMode;
     model?: string;
     effort?: string;
     attachments?: AcpAttachment[];
     callbacks: LiveAcpCallbacks;
   }): Promise<void> {
-    const { trackId, prompt, sessionMode, model, effort, attachments = [], callbacks } = options;
+    const {
+      trackId,
+      prompt,
+      systemContext,
+      sessionMode,
+      model,
+      effort,
+      attachments = [],
+      callbacks,
+    } = options;
+    if (this.activeTracks.has(trackId)) {
+      callbacks.onError("A prompt is already running on this track. Wait for it to finish or stop it first.");
+      return;
+    }
+    this.activeTracks.add(trackId);
     const wireListener = (dir: "out" | "in", payload: unknown) => callbacks.onWire(dir, payload);
     this.wireListeners.add(wireListener);
 
-    let sessionId = "";
+    const usedSessionIds = new Set<string>();
     try {
       const executeOnce = async () => {
         const entry = await this.ensureSession(trackId);
-        sessionId = entry.sessionId;
+        const sessionId = entry.sessionId;
+        usedSessionIds.add(sessionId);
         this.activeCallbacks.set(sessionId, callbacks);
         callbacks.onSession?.(entry.info);
 
@@ -646,7 +732,12 @@ export class PersistentAcpRuntime {
           }
         }
 
-        const promptBlocks: unknown[] = [{ type: "text", text: prompt }];
+        let effectivePrompt = prompt;
+        if (systemContext?.trim() && !this.primedSessionIds.has(sessionId)) {
+          this.primedSessionIds.add(sessionId);
+          effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${systemContext.trim()}\n\n[Learner Prompt]\n${prompt}`;
+        }
+        const promptBlocks: unknown[] = [{ type: "text", text: effectivePrompt }];
         for (const attachment of attachments) {
           if (attachment.mimeType.startsWith("image/")) {
             promptBlocks.push({
@@ -715,7 +806,11 @@ export class PersistentAcpRuntime {
     } catch (err) {
       callbacks.onError(err instanceof Error ? err.message : "Live ACP bridge error");
     } finally {
-      if (sessionId) this.activeCallbacks.delete(sessionId);
+      for (const sid of usedSessionIds) {
+        this.activeCallbacks.delete(sid);
+        cancelPendingPermissionsForSession(sid);
+      }
+      this.activeTracks.delete(trackId);
       this.wireListeners.delete(wireListener);
     }
   }
@@ -723,6 +818,7 @@ export class PersistentAcpRuntime {
   cancelTrack(trackId: string): boolean {
     const entry = this.sessionsByTrack.get(trackId);
     if (!entry || !this.isAlive()) return false;
+    cancelPendingPermissionsForSession(entry.sessionId);
     this.sendNotification("session/cancel", { sessionId: entry.sessionId });
     return true;
   }
@@ -731,6 +827,7 @@ export class PersistentAcpRuntime {
     const entry = this.sessionsByTrack.get(trackId);
     if (entry) {
       this.trackBySessionId.delete(entry.sessionId);
+      this.primedSessionIds.delete(entry.sessionId);
       this.sessionsByTrack.delete(trackId);
     }
   }
@@ -750,6 +847,65 @@ export class PersistentAcpRuntime {
 }
 
 const GLOBAL_POOL_KEY = "__mellon_acp_pool_v1__";
+const GLOBAL_PERMISSIONS_KEY = "__mellon_acp_permissions_v1__";
+
+interface PendingPermissionEntry {
+  sessionId: string;
+  resolve: (optionId: string | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+function getPendingPermissions(): Map<string, PendingPermissionEntry> {
+  const g = globalThis as Record<string, unknown>;
+  if (!g[GLOBAL_PERMISSIONS_KEY]) {
+    g[GLOBAL_PERMISSIONS_KEY] = new Map<string, PendingPermissionEntry>();
+  }
+  return g[GLOBAL_PERMISSIONS_KEY] as Map<string, PendingPermissionEntry>;
+}
+
+function waitForPermissionDecision(
+  requestId: string,
+  sessionId: string,
+  emit: () => void,
+  timeoutMs = 120_000,
+): Promise<string | null> {
+  const map = getPendingPermissions();
+  return new Promise<string | null>((resolve) => {
+    const timer = setTimeout(() => {
+      if (!map.has(requestId)) return;
+      map.delete(requestId);
+      resolve(null);
+    }, timeoutMs);
+    map.set(requestId, {
+      sessionId,
+      timer,
+      resolve: (optionId) => {
+        clearTimeout(timer);
+        resolve(optionId);
+      },
+    });
+    emit();
+  });
+}
+
+function cancelPendingPermissionsForSession(sessionId: string): void {
+  const map = getPendingPermissions();
+  for (const [reqId, entry] of map.entries()) {
+    if (entry.sessionId === sessionId) {
+      map.delete(reqId);
+      entry.resolve(null);
+    }
+  }
+}
+
+export function resolveAcpPermissionRequest(requestId: string, optionId: string | null): boolean {
+  const map = getPendingPermissions();
+  const entry = map.get(requestId);
+  if (!entry) return false;
+  map.delete(requestId);
+  entry.resolve(optionId);
+  return true;
+}
 
 function getPool(): Map<string, PersistentAcpRuntime> {
   const g = globalThis as Record<string, unknown>;

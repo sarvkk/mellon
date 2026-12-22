@@ -1,6 +1,7 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { cancelLiveAcpPrompt, runLiveAcpPrompt } from "@/lib/acp/manager";
 import {
+  ACP_AGENT_IDS,
   contextLimitForModel,
   type AcpAgentId,
   type AcpSessionMode,
@@ -16,7 +17,11 @@ import {
   type HttpTurnHistoryItem,
 } from "@/lib/llm/providers";
 import { buildProjectContextPrompt } from "@/lib/projects-server";
+import { isAllowedProjectPath } from "@/lib/project-registry";
 import { getHttpToolDefinitions, executeHttpTool } from "@/lib/llm/tools";
+import { KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION } from "@/lib/knowledge-graph";
+
+const VALID_AGENTS = new Set<AcpAgentId>(ACP_AGENT_IDS);
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,28 +44,55 @@ function estimateCostUsd(
 }
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json()) as {
-    prompt: string;
-    agentId?: AcpAgentId;
-    trackId?: string;
+  let body: {
+    prompt?: unknown;
+    agentId?: unknown;
+    trackId?: unknown;
     sessionMode?: AcpSessionMode;
     learningMode?: LearningMode;
-    model?: string;
-    effort?: string;
-    cwd?: string;
+    model?: unknown;
+    effort?: unknown;
+    cwd?: unknown;
+    learnerPrompt?: unknown;
     attachments?: AcpAttachment[];
     providerConfig?: HttpProviderConfig;
     history?: HttpTurnHistoryItem[];
   };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
 
-  const prompt = (body.prompt || "").trim();
-  const agentId: AcpAgentId = body.agentId || "agy";
-  const trackId = body.trackId?.trim() || "default";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) {
+    return NextResponse.json({ error: "prompt is required." }, { status: 400 });
+  }
+
+  const rawAgent = typeof body.agentId === "string" ? body.agentId : "agy";
+  if (!VALID_AGENTS.has(rawAgent as AcpAgentId)) {
+    return NextResponse.json({ error: `Unknown agentId: ${rawAgent}` }, { status: 400 });
+  }
+  const agentId = rawAgent as AcpAgentId;
+  const trackId = typeof body.trackId === "string" && body.trackId.trim() ? body.trackId.trim() : "default";
   const sessionMode: AcpSessionMode = body.sessionMode || "plan";
   const learningMode: LearningMode = body.learningMode || "explain";
-  const model = body.model?.trim() || undefined;
-  const effort = body.effort?.trim() || undefined;
-  const cwd = body.cwd?.trim() || undefined;
+  const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined;
+  const effort = typeof body.effort === "string" && body.effort.trim() ? body.effort.trim() : undefined;
+  const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : undefined;
+  const learnerPrompt =
+    typeof body.learnerPrompt === "string" && body.learnerPrompt.trim()
+      ? body.learnerPrompt.trim().slice(0, 4000)
+      : undefined;
+  const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION]
+    .filter(Boolean)
+    .join("\n\n");
+  if (cwd && !isAllowedProjectPath(cwd)) {
+    return NextResponse.json(
+      { error: "Forbidden: project directory is not registered. Re-open the project in Mellon first." },
+      { status: 403 },
+    );
+  }
   const providerConfig = body.providerConfig;
   const history: HttpTurnHistoryItem[] = Array.isArray(body.history)
     ? body.history
@@ -198,6 +230,7 @@ export async function POST(req: NextRequest) {
             model,
             learningMode,
             projectContext,
+            extraSystemPrompt: combinedExtraPrompt,
             cwd,
             sessionMode,
             tools: getHttpToolDefinitions(sessionMode),
@@ -222,6 +255,7 @@ export async function POST(req: NextRequest) {
             agentId,
             trackId,
             prompt,
+            systemContext: combinedExtraPrompt,
             sessionMode,
             model,
             effort,
@@ -237,6 +271,7 @@ export async function POST(req: NextRequest) {
                   subtitle: event.detail,
                   status: event.status,
                 }),
+              onPermissionRequest: (request) => safeEmit("permission", request),
               onSession: (info) => {
                 const mOpt = info.configOptions.find(
                   (c) => c.id === "model" || c.category === "model",

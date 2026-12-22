@@ -1,57 +1,102 @@
 # Features
 
-## Projects & Saved Tracks
+## First-run walkthrough and learner profile
 
-Add any local folder from the **Projects** section in the sidebar using the interactive directory browser (`/api/projects/browse`). You can create new folders inline (`/api/projects/mkdir`).
+The first-run walkthrough explains Mellon's learning modes, collects the topics
+and tutoring style you prefer, and builds a personal system prompt. Edit the
+profile or replay the walkthrough under **Settings → Learning**.
 
-When you add or open a project, Mellon scans for instruction and skill files (`/api/projects/inspect`):
+The profile can store focus topics, background level, analogy preferences,
+friction level, default learning mode, response style, and custom instructions.
+Mellon adds the profile prompt to HTTP provider requests and to each new ACP
+session.
 
-- `AGENTS.md`, `CLAUDE.md`, `SKILLS.md` / `skills.md`, `GEMINI.md`, `README.md`
-- `SKILL.md` files under `.agents/skills`, `.claude/skills`, `.codex/skills`, and `skills`
+## Projects and saved tracks
 
-Selecting a project:
+Add a local folder from **Projects** in the sidebar. Mellon scans the folder for
+instruction and skill files, then uses them in ACP sessions and HTTP provider
+prompts.
 
-- Sets `cwd` for ACP runtimes and appends discovered instructions and skills to HTTP provider system prompts.
-- Filters the **Tracks** list to that project (with a **Show all** toggle).
-- Loads and saves tracks in `<project>/.mellon/tracks.json` (`/api/projects/tracks`). You can move existing tracks into or out of a project from each track's `...` menu.
+Mellon recognizes `AGENTS.md`, `CLAUDE.md`, `SKILLS.md`, `skills.md`,
+`GEMINI.md`, `README.md`, and `SKILL.md` files under common agent skill folders.
+The server registers project paths and checks them before project and ACP
+routes use them.
 
-## Tracks & Drafts
+Selecting a project filters the **Tracks** list and sets the working directory
+for supported tools. Tracks are stored in `<project>/.mellon/tracks.json`.
+Move a track between a project and the general workspace from its actions menu.
 
-Tracks are created only after you send a prompt. Clicking `+` or **Mellon** while typing saves your text as an **Unsaved draft** pinned at the top of the sidebar. Per-thread drafts persist separately in `mellon-drafts:v1`, decoupled from conversation history so typing stays responsive.
+## Tracks, drafts, and study tools
 
-## Rich Answer Rendering
+Tracks are created when you send the first prompt. If you switch away from an
+unsent prompt, Mellon saves it as a draft. Draft storage is separate from
+conversation history so typing does not rewrite the full track.
 
-`StreamingAnswer` renders:
+Mellon includes five learning modes: `/explain`, `/plan`, `/feynman`, `/quiz`,
+and `/code`. The empty-track screen keeps runtime and model controls out of the
+way. After the conversation starts, choose a runtime, model, reasoning effort,
+and session mode from the composer.
 
-- GitHub-Flavored Markdown tables, lists, blockquotes, horizontal rules, and external links.
-- Fenced code blocks with syntax highlighting (`rehype-highlight`), language headers, per-block copy buttons, and wrap/font-size controls. Open fences auto-close while streaming.
-- Inline and display LaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) via KaTeX.
+Completed turns can be retried with the selected runtime and model. Fork a track
+from an earlier turn to explore a different path without losing the original.
 
-## Readable Tool Calls & Minimap
+## Knowledge graph
 
-- **ToolChips** parses JSON tool payloads, replaces opaque call IDs (`call_...`, `custom_call_...`) with descriptions and kind badges (`Shell`, `SQL`, `Search`, `File`), removes duplicate lines, and expands with a copy button.
-- **TurnMinimap** adds a vertical tick rail on the left edge of the chat feed when a track has 2 or more turns. Hover to preview older prompts and click to jump directly to them.
+Open the knowledge graph from the sidebar, the conversation header, or
+`Cmd/Ctrl+K`. The graph can show one track or all saved knowledge. It starts in
+2D and has a 3D option.
 
-## Token & Model Usage
+Concepts use four mastery states: `introduced`, `practiced`, `mastered`, and
+`gap`. Mellon extracts concepts from hidden `<mellon-concepts>` metadata in
+tutor responses. You can add concepts and change their mastery state manually.
+The graph links concepts to their tracks and supporting turns.
 
-Mellon reads local telemetry from:
+## Notes, search, and export
 
-- OpenCode (`~/.local/share/opencode/opencode.db`)
-- GitHub Copilot (`~/.copilot/session-store.db`)
-- Codex (`~/.codex/sessions/**/*.jsonl`)
-- Claude Code (`~/.claude/projects/`)
+Use `Cmd/Ctrl+K` to search tracks and turns, open study notes, open the knowledge
+graph, or export the current track as Markdown. Notes can be browsed and copied
+from the in-app Notes drawer.
 
-The Usage modal reports **Processed tokens**, **Cached input**, **Uncached input**, and **Output** (`OpenCode` and `Claude` treat `inputTokens` as uncached directly; OpenAI-style providers subtract `cachedReadTokens`), plus a token-over-time chart and **Model** / **Hour** (`Day`) breakdown.
+The HTTP tool `save_note` writes Markdown under `<project>/.mellon/notes/` or
+`~/.mellon/notes/`. The Notes drawer can filter notes by title or content.
 
-## Themes, Status & Inspector
+## Rich answers and tool calls
 
-- **True Dark** (`#000000`) is the default dark preset alongside T3 Chat, Grove, Ocean, Ember, and Iris. Each preset has its own tinted light palette scoped to `:root:not(.dark)`.
-- Composer pickers (**Runtime**, **Reasoning effort**, **Session mode**) use themed Base UI `Select` popups.
-- The top-right status dot shows green (connected), red (not installed or auth needed), or pulsing amber (checking).
-- The **Wire inspector** lives under **Settings → Tools & Info** (or `⌘/Ctrl + J`).
+Mellon renders GitHub-Flavored Markdown, syntax-highlighted code, and LaTeX.
+Code blocks include copy, wrapping, and font-size controls. Open code fences
+close automatically while a response streams.
 
-## Desktop App (Electron)
+Tool calls appear as readable chips with descriptions and kind labels. Expand a
+chip to inspect or copy its payload.
 
-`electron/main.cjs` starts Next.js on a free local port and opens a 1480×940 window with `public/brand/app-icon.png`. On Linux hosts that export `ELECTRON_RUN_AS_NODE=1`, the npm scripts unset it automatically.
+## Usage and review
 
-For Wayland/X11 dock integration, `electron/main.cjs` sets `app.setName("Mellon")` and `app.setDesktopName("mellon.desktop")`, matching `StartupWMClass=Mellon` in `~/.local/share/applications/mellon.desktop`.
+The Usage dialog reads local telemetry from OpenCode, GitHub Copilot, Codex, and
+Claude Code. It reports token totals and model and time breakdowns when those
+local records are available.
+
+Snoozed tracks can be rescheduled for review in one, three, or seven days.
+
+## Appearance and accessibility
+
+The default preset is **Slate (T3)**. Other presets include **True Dark**,
+**T3 Chat**, **Grove**, **Ocean**, **Ember**, and **Iris**. Change presets,
+theme mode, reading width, and code font settings under **Settings →
+Appearance**.
+
+Settings groups related controls under **Learning**, **Appearance**, **Models &
+Agents**, **Shortcuts**, and **Tools & Info**. The last section includes usage,
+the wire inspector, app version, changelog, and a manual GitHub Releases check.
+
+The chat feed stays pinned to the latest turn until you scroll away. Use **Jump
+to latest** to return. The sidebar can be resized from 200 to 480 pixels; drag
+its right edge or double-click the handle to reset it.
+
+## Desktop app
+
+Run `pnpm app:dev` for development or `pnpm app` for a production Electron
+build. The desktop app uses a stable loopback port and persists its window
+bounds and zoom level.
+
+Use `Ctrl` or `Cmd` with `+` or `=` to zoom in, `-` to zoom out, and `0` to
+reset. Zoom ranges from 70% to 160%.
