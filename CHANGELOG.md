@@ -1,3 +1,9 @@
+## [0.1.0](https://github.com/sarvkk/mellon/compare/v0.0.0...v0.1.0) (2026-12-22)
+
+### Features
+
+* add learning profile and knowledge graph ([1c6cb32](https://github.com/sarvkk/mellon/commit/1c6cb32b558cf310e283707d53f93d7f411ea996))
+
 # Changelog
 
 All notable changes to Mellon are documented here. Entries are generated from
