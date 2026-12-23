@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { inspectProjectDirectory } from "@/lib/projects-server";
 import { registerProjectPath } from "@/lib/project-registry";
+import { parseJsonBody } from "@/lib/wire-server";
+import { projectInspectRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { path?: string };
-    const rawPath = typeof body.path === "string" ? body.path : "";
+    const parsed = await parseJsonBody(req, projectInspectRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const rawPath = typeof parsed.data.path === "string" ? parsed.data.path : "";
     const project = inspectProjectDirectory(rawPath);
     registerProjectPath(project.path);
     return NextResponse.json({ project });

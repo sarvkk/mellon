@@ -1,5 +1,7 @@
 import type { LearningMode } from "@/lib/acp/protocol";
 
+type ReviewOutcome = "recalled" | "transferred" | "gap";
+
 export type MasteryLevel = "introduced" | "practiced" | "mastered" | "gap";
 export type ConceptRelation = "prerequisite" | "relates_to" | "part_of" | "contrasts_with";
 
@@ -9,6 +11,7 @@ export interface ConceptEvidence {
   mode: LearningMode;
   timestamp: string;
   note?: string;
+  outcome?: ReviewOutcome;
 }
 
 export interface ConceptNode {
@@ -49,7 +52,9 @@ export const EMPTY_KNOWLEDGE_GRAPH: KnowledgeGraphData = {
 
 export const KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION = [
   "At the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):",
-  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
+  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
+  "Ground explanations in any project files actually inspected, using file and line references when available.",
+  "Include outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.",
   'Rules: include 1–4 key concepts max; use "introduced" when explaining/planning, "practiced" after a teach-back or code exercise, "mastered" ONLY after the learner passes a quiz/transfer check, and "gap" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.',
 ].join("\n");
 
@@ -78,6 +83,8 @@ export interface ExtractedConceptsPayload {
     label: string;
     summary?: string;
     mastery?: MasteryLevel;
+    outcome?: ReviewOutcome;
+    evidence?: string;
   }>;
   edges: Array<{
     from: string;
@@ -122,7 +129,10 @@ export function extractConceptsFromAnswer(markdown: string): {
             rawMastery === "gap"
               ? rawMastery
               : undefined;
-          concepts.push({ label, summary, mastery });
+          const outcome = obj.outcome === "recalled" || obj.outcome === "transferred" || obj.outcome === "gap"
+            ? obj.outcome : undefined;
+          const evidence = typeof obj.evidence === "string" ? obj.evidence.trim().slice(0, 220) : undefined;
+          concepts.push({ label, summary, mastery, outcome, evidence });
         }
       }
       if (Array.isArray(parsed.edges)) {
@@ -164,14 +174,18 @@ const MASTERY_RANK: Record<MasteryLevel, number> = {
 /**
  * Productive-friction mastery cap: reading an explanation (/explain, /plan)
  * caps automatic mastery at "introduced"; /feynman or /code can reach "practiced";
- * only /quiz can auto-promote to "mastered". Any mode may flag a "gap".
+ * "mastered" requires quiz evidence of transfer. Any mode may flag a "gap".
  */
-function capMasteryForMode(requested: MasteryLevel | undefined, mode: LearningMode): MasteryLevel {
-  if (requested === "gap") return "gap";
+function capMasteryForMode(
+  requested: MasteryLevel | undefined,
+  mode: LearningMode,
+  outcome?: ReviewOutcome,
+): MasteryLevel {
+  if (requested === "gap" || outcome === "gap") return "gap";
   const maxForMode: MasteryLevel =
-    mode === "quiz"
+    outcome === "transferred"
       ? "mastered"
-      : mode === "feynman" || mode === "code"
+      : outcome === "recalled" || mode === "feynman" || mode === "code"
         ? "practiced"
         : "introduced";
 
@@ -199,7 +213,12 @@ export function mergeConceptsIntoGraph(
 
   for (const c of extracted.concepts.slice(0, 6)) {
     const id = slugifyConceptId(c.label);
-    const nextMastery = capMasteryForMode(c.mastery, meta.mode);
+    const outcome = meta.mode === "quiz" && c.evidence ? c.outcome : undefined;
+    const nextMastery = capMasteryForMode(c.mastery, meta.mode, outcome);
+    const evidence: ConceptEvidence = {
+      trackId: meta.trackId, turnId: meta.turnId, mode: meta.mode,
+      timestamp: now, note: c.evidence || c.summary, outcome,
+    };
     const existing = nodeMap.get(id);
     if (existing) {
       if (!existing.trackIds.includes(meta.trackId)) existing.trackIds.push(meta.trackId);
@@ -217,13 +236,7 @@ export function mergeConceptsIntoGraph(
         }
       }
       if (!existing.evidence.some((e) => e.turnId === meta.turnId)) {
-        existing.evidence.push({
-          trackId: meta.trackId,
-          turnId: meta.turnId,
-          mode: meta.mode,
-          timestamp: now,
-          note: c.summary,
-        });
+        existing.evidence.push(evidence);
       }
       existing.updatedAt = now;
     } else {
@@ -234,15 +247,7 @@ export function mergeConceptsIntoGraph(
         mastery: nextMastery,
         trackIds: [meta.trackId],
         projectIds: meta.projectId ? [meta.projectId] : [],
-        evidence: [
-          {
-            trackId: meta.trackId,
-            turnId: meta.turnId,
-            mode: meta.mode,
-            timestamp: now,
-            note: c.summary,
-          },
-        ],
+        evidence: [evidence],
         updatedAt: now,
       });
     }
@@ -326,6 +331,24 @@ export function mergeConceptsIntoGraph(
   };
 }
 
+const REVIEW_DELAYS_DAYS = [1, 3, 7, 14, 30];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function getDueConcepts(graph: KnowledgeGraphData, now = Date.now()): ConceptNode[] {
+  return graph.nodes.flatMap((node) => {
+    let lastReview = Date.parse(node.evidence[0]?.timestamp ?? node.updatedAt);
+    let passed = 0;
+    for (const evidence of node.evidence) {
+      if (!evidence.outcome || !Number.isFinite(Date.parse(evidence.timestamp))) continue;
+      lastReview = Date.parse(evidence.timestamp);
+      passed = evidence.outcome === "gap" ? 0 : passed + 1;
+    }
+    const delay = REVIEW_DELAYS_DAYS[Math.min(Math.max(0, passed - 1), REVIEW_DELAYS_DAYS.length - 1)];
+    const due = lastReview + delay * DAY_MS;
+    return due <= now ? [{ node, due }] : [];
+  }).toSorted((a, b) => a.due - b.due).map(({ node }) => node);
+}
+
 export function loadKnowledgeGraph(): KnowledgeGraphData {
   if (typeof window === "undefined") return EMPTY_KNOWLEDGE_GRAPH;
   try {
@@ -351,3 +374,10 @@ export function saveKnowledgeGraph(graph: KnowledgeGraphData): void {
     // ignore storage errors
   }
 }
+
+export const MASTERY_COLORS: Record<MasteryLevel, string> = {
+  mastered: "#4ade80",
+  practiced: "#c9a86a",
+  introduced: "#94a3b8",
+  gap: "#f87171",
+};

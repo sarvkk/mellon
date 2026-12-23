@@ -151,12 +151,13 @@ export function ModelPickerDialog({
         : id === agentId && fallbackModels && fallbackModels.length > 0
           ? fallbackModels
           : DEFAULT_MODELS_BY_AGENT[id];
-    const efforts =
-      liveEffortsFor(agentSessions[id]).length > 0
+    const efforts = ACP_AGENTS[id].capabilities.supportsEffort
+      ? liveEffortsFor(agentSessions[id]).length > 0
         ? liveEffortsFor(agentSessions[id])
         : id === agentId && fallbackEfforts && fallbackEfforts.length > 0
           ? fallbackEfforts
-          : DEFAULT_EFFORT_OPTIONS;
+          : DEFAULT_EFFORT_OPTIONS
+      : [];
     const isProbing = probingAgent === id;
     const ready = isInstalled && !needsAuth;
     return { status, err, isInstalled, needsAuth, ready, isLive, models, efforts, isProbing };

@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
+import { parseJsonText } from "@/lib/wire-server";
+import { projectBrowseRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,10 +19,10 @@ const MARKER_FILES = ["AGENTS.md", "CLAUDE.md", "SKILLS.md", ".agents/skills", "
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as {
-      path?: string;
-      showHidden?: boolean;
-    };
+    const rawText = await req.text().catch(() => "");
+    const parsed = parseJsonText(rawText.trim() ? rawText : "{}", projectBrowseRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const showHidden = Boolean(body.showHidden);
     const resolved = path.resolve(expandHome(typeof body.path === "string" ? body.path : "~"));
 

@@ -7,9 +7,12 @@ import type { HarnessTurn } from "@/lib/acp/protocol";
 export function TurnMinimap({
   turns,
   scrollRootRef,
+  onJumpToTurn,
 }: {
   turns: HarnessTurn[];
   scrollRootRef: React.RefObject<HTMLDivElement | null>;
+  /** Used by virtualized feeds where off-screen turns are not mounted in the DOM. */
+  onJumpToTurn?: (turnId: string) => void;
 }) {
   const [activeId, setActiveId] = React.useState<string | null>(
     turns[turns.length - 1]?.id ?? null,
@@ -30,41 +33,49 @@ export function TurnMinimap({
     }
     const root = scrollRootRef.current;
     if (!root) return;
-
-    const elements = turnIdsKey
-      .split("|")
-      .map((id) => document.getElementById(`turn-${id}`))
-      .filter((el): el is HTMLElement => el !== null);
-
-    if (elements.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          const id = visible[0].target.id.replace(/^turn-/, "");
-          setActiveId(id);
+    let frame: number | null = null;
+    const updateActive = () => {
+      frame = null;
+      const articles = Array.from(
+        root.querySelectorAll<HTMLElement>('[id^="turn-"]'),
+      );
+      if (articles.length === 0) return;
+      const rootRect = root.getBoundingClientRect();
+      const anchor = rootRect.top + Math.min(180, rootRect.height * 0.25);
+      let best: { id: string; distance: number } | null = null;
+      for (const el of articles) {
+        const rect = el.getBoundingClientRect();
+        const distance = Math.abs(rect.top - anchor);
+        if (!best || distance < best.distance) {
+          best = { id: el.id.replace(/^turn-/, ""), distance };
         }
-      },
-      {
-        root,
-        rootMargin: "-12% 0px -65% 0px",
-        threshold: [0, 0.1, 0.5],
-      },
-    );
-
-    for (const el of elements) observer.observe(el);
-    return () => observer.disconnect();
+      }
+      if (best) setActiveId(best.id);
+    };
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(updateActive);
+    };
+    updateActive();
+    root.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
   }, [turnIdsKey, scrollRootRef]);
 
   if (turns.length < 2) return null;
 
   const scrollToTurn = (id: string) => {
+    setActiveId(id);
+    if (onJumpToTurn) {
+      onJumpToTurn(id);
+      return;
+    }
     const el = document.getElementById(`turn-${id}`);
     if (!el) return;
-    setActiveId(id);
     el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 

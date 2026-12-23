@@ -21,16 +21,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 import {
-  KnowledgeGraphCanvas,
   MASTERY_COLORS,
-} from "@/components/harness/KnowledgeGraphCanvas";
-import {
   slugifyConceptId,
   type ConceptNode,
   type KnowledgeGraphData,
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
+
+const KnowledgeGraphCanvas = dynamic(
+  () => import("@/components/harness/KnowledgeGraphCanvas").then((mod) => mod.KnowledgeGraphCanvas),
+  { ssr: false },
+);
 import type { StudySessionSummary } from "@/components/beautiful-ui/SidebarNav";
 import type { LearningMode } from "@/lib/acp/protocol";
 
@@ -66,6 +69,7 @@ export function KnowledgeGraphDialog({
 }) {
   const [scope, setScope] = React.useState<"track" | "all">(initialScope);
   const [viewMode, setViewMode] = React.useState<"2d" | "3d">("2d");
+  const [graphView, setGraphView] = React.useState<"all" | "neighborhood">("all");
   const [masteryFilter, setMasteryFilter] = React.useState<"all" | MasteryLevel>("all");
   const [query, setQuery] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -110,6 +114,39 @@ export function KnowledgeGraphDialog({
     }
     return scopedNodes[0] ?? null;
   }, [scopedNodes, selectedId]);
+
+  const neighborhoodIds = React.useMemo(() => {
+    if (!selectedNode) return null;
+    const ids = new Set<string>([selectedNode.id]);
+    for (const edge of scopedEdges) {
+      if (edge.source === selectedNode.id) ids.add(edge.target);
+      if (edge.target === selectedNode.id) ids.add(edge.source);
+    }
+    return ids;
+  }, [selectedNode, scopedEdges]);
+
+  const visibleNodes = React.useMemo(() => {
+    if (graphView !== "neighborhood" || !neighborhoodIds) return scopedNodes;
+    return scopedNodes.filter((node) => neighborhoodIds.has(node.id));
+  }, [graphView, neighborhoodIds, scopedNodes]);
+
+  const visibleEdges = React.useMemo(() => {
+    if (graphView !== "neighborhood" || !neighborhoodIds) return scopedEdges;
+    return scopedEdges.filter(
+      (edge) => neighborhoodIds.has(edge.source) && neighborhoodIds.has(edge.target),
+    );
+  }, [graphView, neighborhoodIds, scopedEdges]);
+
+  const connectionCounts = React.useMemo(() => {
+    if (!selectedNode) return { prereqs: 0, dependents: 0 };
+    let prereqs = 0;
+    let dependents = 0;
+    for (const edge of scopedEdges) {
+      if (edge.target === selectedNode.id) prereqs += 1;
+      if (edge.source === selectedNode.id) dependents += 1;
+    }
+    return { prereqs, dependents };
+  }, [selectedNode, scopedEdges]);
 
   const setNodeMastery = (id: string, mastery: MasteryLevel) => {
     onUpdateGraph({
@@ -292,7 +329,34 @@ export function KnowledgeGraphDialog({
               })}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
+                <button
+                  type="button"
+                  onClick={() => setGraphView("all")}
+                  className={cn(
+                    "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none",
+                    graphView === "all" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                  )}
+                  title="Show every concept in scope"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGraphView("neighborhood")}
+                  disabled={!selectedNode}
+                  className={cn(
+                    "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none disabled:opacity-40",
+                    graphView === "neighborhood"
+                      ? "bg-panel-2 font-medium text-ink"
+                      : "text-dim hover:text-ink",
+                  )}
+                  title="Focus selected concept and its 1-hop prerequisites/dependents"
+                >
+                  Neighborhood
+                </button>
+              </div>
               <div className="relative w-44">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" />
                 <Input
@@ -355,8 +419,8 @@ export function KnowledgeGraphDialog({
               </div>
             ) : (
               <KnowledgeGraphCanvas
-                nodes={scopedNodes}
-                edges={scopedEdges}
+                nodes={visibleNodes}
+                edges={visibleEdges}
                 mode={viewMode}
                 selectedId={selectedNode?.id ?? null}
                 onSelectNode={setSelectedId}
@@ -377,6 +441,11 @@ export function KnowledgeGraphDialog({
                         style={{ backgroundColor: MASTERY_COLORS[selectedNode.mastery] }}
                       />
                       <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
+                    </div>
+                    <div className="mt-1 text-[10.5px] text-dim">
+                      {connectionCounts.prereqs} incoming · {connectionCounts.dependents} outgoing link
+                      {connectionCounts.prereqs + connectionCounts.dependents === 1 ? "" : "s"}
+                      {graphView === "neighborhood" ? " · 1-hop view" : ""}
                     </div>
                   </div>
                   <button
@@ -479,7 +548,12 @@ export function KnowledgeGraphDialog({
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
                           >
-                            <span className="truncate">{sess?.title || ev.trackId}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate">{sess?.title || ev.trackId}</span>
+                              {ev.outcome && ev.note && (
+                                <span className="mt-0.5 block text-[10.5px] text-dim">{ev.note}</span>
+                              )}
+                            </span>
                             <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-dim">
                               /{ev.mode}
                               <ArrowUpRight className="h-3 w-3" />

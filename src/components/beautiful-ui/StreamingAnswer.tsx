@@ -6,44 +6,21 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
-import { ExternalLink, Copy, Check, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import type { SourceLink } from "@/lib/acp/protocol";
 import { stripConceptsBlock } from "@/lib/knowledge-graph";
+import {
+  preprocessStreamingMarkdown,
+  splitMarkdownBlocks,
+  stripAgentControlTags,
+} from "@/lib/markdown-preprocess";
 
 /**
  * Converts LaTeX \( ... \) and \[ ... \] delimiters to $...$ / $$...$$ outside code blocks
  * so both standard LaTeX delimiters and Markdown dollar delimiters render cleanly via KaTeX.
  */
 function preprocessMarkdown(raw: string, isStreaming: boolean): string {
-  const cleanedRaw = stripConceptsBlock(raw);
-  // Split out fenced code blocks so we never alter code contents
-  const parts = cleanedRaw.split(/(```[\s\S]*?(?:```|$))/g);
-  let out = parts
-    .map((segment) => {
-      if (segment.startsWith("```")) return segment;
-      // Split out inline code spans
-      const inlineParts = segment.split(/(`[^`\n]+`)/g);
-      return inlineParts
-        .map((sub) => {
-          if (sub.startsWith("`") && sub.endsWith("`")) return sub;
-          return sub
-            .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr: string) => `\n$$\n${expr.trim()}\n$$\n`)
-            .replace(/\\\((.+?)\\\)/g, (_, expr: string) => `$${expr.trim()}$`);
-        })
-        .join("");
-    })
-    .join("");
-
-  // While streaming, auto-close an open code fence so the code block renders immediately
-  if (isStreaming) {
-    const fenceCount = (out.match(/^```/gm) ?? []).length;
-    if (fenceCount % 2 === 1) {
-      out += "\n```";
-    }
-  }
-
-  return out;
+  return preprocessStreamingMarkdown(stripAgentControlTags(stripConceptsBlock(raw)), isStreaming);
 }
 
 function extractText(node: React.ReactNode): string {
@@ -83,19 +60,9 @@ function CodeBlock({
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+          className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
         >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3 text-ok" />
-              <span className="text-ok">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" />
-              <span>Copy</span>
-            </>
-          )}
+          <span className={copied ? "text-ok" : undefined}>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
       <pre
@@ -126,14 +93,14 @@ const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ),
   h3: ({ children }) => <h3 className="pt-2 text-[15px] font-semibold text-ink">{children}</h3>,
   h4: ({ children }) => <h4 className="pt-1.5 text-[14px] font-semibold text-ink">{children}</h4>,
-  p: ({ children }) => <p className="leading-7 text-ink">{children}</p>,
+  p: ({ children }) => <p className="leading-[1.65] text-ink">{children}</p>,
   ul: ({ children }) => (
     <ul className="list-disc space-y-1 pl-5 marker:text-dim">{children}</ul>
   ),
   ol: ({ children }) => (
     <ol className="list-decimal space-y-1 pl-5 marker:text-dim">{children}</ol>
   ),
-  li: ({ children }) => <li className="leading-7 text-ink">{children}</li>,
+  li: ({ children }) => <li className="leading-[1.65] text-ink">{children}</li>,
   blockquote: ({ children }) => (
     <blockquote className="border-l-2 border-brand pl-3.5 text-[14px] leading-6 text-dim">
       {children}
@@ -208,24 +175,36 @@ const MarkdownBody = React.memo(function MarkdownBody({
   markdown: string;
   isStreaming: boolean;
 }) {
-  const processed = React.useMemo(
-    () => (markdown ? preprocessMarkdown(markdown, isStreaming) : ""),
-    [markdown, isStreaming],
-  );
+  const blocks = React.useMemo(() => {
+    if (!markdown) return [] as string[];
+    return splitMarkdownBlocks(preprocessMarkdown(markdown, isStreaming));
+  }, [markdown, isStreaming]);
 
   return (
-    <div className="space-y-3 text-[14.5px] leading-7 text-ink">
-      <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={REHYPE_PLUGINS}
-        components={MARKDOWN_COMPONENTS}
-      >
-        {processed}
-      </ReactMarkdown>
+    <div className="reading-prose space-y-3 text-[14.5px] leading-[1.65] text-ink">
+      {blocks.map((block, idx) => (
+        <MemoizedMarkdownBlock key={idx} content={block} />
+      ))}
       {isStreaming && (
-        <span className="inline-block h-4 w-[2px] animate-pulse bg-brand align-middle" />
+        <span className="inline-block h-4 w-[2px] animate-pulse bg-brand align-middle motion-reduce:animate-none" />
       )}
     </div>
+  );
+});
+
+const MemoizedMarkdownBlock = React.memo(function MemoizedMarkdownBlock({
+  content,
+}: {
+  content: string;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+      components={MARKDOWN_COMPONENTS}
+    >
+      {content}
+    </ReactMarkdown>
   );
 });
 
@@ -292,9 +271,8 @@ export const StreamingAnswer = React.memo(function StreamingAnswer({
                 href={src.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-dim transition-colors hover:text-ink"
+                className="inline-flex items-center gap-1 text-[11px] text-dim underline decoration-line-strong underline-offset-2 transition-colors hover:text-ink"
               >
-                <ExternalLink className="h-3 w-3" />
                 <span>{src.title}</span>
                 <span className="font-mono text-[10px]">{src.domain}</span>
               </a>
@@ -304,14 +282,13 @@ export const StreamingAnswer = React.memo(function StreamingAnswer({
           <button
             type="button"
             onClick={() => {
-              navigator.clipboard.writeText(stripConceptsBlock(markdown)).then(
+              navigator.clipboard.writeText(stripAgentControlTags(stripConceptsBlock(markdown))).then(
                 () => toast.success("Lesson copied as Markdown."),
                 () => toast.error("Could not copy lesson."),
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            className="inline-flex items-center rounded px-1.5 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
           >
-            <Copy className="h-3 w-3" />
             Copy
           </button>
         </div>
@@ -326,9 +303,8 @@ export const StreamingAnswer = React.memo(function StreamingAnswer({
                 key={q}
                 type="button"
                 onClick={() => onFollowUp(q)}
-                className="inline-flex items-start gap-1.5 text-left text-[13px] text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-brand hover:decoration-brand"
+                className="inline-flex items-start text-left text-[13px] text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-brand hover:decoration-brand"
               >
-                <ArrowUpRight className="mt-1 h-3 w-3 shrink-0 text-dim" />
                 <span>{q}</span>
               </button>
             ))}

@@ -9,7 +9,6 @@ import {
 import type { LiveProviderQuota, LocalUsagePayload, LocalUsageRecord } from "./usage-store";
 
 export type UsageRange = "24h" | "7d" | "30d" | "90d";
-export type UsageTab = "cost" | "tokens" | "limits";
 
 export interface ProviderUsageRow {
   agentId: AcpAgentId;

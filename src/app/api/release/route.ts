@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readReleaseInfo } from "@/lib/changelog";
+import { parseQuery } from "@/lib/wire-server";
+import { releaseQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,8 +17,10 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function GET(req: NextRequest) {
+  const parsedQuery = parseQuery(req, releaseQuerySchema);
+  if (!parsedQuery.ok) return parsedQuery.response;
   const info = readReleaseInfo();
-  const shouldCheck = req.nextUrl.searchParams.get("check") === "1";
+  const shouldCheck = parsedQuery.data.check === "1";
 
   if (!shouldCheck) {
     return NextResponse.json(info, {

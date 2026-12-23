@@ -26,7 +26,23 @@ To run as a desktop window with Electron:
 ```bash
 pnpm app:dev   # Dev server + Electron
 pnpm app       # Production build + Electron
+pnpm package   # Build installers into release/ (Linux AppImage/deb, macOS dmg/zip, Windows NSIS)
 ```
+
+Packaged builds auto-update via `electron-updater` and expose **Check for
+update** / **Restart to update** in Settings.
+
+## Remote Access & MCP Gateway
+
+Mellon's API stays loopback-only by default. To reach it from another device,
+set `MELLON_SESSION_TOKEN` on the server, open `https://<host>/?token=<token>`
+once to receive the httpOnly session cookie, and use `Authorization: Bearer`
+or `x-mellon-token` for non-browser clients. Provider API keys stay server-side
+in the OS keychain or encrypted `~/.mellon/secrets.enc`.
+
+External MCP clients can call `POST /api/mcp` (JSON-RPC 2.0 over HTTP) to list
+and invoke Mellon's built-in tools. See
+[Runtimes & Providers](docs/runtimes.md#mcp-passthrough-gateway).
 
 ## Study Skills
 
@@ -53,15 +69,19 @@ Four study skills live in `.agents/skills/` and load automatically for ACP agent
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding
 - [Architecture & UI Stack](docs/architecture.md) — Directory layout and component libraries
 - [Releases & Update Logs](docs/releases.md) — Commit convention, automated releases, Electron packaging, and the in-app changelog
+- [ADR 0001: Vite+ SPA evaluation](docs/adr/0001-vite-plus-spa-evaluation.md) — Why the Electron client stays on Next.js standalone
 - [AGENTS.md](AGENTS.md) — Workspace rules for coding and learning agents
 
 ## Development Checks
 
 ```bash
-pnpm test        # unit tests (no dependencies needed)
+pnpm test        # unit tests
 pnpm typecheck
 pnpm lint
+pnpm check       # typecheck + lint + knip + unit tests
 pnpm build
+pnpm test:e2e    # Playwright E2E against the built standalone server + replay agent
+pnpm perf        # startup, response, turn latency, and RSS metrics
 ```
 
 ## License

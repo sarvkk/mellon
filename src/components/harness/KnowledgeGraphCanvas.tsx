@@ -2,17 +2,31 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import type { ConceptEdge, ConceptNode, MasteryLevel } from "@/lib/knowledge-graph";
+import {
+  MASTERY_COLORS,
+  type ConceptEdge,
+  type ConceptNode,
+  type MasteryLevel,
+} from "@/lib/knowledge-graph";
+
+export { MASTERY_COLORS };
+
+const MASTERY_RING_ALPHA: Record<MasteryLevel, number> = {
+  mastered: 1,
+  practiced: 0.78,
+  introduced: 0.56,
+  gap: 0.45,
+};
+
+const MASTERY_RING_WIDTH: Record<MasteryLevel, number> = {
+  mastered: 2.2,
+  practiced: 1.8,
+  introduced: 1.4,
+  gap: 1.7,
+};
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), { ssr: false });
 const ForceGraph3D = dynamic(() => import("react-force-graph-3d"), { ssr: false });
-
-export const MASTERY_COLORS: Record<MasteryLevel, string> = {
-  mastered: "#4ade80",
-  practiced: "#c9a86a",
-  introduced: "#94a3b8",
-  gap: "#f87171",
-};
 
 interface GraphNodeDatum {
   id: string;
@@ -46,6 +60,20 @@ export function KnowledgeGraphCanvas({
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [size, setSize] = React.useState({ width: 640, height: 480 });
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
+  const [labelColor, setLabelColor] = React.useState("#94a3b8");
+
+  React.useEffect(() => {
+    const readColor = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const color = getComputedStyle(el).getPropertyValue("--fg").trim();
+      if (color) setLabelColor(color);
+    };
+    readColor();
+    const observer = new MutationObserver(readColor);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+    return () => observer.disconnect();
+  }, []);
 
   React.useEffect(() => {
     const el = containerRef.current;
@@ -139,26 +167,35 @@ export function KnowledgeGraphCanvas({
             const radius = Math.sqrt(node.val) * 2.4;
             const isDimmed = Boolean(neighbors && !neighbors.has(node.id));
             const isSelected = node.id === selectedId;
-            const baseColor = MASTERY_COLORS[node.mastery] ?? MASTERY_COLORS.introduced;
+            const ringColor = MASTERY_COLORS[node.mastery] ?? MASTERY_COLORS.introduced;
+            const ringAlpha = MASTERY_RING_ALPHA[node.mastery] ?? 0.56;
+            const ringWidth = MASTERY_RING_WIDTH[node.mastery] ?? 1.4;
 
             ctx.save();
-            ctx.globalAlpha = isDimmed ? 0.18 : 1;
+            ctx.globalAlpha = isDimmed ? 0.12 : ringAlpha;
             ctx.beginPath();
             ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
-            ctx.fillStyle = baseColor;
+            ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
             ctx.fill();
+            ctx.lineWidth = ringWidth / globalScale;
+            ctx.strokeStyle = ringColor;
+            ctx.stroke();
 
             if (isSelected || node.id === hoveredId) {
-              ctx.lineWidth = 1.6 / globalScale;
-              ctx.strokeStyle = "#ffffff";
+              ctx.beginPath();
+              ctx.arc(x, y, radius + 3.5 / globalScale, 0, 2 * Math.PI, false);
+              ctx.globalAlpha = 0.9;
+              ctx.lineWidth = 1.1 / globalScale;
+              ctx.strokeStyle = isSelected ? "#6ba7d6" : "#94a3b8";
               ctx.stroke();
             }
 
             const fontSize = Math.max(9, Math.min(13, 11.5 / globalScale));
-            ctx.font = `500 ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+            ctx.font = `${isSelected ? 600 : 500} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
             ctx.textAlign = "center";
             ctx.textBaseline = "top";
-            ctx.fillStyle = isDimmed ? "rgba(148,163,184,0.35)" : "#e5e5e5";
+            ctx.globalAlpha = isDimmed ? 0.25 : 0.92;
+            ctx.fillStyle = labelColor;
             ctx.fillText(node.label, x, y + radius + 3 / globalScale);
             ctx.restore();
           }}

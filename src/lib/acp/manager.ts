@@ -1,36 +1,31 @@
 import {
   getPersistentAcpRuntime,
   type LiveAcpCallbacks,
-  type LiveToolEvent,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
-import { detectInstalledAcpAgents, resolveAcpBinary, type ResolvedAcpBinary } from "./binaries";
-import { getClaudeRuntime } from "./claude-module";
-import { getCodexRuntime } from "./codex-module";
-import { getCopilotRuntime, normalizeCopilotSessionInfo } from "./copilot-module";
-import { getOpenCodeRuntime, normalizeOpenCodeSessionInfo } from "./opencode-module";
+import { detectInstalledAcpAgents } from "./binaries";
+import { CLAUDE_HOOKS, getClaudeRuntime } from "./claude-module";
+import { CODEX_HOOKS, getCodexRuntime } from "./codex-module";
+import { COPILOT_HOOKS, getCopilotRuntime } from "./copilot-module";
+import { OPENCODE_HOOKS, getOpenCodeRuntime } from "./opencode-module";
+import { defaultEstimateTurnCostUsd, type AcpProviderHooks } from "./provider-hooks";
 import type { AcpAgentId, AcpAttachment, AcpSessionInfo, AcpSessionMode } from "./protocol";
 
-export { detectInstalledAcpAgents, resolveAcpBinary, type ResolvedAcpBinary };
-export type { LiveAcpCallbacks, LiveToolEvent };
+export { detectInstalledAcpAgents };
+export type { LiveAcpCallbacks };
 
 function resolveCwd(cwd?: string): string {
   return cwd || process.env.ACP_DEFAULT_CWD || process.cwd();
 }
 
-function getRuntimeForAgent(agentId: AcpAgentId, cwd: string): PersistentAcpRuntime {
-  if (agentId === "claude") return getClaudeRuntime(cwd);
-  if (agentId === "codex") return getCodexRuntime(cwd);
-  if (agentId === "copilot") return getCopilotRuntime(cwd);
-  if (agentId === "opencode") return getOpenCodeRuntime(cwd);
-  return getPersistentAcpRuntime("agy", cwd);
+function getRuntimeForAgent(agentId: AcpAgentId, cwd: string, trackId?: string): PersistentAcpRuntime {
+  if (agentId === "claude") return getClaudeRuntime(cwd, trackId);
+  if (agentId === "codex") return getCodexRuntime(cwd, trackId);
+  if (agentId === "copilot") return getCopilotRuntime(cwd, trackId);
+  if (agentId === "opencode") return getOpenCodeRuntime(cwd, trackId);
+  return getPersistentAcpRuntime("agy", cwd, undefined, trackId);
 }
 
-function normalizeSessionInfo(agentId: AcpAgentId, info: AcpSessionInfo): AcpSessionInfo {
-  if (agentId === "opencode") return normalizeOpenCodeSessionInfo(info);
-  if (agentId === "copilot") return normalizeCopilotSessionInfo(info);
-  return info;
-}
 
 /**
  * Probes an ACP runtime for its live configOptions (models, modes, effort)
@@ -41,8 +36,7 @@ export async function probeAcpSessionInfo(
   cwd?: string,
 ): Promise<AcpSessionInfo> {
   const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd));
-  const info = await runtime.probeSessionInfo();
-  return normalizeSessionInfo(agentId, info);
+  return runtime.probeSessionInfo();
 }
 
 /**
@@ -63,7 +57,7 @@ export async function runLiveAcpPrompt(options: {
 }): Promise<void> {
   const { agentId, prompt, systemContext, sessionMode, model, effort, callbacks } = options;
   const trackId = options.trackId || "default";
-  const runtime = getRuntimeForAgent(agentId, resolveCwd(options.cwd));
+  const runtime = getRuntimeForAgent(agentId, resolveCwd(options.cwd), trackId);
 
   await runtime.runPrompt({
     trackId,
@@ -73,19 +67,42 @@ export async function runLiveAcpPrompt(options: {
     model,
     effort,
     attachments: options.attachments,
-    callbacks: {
-      ...callbacks,
-      onSession: (info) => callbacks.onSession?.(normalizeSessionInfo(agentId, info)),
-    },
+    callbacks,
   });
 }
 
 export function cancelLiveAcpPrompt(agentId: AcpAgentId, trackId: string, cwd?: string): boolean {
-  const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd));
+  const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd), trackId);
   return runtime.cancelTrack(trackId);
 }
 
-export function resetLiveAcpTrack(agentId: AcpAgentId, trackId: string, cwd?: string): void {
-  const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd));
-  runtime.resetTrack(trackId);
+
+function hooksForAgent(agentId: AcpAgentId): AcpProviderHooks | undefined {
+  switch (agentId) {
+    case "claude":
+      return CLAUDE_HOOKS;
+    case "codex":
+      return CODEX_HOOKS;
+    case "copilot":
+      return COPILOT_HOOKS;
+    case "opencode":
+      return OPENCODE_HOOKS;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Provider-owned cost estimation so route handlers never special-case
+ * free tiers or per-model pricing.
+ */
+export function estimateTurnCostUsdForAgent(
+  agentId: AcpAgentId,
+  model: string | undefined,
+  inputTokens: number,
+  outputTokens: number,
+): number {
+  const hook = hooksForAgent(agentId)?.estimateTurnCostUsd;
+  if (hook) return hook(model, inputTokens, outputTokens);
+  return defaultEstimateTurnCostUsd(agentId, model, inputTokens, outputTokens);
 }

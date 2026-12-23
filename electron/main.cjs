@@ -1,12 +1,151 @@
-const { app, BrowserWindow, Menu, shell, dialog, nativeImage, session } = require("electron");
-const { spawn } = require("node:child_process");
+const { app, BrowserWindow, Menu, shell, dialog, nativeImage, session, ipcMain, Notification } = require("electron");
+const crypto = require("node:crypto");
+const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
 
 const isDev = process.env.ELECTRON_DEV === "1";
 const PREFERRED_PORT = Number(process.env.MELLON_PORT) || 3933;
+const CUSTOM_FRONTEND_URL = (process.env.MELLON_FRONTEND_URL || "").trim();
+const sessionToken =
+  (process.env.MELLON_SESSION_TOKEN || "").trim() ||
+  (CUSTOM_FRONTEND_URL ? "" : crypto.randomBytes(24).toString("hex"));
+const isSmokeTest = process.env.MELLON_SMOKE_TEST === "1";
 const appDir = path.resolve(__dirname, "..");
+
+let autoUpdater = null;
+let updaterListenersAttached = false;
+const updaterState = {
+  supported: false,
+  status: "unsupported",
+  currentVersion: app.getVersion(),
+  version: null,
+  percent: null,
+  message: "Auto-update is available in packaged builds (AppImage, DMG, NSIS).",
+  checkedAt: null,
+};
+
+function publishUpdaterState(patch) {
+  Object.assign(updaterState, patch, { checkedAt: new Date().toISOString() });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("mellon:updater-state", { ...updaterState });
+  }
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged) {
+    Object.assign(updaterState, {
+      supported: false,
+      status: "unsupported",
+      message:
+        "Auto-update is available in packaged builds. Use GitHub Releases in development.",
+    });
+    return;
+  }
+  try {
+    ({ autoUpdater } = require("electron-updater"));
+  } catch {
+    Object.assign(updaterState, {
+      supported: false,
+      status: "unsupported",
+      message: "electron-updater is not available in this build.",
+    });
+    return;
+  }
+  Object.assign(updaterState, {
+    supported: true,
+    status: "idle",
+    message: null,
+    version: null,
+    percent: null,
+  });
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  if (!updaterListenersAttached) {
+    updaterListenersAttached = true;
+    autoUpdater.on("checking-for-update", () =>
+      publishUpdaterState({ status: "checking", message: null, percent: null }),
+    );
+    autoUpdater.on("update-available", (info) =>
+      publishUpdaterState({
+        status: "available",
+        version: info?.version ?? null,
+        percent: null,
+        message: "Downloading update…",
+      }),
+    );
+    autoUpdater.on("update-not-available", (info) =>
+      publishUpdaterState({
+        status: "not-available",
+        version: info?.version ?? updaterState.currentVersion,
+        percent: null,
+        message: null,
+      }),
+    );
+    autoUpdater.on("download-progress", (progress) =>
+      publishUpdaterState({
+        status: "downloading",
+        percent:
+          typeof progress?.percent === "number" && Number.isFinite(progress.percent)
+            ? Math.round(progress.percent)
+            : null,
+      }),
+    );
+    autoUpdater.on("update-downloaded", (info) =>
+      publishUpdaterState({
+        status: "downloaded",
+        version: info?.version ?? updaterState.version,
+        percent: 100,
+        message: "Restart Mellon to install the update.",
+      }),
+    );
+    autoUpdater.on("error", (err) =>
+      publishUpdaterState({
+        status: "error",
+        message: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+}
+
+async function checkForDesktopUpdate() {
+  if (!updaterState.supported || !autoUpdater) {
+    publishUpdaterState({
+      status: "unsupported",
+      message:
+        updaterState.message ||
+        "Auto-update is available in packaged builds (AppImage, DMG, NSIS).",
+    });
+    return { ...updaterState };
+  }
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
+    publishUpdaterState({
+      status: "error",
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return { ...updaterState };
+}
+
+function installDesktopUpdate() {
+  if (!updaterState.supported || !autoUpdater || updaterState.status !== "downloaded") {
+    return { ...updaterState };
+  }
+  setImmediate(() => {
+    try {
+      autoUpdater.quitAndInstall();
+    } catch (err) {
+      publishUpdaterState({
+        status: "error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+  return { ...updaterState };
+}
 const iconCandidates = [
   path.join(appDir, "public", "brand", "app-icon.png"),
   path.join(appDir, ".next", "standalone", "public", "brand", "app-icon.png"),
@@ -125,7 +264,17 @@ async function waitForServer(url, timeoutMs = 90000) {
 function startNextServer(port) {
   const nextBin = path.join(appDir, "node_modules", "next", "dist", "bin", "next");
   const args = isDev
-    ? [nextBin, "dev", "--turbopack", "--port", String(port), "--hostname", "127.0.0.1"]
+    ? [
+        "-r",
+        path.join(appDir, "scripts", "mellon-ws-bridge.cjs"),
+        nextBin,
+        "dev",
+        "--turbopack",
+        "--port",
+        String(port),
+        "--hostname",
+        "127.0.0.1",
+      ]
     : [path.join(appDir, ".next", "standalone", "server.js")];
 
   nextProcess = spawn(process.execPath, args, {
@@ -137,8 +286,10 @@ function startNextServer(port) {
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: isDev ? "development" : "production",
       NEXT_TELEMETRY_DISABLED: "1",
+      ...(sessionToken ? { MELLON_SESSION_TOKEN: sessionToken } : {}),
       ...(isDev ? {} : { PORT: String(port), HOSTNAME: "127.0.0.1" }),
     },
+    detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -151,6 +302,35 @@ function startNextServer(port) {
   nextProcess.on("error", (err) => console.error("[next] spawn error:", err));
 
   return nextProcess;
+}
+
+function killProcessTree(proc, signal) {
+  if (!proc) return;
+  // On POSIX the Next server is spawned as its own process group leader
+  // (`detached: true`), so signalling -pid also reaps every ACP child it spawned
+  // (agy, claude-agent-acp, codex-acp, opencode, copilot).
+  if (process.platform !== "win32" && typeof proc.pid === "number") {
+    try {
+      process.kill(-proc.pid, signal);
+      return;
+    } catch {
+      // Group may already be gone; fall through to direct child signal.
+    }
+  }
+  if (process.platform === "win32" && typeof proc.pid === "number") {
+    try {
+      execFileSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+      return;
+    } catch {
+      // fall through to proc.kill
+    }
+  }
+  if (proc.exitCode !== null) return;
+  try {
+    proc.kill(signal);
+  } catch {
+    // ignore
+  }
 }
 
 function stopNextServer() {
@@ -167,21 +347,52 @@ function stopNextServer() {
     };
     proc.once("exit", finish);
     const killTimer = setTimeout(() => {
-      if (proc.exitCode === null) {
-        try {
-          proc.kill("SIGKILL");
-        } catch {
-          // ignore
-        }
-      }
+      killProcessTree(proc, "SIGKILL");
       finish();
     }, 2500);
-    try {
-      proc.kill("SIGTERM");
-    } catch {
-      finish();
-    }
+    killProcessTree(proc, "SIGTERM");
   });
+}
+
+async function primeSessionCookie() {
+  if (!sessionToken || !currentOrigin) return;
+  try {
+    await session.defaultSession.cookies.set({
+      url: currentOrigin,
+      name: "mellon_session",
+      value: sessionToken,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: currentOrigin.startsWith("https://"),
+    });
+  } catch (err) {
+    console.error("[mellon] failed to set session cookie:", err);
+  }
+}
+
+function registerDesktopIpc() {
+  ipcMain.handle("mellon:notify", (_event, payload) => {
+    if (!Notification.isSupported()) return false;
+    const title =
+      typeof payload?.title === "string" && payload.title.trim()
+        ? payload.title.trim().slice(0, 120)
+        : "Mellon";
+    const body = typeof payload?.body === "string" ? payload.body.trim().slice(0, 320) : "";
+    const notification = new Notification({ title, body, icon: iconPath });
+    notification.on("click", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+    notification.show();
+    return true;
+  });
+  ipcMain.handle("mellon:get-version", () => app.getVersion());
+  ipcMain.handle("mellon:updater-status", () => ({ ...updaterState }));
+  ipcMain.handle("mellon:updater-check", () => checkForDesktopUpdate());
+  ipcMain.handle("mellon:updater-install", () => installDesktopUpdate());
 }
 
 function createWindow(url) {
@@ -203,6 +414,7 @@ function createWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
 
@@ -257,7 +469,21 @@ function createWindow(url) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.once("ready-to-show", () =>
+    mainWindow?.show(),
+  );
+  mainWindow.webContents.once("did-finish-load", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("mellon:updater-state", { ...updaterState });
+    }
+    // Packaged builds check once shortly after first paint; the user can also
+    // trigger a check from Settings → System.
+    if (updaterState.supported && autoUpdater && !isSmokeTest) {
+      setTimeout(() => {
+        checkForDesktopUpdate().catch(() => {});
+      }, 4000);
+    }
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith("http://") || target.startsWith("https://")) {
       shell.openExternal(target);
@@ -285,6 +511,14 @@ function createWindow(url) {
   });
 
   if (isDev) mainWindow.webContents.openDevTools({ mode: "detach" });
+
+  if (isSmokeTest) {
+    mainWindow.webContents.once("did-finish-load", () => {
+      console.log("[mellon-smoke] window-ready");
+      const holdMs = Number(process.env.MELLON_SMOKE_HOLD_MS) || 900;
+      setTimeout(() => app.quit(), holdMs);
+    });
+  }
 
   mainWindow.loadURL(url);
 }
@@ -358,13 +592,32 @@ if (!gotLock) {
     session.defaultSession.setPermissionCheckHandler(() => false);
 
     buildMenu();
+    registerDesktopIpc();
+    setupAutoUpdater();
     try {
-      const port = await getPreferredPort(PREFERRED_PORT);
-      currentOrigin = `http://127.0.0.1:${port}`;
-      currentUrl = currentOrigin;
-      startNextServer(port);
-      await waitForServer(currentUrl);
-      createWindow(currentUrl);
+      if (CUSTOM_FRONTEND_URL) {
+        const parsedCustom = new URL(CUSTOM_FRONTEND_URL);
+        if (
+          parsedCustom.hostname !== "127.0.0.1" &&
+          parsedCustom.hostname !== "localhost" &&
+          parsedCustom.hostname !== "::1"
+        ) {
+          throw new Error("MELLON_FRONTEND_URL must point to a loopback address.");
+        }
+        currentOrigin = parsedCustom.origin;
+        currentUrl = parsedCustom.toString();
+        await waitForServer(currentUrl);
+        await primeSessionCookie();
+        createWindow(currentUrl);
+      } else {
+        const port = await getPreferredPort(PREFERRED_PORT);
+        currentOrigin = `http://127.0.0.1:${port}`;
+        currentUrl = currentOrigin;
+        startNextServer(port);
+        await waitForServer(currentUrl);
+        await primeSessionCookie();
+        createWindow(currentUrl);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       dialog.showErrorBox(
@@ -393,12 +646,19 @@ if (!gotLock) {
   });
 
   process.on("exit", () => {
-    if (nextProcess && nextProcess.exitCode === null) {
-      try {
-        nextProcess.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-    }
+    killProcessTree(nextProcess, "SIGKILL");
   });
+
+  const handleSignal = () => {
+    if (quitting) {
+      killProcessTree(nextProcess, "SIGKILL");
+      process.exit(0);
+      return;
+    }
+    quitting = true;
+    stopNextServer().finally(() => process.exit(0));
+  };
+  process.on("SIGTERM", handleSignal);
+  process.on("SIGINT", handleSignal);
+  process.on("SIGHUP", handleSignal);
 }

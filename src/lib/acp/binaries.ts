@@ -4,6 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
+import { getAcpAgentConfig } from "./registry";
+import {
+  buildWslCommandPrefix,
+  getWslTarget,
+  type WslTarget,
+} from "./wsl";
 import { isHttpAgentId } from "@/lib/llm/providers";
 
 const execFileAsync = promisify(execFile);
@@ -57,33 +63,39 @@ export function t3AntigravityCandidates(): string[] {
 }
 
 function binaryCandidates(agentId: AcpAgentId): string[] {
+  const cfg = getAcpAgentConfig(agentId);
+  const baseCommand = ACP_AGENTS[agentId].command;
+  const configuredCommand = cfg.command && cfg.command !== baseCommand ? cfg.command : undefined;
   const envOverride = process.env[ACP_AGENTS[agentId].envVar];
 
   if (agentId === "copilot") {
     // Prefer T3 Code's managed Copilot CLI before system PATH stubs (e.g. /usr/bin/copilot installer wrapper).
     return [
+      ...(configuredCommand ? [configuredCommand] : []),
       ...(envOverride ? [envOverride] : []),
       ...t3CopilotCandidates(),
       expandHome("~/.local/bin/copilot"),
-      ACP_AGENTS.copilot.command,
+      cfg.command,
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
 
   if (agentId === "claude") {
     return [
+      ...(configuredCommand ? [configuredCommand] : []),
       ...(envOverride ? [envOverride] : []),
       ...t3ToolBinCandidates("claude-acp", "claude-agent-acp"),
       expandHome("~/.local/bin/claude-agent-acp"),
-      "claude-agent-acp",
+      cfg.command,
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
 
   if (agentId === "codex") {
     return [
+      ...(configuredCommand ? [configuredCommand] : []),
       ...(envOverride ? [envOverride] : []),
       ...t3ToolBinCandidates("codex-acp", "codex-acp"),
       expandHome("~/.local/bin/codex-acp"),
-      "codex-acp",
+      cfg.command,
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
 
@@ -93,9 +105,10 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
       : ["~/.opencode/bin/opencode"];
 
   return [
+    ...(configuredCommand ? [configuredCommand] : []),
     ...(envOverride ? [envOverride] : []),
     ...fallbackPaths.map(expandHome),
-    ACP_AGENTS[agentId].command,
+    cfg.command,
   ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
 }
 
@@ -142,11 +155,51 @@ async function probeVersion(bin: string): Promise<string | undefined> {
   }
 }
 
+function parseVersionOutput(output: string): string | undefined {
+  if (
+    /was not found|not found on PATH|command not found|Install GitHub Copilot CLI\?/i.test(
+      output,
+    )
+  ) {
+    return undefined;
+  }
+  const match = output.match(/\d+\.\d+(?:\.\d+)?/);
+  if (match) return match[0];
+  return output.split(/\r?\n/)[0]?.slice(0, 60) || undefined;
+}
+
+async function probeWslAgent(
+  target: WslTarget,
+  command: string,
+): Promise<ResolvedAcpBinary | null> {
+  const prefixArgs = buildWslCommandPrefix(target, command);
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      target.wslBin,
+      [...prefixArgs, "--version"],
+      { timeout: 5000, windowsHide: true },
+    );
+    const output = `${stdout}\n${stderr}`.trim();
+    const version = parseVersionOutput(output) ?? "wsl";
+    return {
+      bin: target.wslBin,
+      path: `${target.distro ?? "default-wsl"}:${command}`,
+      version,
+      installed: true,
+      prefixArgs,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface ResolvedAcpBinary {
   bin: string;
   path?: string;
   version?: string;
   installed: boolean;
+  /** Extra args prepended before the runtime's configured args (e.g. WSL `-d Distro -- cmd`). */
+  prefixArgs?: string[];
 }
 
 const binaryCache = new Map<AcpAgentId, { at: number; value: ResolvedAcpBinary }>();
@@ -204,7 +257,28 @@ export async function resolveAcpBinary(
   const cached = binaryCache.get(agentId);
   if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
-  let resolved: ResolvedAcpBinary = { bin: ACP_AGENTS[agentId].command, installed: false };
+  const cfg = getAcpAgentConfig(agentId);
+  const wslTarget = getWslTarget();
+  if (wslTarget) {
+    const wslResolved =
+      (await probeWslAgent(wslTarget, cfg.command)) ??
+      (cfg.command !== ACP_AGENTS[agentId].command
+        ? await probeWslAgent(wslTarget, ACP_AGENTS[agentId].command)
+        : null);
+    const value = wslResolved ?? {
+      bin: wslTarget.wslBin,
+      path: `${wslTarget.distro ?? "default-wsl"}:${cfg.command}`,
+      installed: false,
+      prefixArgs: buildWslCommandPrefix(wslTarget, cfg.command),
+    };
+    binaryCache.set(agentId, { at: Date.now(), value });
+    return value;
+  }
+
+  let resolved: ResolvedAcpBinary = {
+    bin: cfg.command,
+    installed: false,
+  };
   for (const candidate of binaryCandidates(agentId)) {
     const resolvedPath = await resolveOnPath(candidate);
     if (!resolvedPath) continue;
@@ -218,13 +292,18 @@ export async function resolveAcpBinary(
   return resolved;
 }
 
+export function clearAcpBinaryCache(agentId?: AcpAgentId): void {
+  if (agentId) binaryCache.delete(agentId);
+  else binaryCache.clear();
+}
+
 export async function detectInstalledAcpAgents(): Promise<AcpBinaryStatus[]> {
   return Promise.all(
     ACP_AGENT_IDS.map(async (id) => {
       const resolved = await resolveAcpBinary(id, false);
       return {
         id,
-        command: ACP_AGENTS[id].command,
+        command: isHttpAgentId(id) ? ACP_AGENTS[id].command : getAcpAgentConfig(id).command,
         installed: resolved.installed,
         path: resolved.path,
         version: resolved.version,

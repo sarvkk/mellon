@@ -1,0 +1,3 @@
+{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Consider the learner’s example."}}
+{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Try to explain the first step from memory. "}}
+{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Then apply it to a new example."}}
