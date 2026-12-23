@@ -1,8 +1,8 @@
 # Releases and update logs
 
-Mellon ships releases from `main`, with the changelog and the Linux installers
-built from that same commit. This document is the operator guide: what a commit
-has to look like, what CI does with it, and how to undo it.
+Mellon ships releases from `main`, with the changelog and installers for Linux,
+macOS, and Windows built from that same commit. This document is the operator
+guide: what a commit has to look like, what CI does with it, and how to undo it.
 
 > **Status: parked.** The workflow runs only on manual `workflow_dispatch`.
 > No local or remote tags exist. The workflow publishes only when it finds a
@@ -14,26 +14,44 @@ has to look like, what CI does with it, and how to undo it.
 ```
 push to main  (manual workflow_dispatch while parked)
    │
-   ├─ pnpm typecheck && pnpm lint && pnpm test
+   ├─ release plan (semantic-release dry run selects version)
+   ├─ build matrix (ubuntu / macos / windows)
+   │    ├─ pnpm typecheck && pnpm lint && pnpm test
+   │    ├─ set package version to the selected release version
+   │    ├─ pnpm build (Next standalone server)
+   │    ├─ electron-builder --linux|--mac|--win --publish never
+   │    └─ upload installers as workflow artifacts
    │
-   ├─ semantic-release
-   │    ├─ reads commits since the last tag
-   │    ├─ picks the next version (semver)
+   ├─ release job (needs build)
+   │    ├─ downloads all artifacts into release/
+   │    ├─ semantic-release reads commits since the last tag
+   │    ├─ verifies the calculated version matches the installers
    │    ├─ writes CHANGELOG.md + bumps package.json
-   │    ├─ runs electron-builder → release/*.AppImage, *.deb
-   │    ├─ publishes the GitHub Release with those files attached
+   │    ├─ MELLON_PREBUILT=1 skips rebuilding in prepare step
+   │    ├─ publishes the GitHub Release with all installers attached
    │    └─ commits CHANGELOG.md + package.json back to main with [skip ci]
    │
    └─ done
 ```
 
-Config lives in three files:
+Release configuration
 
 | File | Purpose |
 | --- | --- |
-| `.releaserc.json` | Plugin order, changelog format, artifact globs |
-| `.github/workflows/release.yml` | Trigger, gate, permissions, caching |
-| `electron-builder.yml` | What goes in the app, Linux targets, artifact naming |
+| `.releaserc.json` | Plugin order, changelog format, cross-platform artifact globs |
+| `scripts/release-plan.mjs` | Selects the release version before installers are built |
+| `scripts/release-prepare.mjs` | Prepare hook: local build+package, or skip when `MELLON_PREBUILT=1` |
+| `.github/workflows/release.yml` | Trigger, Linux/macOS/Windows build matrix, artifact handoff, permissions |
+| `electron-builder.yml` | App contents, Linux AppImage/deb, macOS dmg/zip, Windows NSIS targets |
+
+The release matrix requires macOS and Windows signing credentials. Configure
+Apple notarization credentials for notarized macOS builds.
+
+| Secret | Platform | Notes |
+| --- | --- | --- |
+| `MAC_CERTS_P12` / `MAC_CERTS_PASSWORD` | macOS | Base64 Developer ID Application `.p12` + password (`CSC_LINK`/`CSC_KEY_PASSWORD`) |
+| `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` | macOS | Notarization credentials |
+| `WIN_CERTS_PFX` / `WIN_CERTS_PASSWORD` | Windows | Base64 code-signing `.pfx` + password |
 
 The toolchain is pinned to Node 20-compatible majors (semantic-release 24.x and
 its matching `@semantic-release/*` plugins) so the release job runs on the same
@@ -43,11 +61,13 @@ Node version the app supports.
 
 `next.config.ts` sets `output: "standalone"`, so `pnpm build` emits a
 self-contained server at `.next/standalone/server.js` (traced `node_modules`
-plus copied `.next/static`, `public/`, and `CHANGELOG.md` via
+plus copied `.next/static`, `public/`, `CHANGELOG.md`, `acp.config.json`, the
+`sql.js-fts5` wasm fallback, and the WebSocket bridge via
 `scripts/postbuild-standalone.mjs`). The Electron shell runs that server in
 production and `next dev` in development. Only `.next/standalone`, `electron/`,
 and `package.json` go into the installer; the repo's full `node_modules` never
-does.
+does. macOS builds use `build/entitlements.mac.plist` for Hardened Runtime JIT
+and library-validation allowances needed by Electron and spawned ACP agents.
 
 `asar` is deliberately off: Next writes runtime caches next to `.next`, which
 fails inside a read-only archive.
@@ -79,12 +99,18 @@ Scopes are optional but show up in the changelog: `feat(acp): ...` becomes
 - GitHub Release `vX.Y.Z` with:
   - `Mellon-X.Y.Z-x86_64.AppImage` (portable Linux build)
   - `Mellon-X.Y.Z-amd64.deb` (Debian/Ubuntu package)
+  - `Mellon-X.Y.Z-<arch>.dmg` / `-mac.zip` (macOS)
+  - `Mellon-Setup-X.Y.Z-<arch>.exe` (Windows NSIS installer)
+  - `latest-linux.yml`, `latest-mac.yml`, `latest.yml` (electron-updater feeds)
 - A follow-up commit `chore(release): X.Y.Z [skip ci]` that writes the changelog
   and version back to `main`. `[skip ci]` stops it from re-triggering the workflow.
 
 The app reads `CHANGELOG.md` at runtime through `GET /api/release`, so
-**Settings → Tools & Info → About Mellon** shows the installed version and
-release notes without a network call.
+**Settings → System & About → About Mellon** shows the installed version and
+release notes without a network call. Packaged builds also poll
+`electron-updater` against the GitHub release feed shortly after launch and
+offer **Check for update** / **Restart to update** in Settings; development builds
+report auto-update as unsupported.
 
 ## First release
 
@@ -164,11 +190,10 @@ already downloaded the artifact keeps it, and the changelog would lie.
 
 ## Known gaps
 
-- **Linux only.** macOS and Windows targets need signing certificates and
-  notarization secrets; add them to `electron-builder.yml` and the workflow when
-  that becomes relevant.
-- **No automatic updates.** The app can check GitHub Releases from Settings, but
-  it does not download or install updates. Add `electron-updater` if you want
-  in-place updates.
+- **Signing secrets are optional.** The matrix builds unsigned macOS/Windows
+  artifacts unless the certificate/notarization secrets above are configured;
+  macOS Gatekeeper and Windows SmartScreen warn on unsigned installers.
 - **No commitlint gate.** Convention is enforced by consequence, not by a hook:
   a malformed subject silently produces no release.
+- **React Compiler is enabled experimentally.** Run `pnpm perf` after dependency
+  or component changes to catch regressions.

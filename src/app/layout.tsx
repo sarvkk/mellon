@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { MotionProvider } from "@/components/effects/MotionProvider";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +28,7 @@ export const viewport: Viewport = {
   themeColor: "#12151a",
 };
 
-const themeInitScript = `(function(){try{var r=document.documentElement,mode=localStorage.getItem('mellon-theme')||localStorage.getItem('learnharness-theme'),storedPreset=localStorage.getItem('mellon-preset'),preset=(!storedPreset||storedPreset==='t3')?'slate':storedPreset,dark=mode==='dark'||(mode!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);r.classList.toggle('dark',dark);r.style.colorScheme=dark?'dark':'light';if(preset)r.dataset.theme=preset;var w=Number(localStorage.getItem('mellon-chat-width'));if(w>=660&&w<=1120)r.style.setProperty('--chat-width',w+'px');else r.style.setProperty('--chat-width','760px');var z=Number(localStorage.getItem('mellon-interface-size'));if(z>=14&&z<=18)r.style.fontSize=z+'px';else r.style.fontSize='16px';var m=Number(localStorage.getItem('mellon-mono-size'));if(m>=11&&m<=15)r.style.setProperty('--mono-size',m+'px');else r.style.setProperty('--mono-size','13px');var wrap=localStorage.getItem('mellon-word-wrap');r.style.setProperty('--code-wrap',wrap==='false'?'pre':'pre-wrap');}catch(e){}})();`;
+const themeInitScript = `(function(){try{var r=document.documentElement,mode=localStorage.getItem('mellon-theme')||localStorage.getItem('learnharness-theme'),storedPreset=localStorage.getItem('mellon-preset'),preset=(!storedPreset||storedPreset==='t3')?'slate':storedPreset,dark=mode==='dark'||(mode!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);r.classList.toggle('dark',dark);r.style.colorScheme=dark?'dark':'light';if(preset)r.dataset.theme=preset;var cw=localStorage.getItem('mellon-chat-width');if(cw==='full'||cw==='1120')r.style.setProperty('--chat-width','100%');else{var w=Number(cw);if(w===760)w=900;if(w>=660&&w<=1120)r.style.setProperty('--chat-width',w+'px');else r.style.setProperty('--chat-width','900px');}var z=Number(localStorage.getItem('mellon-interface-size'));if(z>=14&&z<=18)r.style.fontSize=z+'px';else r.style.fontSize='16px';var m=Number(localStorage.getItem('mellon-mono-size'));if(m>=11&&m<=15)r.style.setProperty('--mono-size',m+'px');else r.style.setProperty('--mono-size','13px');var wrap=localStorage.getItem('mellon-word-wrap');r.style.setProperty('--code-wrap',wrap==='false'?'pre':'pre-wrap');}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -41,9 +42,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="bg-canvas font-sans text-ink antialiased selection:bg-brand-soft selection:text-ink">
         <TooltipProvider delay={180}>
-          {children}
+          <MotionProvider>{children}</MotionProvider>
           <Toaster
-            position="bottom-right"
+            position="top-right"
+            offset={60}
+            mobileOffset={{ top: 56, left: 16, right: 16 }}
             closeButton
             toastOptions={{
               style: {

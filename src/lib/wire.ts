@@ -1,0 +1,307 @@
+import { z } from "zod";
+
+export const acpAgentIdSchema = z.enum([
+  "agy",
+  "claude",
+  "codex",
+  "opencode",
+  "copilot",
+  "local",
+  "api",
+]);
+
+export const acpSessionModeSchema = z.enum(["default", "plan", "accept-edits"]);
+export const learningModeSchema = z.enum(["explain", "plan", "feynman", "quiz", "code"]);
+export const apiStandardSchema = z.enum(["openai-compatible", "ollama", "anthropic"]);
+
+export const httpProviderConfigSchema = z.object({
+  preset: z.string(),
+  label: z.string(),
+  standard: apiStandardSchema,
+  baseUrl: z.string(),
+  apiKey: z.string().optional(),
+  customModel: z.string().optional(),
+});
+
+export const acpAttachmentSchema = z
+  .object({
+    name: z.string().min(1),
+    mimeType: z.string().min(1),
+    data: z.string(),
+    size: z.number().optional(),
+  })
+  .transform((value) => ({
+    name: value.name,
+    mimeType: value.mimeType,
+    data: value.data,
+    size: value.size ?? 0,
+  }));
+
+export const httpTurnHistoryItemSchema = z.object({
+  prompt: z.string(),
+  answer: z.string().optional().default(""),
+});
+
+
+/* ------------------------------- ACP routes ------------------------------- */
+
+export const streamRequestSchema = z.object({
+  prompt: z.string().optional(),
+  agentId: acpAgentIdSchema.optional(),
+  trackId: z.string().optional(),
+  sessionMode: acpSessionModeSchema.optional(),
+  learningMode: learningModeSchema.optional(),
+  model: z.string().optional(),
+  effort: z.string().optional(),
+  cwd: z.string().optional(),
+  projectId: z.string().max(128).optional(),
+  learnerPrompt: z.string().optional(),
+  attachments: z.array(acpAttachmentSchema).optional(),
+  providerConfig: httpProviderConfigSchema.optional(),
+  history: z.array(httpTurnHistoryItemSchema).optional(),
+  abortOnDisconnect: z.boolean().optional(),
+  turnId: z.string().optional(),
+  resumeTurnId: z.string().optional(),
+  cursor: z.number().optional(),
+});
+export type StreamRequest = z.infer<typeof streamRequestSchema>;
+
+export const abortRequestSchema = z.object({
+  agentId: acpAgentIdSchema.optional(),
+  trackId: z.string().optional(),
+  cwd: z.string().optional(),
+});
+export type AbortRequest = z.infer<typeof abortRequestSchema>;
+
+export const permissionResolveRequestSchema = z.object({
+  requestId: z.string().trim().min(1),
+  optionId: z.string().nullable().optional(),
+});
+
+export const acpModelsQuerySchema = z.object({
+  // Unknown agent IDs fall back to "agy" in the route, so keep this permissive.
+  agentId: z.string().optional(),
+  cwd: z.string().optional(),
+});
+
+export const acpAgentOverrideRequestSchema = z.object({
+  agentId: z.enum(["agy", "claude", "codex", "opencode", "copilot"]),
+  reset: z.boolean().optional(),
+  command: z.string().max(500).optional(),
+  args: z.array(z.string().max(300)).max(32).optional(),
+  env: z.record(z.string().max(100), z.string().max(1000)).optional(),
+  label: z.string().max(120).optional(),
+  shortLabel: z.string().max(60).optional(),
+  description: z.string().max(400).optional(),
+});
+
+export const acpModelsPostSchema = z.object({
+  agentId: acpAgentIdSchema,
+  providerConfig: httpProviderConfigSchema.optional(),
+});
+
+export const turnsQuerySchema = z.object({
+  trackId: z.string().optional(),
+  active: z.enum(["0", "1"]).optional(),
+});
+
+export const usageQuerySchema = z.object({
+  range: z.enum(["24h", "7d", "30d", "90d"]).optional().default("24h"),
+});
+
+export const acpTurnsResponseSchema = z.object({
+  turns: z.array(
+    z.object({
+      turnId: z.string(),
+      trackId: z.string(),
+      agentId: acpAgentIdSchema,
+      prompt: z.string(),
+      model: z.string().optional(),
+      sessionMode: acpSessionModeSchema.optional(),
+      learningMode: learningModeSchema.optional(),
+      status: z.enum(["running", "done", "error"]),
+      lastSeq: z.number(),
+      projectId: z.string().optional(),
+      createdAt: z.string(),
+      finishedAtMs: z.number().optional(),
+    }),
+  ),
+});
+export type AcpTurnsResponse = z.infer<typeof acpTurnsResponseSchema>;
+
+/* ----------------------------- Workspace routes ---------------------------- */
+
+export const workspaceTurnSchema = z
+  .object({ id: z.string().min(1) })
+  .catchall(z.unknown());
+export const workspaceSessionSchema = z
+  .object({ id: z.string().min(1) })
+  .catchall(z.unknown());
+
+export const workspaceSnapshotPayloadSchema = z.object({
+  sessions: z.array(workspaceSessionSchema).optional(),
+  turnsByTrack: z.record(z.string(), z.array(workspaceTurnSchema)).optional(),
+  drafts: z.array(z.unknown()).optional(),
+  draftsByTrack: z.record(z.string(), z.string()).optional(),
+  composerDraft: z.string().optional(),
+  activeSessionId: z.string().optional(),
+  selectedModels: z.record(z.string(), z.string()).optional(),
+  selectedEfforts: z.record(z.string(), z.string()).optional(),
+  showCalibration: z.boolean().optional(),
+  updatedAt: z.string().optional(),
+  revision: z.string().optional(),
+  draftRevision: z.string().optional(),
+  expectedRevision: z.string().nullable().optional(),
+});
+export type WorkspaceSnapshotPayload = z.infer<typeof workspaceSnapshotPayloadSchema>;
+
+export const workspaceWriteRequestSchema = z.union([
+  z.object({ workspace: workspaceSnapshotPayloadSchema }).strict(),
+  workspaceSnapshotPayloadSchema.strict(),
+]);
+
+export const workspaceGetResponseSchema = z.object({
+  storage: z.literal("sqlite"),
+  hasData: z.boolean(),
+  workspace: workspaceSnapshotPayloadSchema,
+});
+
+export const learnerProfileSchema = z
+  .object({
+    name: z.string(),
+    focusTopics: z.array(z.string()),
+    level: z.string(),
+    analogyDomain: z.string(),
+    frictionLevel: z.string(),
+    defaultMode: learningModeSchema,
+    responseStyle: z.string(),
+    customInstructions: z.string(),
+    customSystemPrompt: z.string().optional(),
+    onboardingCompleted: z.boolean(),
+    updatedAt: z.string(),
+  })
+  .partial();
+
+export const profilePostRequestSchema = z.object({
+  profile: learnerProfileSchema,
+});
+
+const conceptNodePayloadSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    summary: z.string().optional(),
+    mastery: z.enum(["introduced", "practiced", "mastered", "gap"]).optional(),
+  })
+  .catchall(z.unknown());
+const conceptEdgePayloadSchema = z
+  .object({
+    source: z.string(),
+    target: z.string(),
+  })
+  .catchall(z.unknown());
+
+export const knowledgeGraphPostRequestSchema = z.object({
+  graph: z.object({
+    version: z.number().optional(),
+    updatedAt: z.string().optional(),
+    nodes: z.array(conceptNodePayloadSchema).optional(),
+    edges: z.array(conceptEdgePayloadSchema).optional(),
+  }),
+});
+
+/* ------------------------------ Project routes ----------------------------- */
+
+export const projectBrowseRequestSchema = z.object({
+  path: z.string().optional(),
+  showHidden: z.boolean().optional(),
+});
+
+export const projectMkdirRequestSchema = z.object({
+  parentPath: z.string().optional(),
+  name: z.string().optional(),
+});
+
+export const projectInspectRequestSchema = z.object({
+  path: z.string().optional(),
+});
+
+export const projectTracksPostRequestSchema = z.object({
+  projectPath: z.string(),
+  sessions: z.array(z.unknown()).optional(),
+  turnsByTrack: z.record(z.string(), z.array(z.unknown())).optional(),
+});
+
+
+export const projectNotesQuerySchema = z.object({
+  path: z.string().optional(),
+});
+
+
+/* ------------------------------ WebSocket RPC ------------------------------ */
+
+export const WORKSPACE_RPC_VERSION = 1;
+
+export const rpcRequestEnvelopeSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  method: z.string().min(1),
+  protocolVersion: z.number().int().positive().optional(),
+  params: z.unknown().optional(),
+});
+
+
+export const rpcTurnEventNotificationSchema = z.object({
+  turnId: z.string(),
+  seq: z.number(),
+  event: z.string(),
+  data: z.unknown(),
+});
+
+export const rpcTurnEndNotificationSchema = z.object({
+  turnId: z.string(),
+  status: z.enum(["done", "error"]),
+});
+
+export const rpcTurnsListParamsSchema = z.object({
+  trackId: z.string().optional(),
+  activeOnly: z.boolean().optional(),
+});
+
+export const rpcTurnResumeParamsSchema = z.object({
+  turnId: z.string().min(1),
+  cursor: z.number().optional(),
+});
+
+export const rpcTurnDetachParamsSchema = z.object({
+  turnId: z.string().min(1),
+});
+
+export const releaseQuerySchema = z.object({
+  check: z.enum(["0", "1"]).optional(),
+});
+
+export const projectTracksQuerySchema = z.object({
+  path: z.string().optional(),
+});
+
+export const projectCheckpointsQuerySchema = z.object({
+  path: z.string().min(1),
+  limit: z.string().optional(),
+});
+
+export const checkpointCreateRequestSchema = z.object({
+  projectPath: z.string().min(1),
+  trackId: z.string().optional(),
+  turnId: z.string().optional(),
+  label: z.string().max(200).optional(),
+});
+
+export const checkpointRevertRequestSchema = z.object({
+  projectPath: z.string().min(1),
+  checkpointId: z.string().min(1),
+});
+
+export const searchQuerySchema = z.object({
+  q: z.string().trim().min(1).max(200),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});

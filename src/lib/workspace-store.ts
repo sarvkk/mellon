@@ -1,0 +1,454 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { loadVersionedJson } from "./store-schema";
+import type { LocalDb } from "./local-db";
+import { listRegisteredProjectPaths } from "./project-registry";
+import {
+  ftsDeleteTrack,
+  ftsDeleteTurn,
+  ftsIndexTrack,
+  ftsIndexTurn,
+} from "./search-fts";
+
+export interface WorkspaceSession {
+  id: string;
+  title?: string;
+  agentId?: string;
+  updatedAt?: string;
+  projectId?: string;
+  archived?: boolean;
+  settled?: boolean;
+  snoozedUntil?: string;
+  [key: string]: unknown;
+}
+
+export interface WorkspaceTurn {
+  id: string;
+  [key: string]: unknown;
+}
+
+export interface WorkspaceSnapshot {
+  sessions: WorkspaceSession[];
+  turnsByTrack: Record<string, WorkspaceTurn[]>;
+  drafts: unknown[];
+  draftsByTrack: Record<string, string>;
+  composerDraft: string;
+  activeSessionId?: string;
+  selectedModels?: Record<string, string>;
+  selectedEfforts?: Record<string, string>;
+  showCalibration?: boolean;
+  updatedAt?: string;
+  revision?: string;
+  draftRevision?: string;
+  expectedRevision?: string | null;
+}
+
+export function emptyWorkspaceSnapshot(): WorkspaceSnapshot {
+  return {
+    sessions: [],
+    turnsByTrack: {},
+    drafts: [],
+    draftsByTrack: {},
+    composerDraft: "",
+  };
+}
+
+function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonValue<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string") return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
+  const snapshot = emptyWorkspaceSnapshot();
+  const trackRows = db.all<{ data: string }>("SELECT data FROM tracks ORDER BY sort_order ASC, id ASC");
+  for (const row of trackRows) {
+    const session = parseJsonRecord(row.data);
+    if (session && typeof session.id === "string" && session.id) {
+      snapshot.sessions.push(session as WorkspaceSession);
+      if (!snapshot.turnsByTrack[session.id]) snapshot.turnsByTrack[session.id] = [];
+    }
+  }
+  const trackIds = new Set(snapshot.sessions.map((s) => s.id));
+
+  const turnRows = db.all<{ track_id: string; data: string }>(
+    "SELECT track_id, data FROM turns ORDER BY track_id ASC, seq ASC",
+  );
+  for (const row of turnRows) {
+    if (!trackIds.has(row.track_id)) continue;
+    const turn = parseJsonRecord(row.data);
+    if (turn && typeof turn.id === "string" && turn.id) {
+      (snapshot.turnsByTrack[row.track_id] ??= []).push(turn as WorkspaceTurn);
+    }
+  }
+
+  const draftRows = db.all<{ track_id: string; text: string }>("SELECT track_id, text FROM drafts");
+  for (const row of draftRows) {
+    if (typeof row.text === "string" && row.text.length > 0) {
+      snapshot.draftsByTrack[row.track_id] = row.text;
+    }
+  }
+
+  const stateRows = db.all<{ key: string; value: string }>("SELECT key, value FROM app_state");
+  for (const row of stateRows) {
+    switch (row.key) {
+      case "drafts":
+        snapshot.drafts = parseJsonValue<unknown[]>(row.value, []);
+        break;
+      case "composerDraft":
+        snapshot.composerDraft = parseJsonValue<string>(row.value, "");
+        break;
+      case "activeSessionId":
+        snapshot.activeSessionId = parseJsonValue<string>(row.value, "");
+        break;
+      case "selectedModels":
+        snapshot.selectedModels = parseJsonValue<Record<string, string>>(row.value, {});
+        break;
+      case "selectedEfforts":
+        snapshot.selectedEfforts = parseJsonValue<Record<string, string>>(row.value, {});
+        break;
+      case "showCalibration":
+        snapshot.showCalibration = parseJsonValue<boolean>(row.value, true);
+        break;
+      case "revision":
+        snapshot.revision = parseJsonValue<string | undefined>(row.value, undefined);
+        break;
+      case "draftRevision":
+        snapshot.draftRevision = parseJsonValue<string | undefined>(row.value, undefined);
+        break;
+      case "updatedAt":
+        snapshot.updatedAt = parseJsonValue<string>(row.value, "");
+        break;
+      default:
+        break;
+    }
+  }
+
+  return snapshot;
+}
+
+export function workspaceHasData(snapshot: WorkspaceSnapshot): boolean {
+  return (
+    snapshot.sessions.length > 0 ||
+    Object.values(snapshot.turnsByTrack).some((list) => list.length > 0) ||
+    Object.keys(snapshot.draftsByTrack).length > 0 ||
+    snapshot.drafts.length > 0 ||
+    snapshot.composerDraft.length > 0
+  );
+}
+
+/**
+ * Persists the workspace into normalized SQLite tables inside one transaction.
+ * Tracks/turns/drafts that are no longer present are removed; unchanged rows
+ * are skipped so frequent streaming saves stay cheap.
+ */
+export class WorkspaceConflictError extends Error {
+  constructor() {
+    super("Workspace changed in another window. This window’s changes could not be saved.");
+    this.name = "WorkspaceConflictError";
+  }
+}
+
+export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): { savedAt: string; revision: string } {
+  const hasSessions = Array.isArray(input.sessions);
+  const sessions: WorkspaceSession[] = hasSessions
+    ? (input.sessions as WorkspaceSession[]).filter(
+        (s): s is WorkspaceSession =>
+          Boolean(s) && typeof s === "object" && typeof (s as WorkspaceSession).id === "string",
+      )
+    : [];
+  const turnsByTrack: Record<string, WorkspaceTurn[]> =
+    input.turnsByTrack && typeof input.turnsByTrack === "object" ? input.turnsByTrack : {};
+  const savedAt = new Date().toISOString();
+  const revision = randomUUID();
+  const hasDrafts = Array.isArray(input.drafts) || input.draftsByTrack !== undefined ||
+    typeof input.composerDraft === "string";
+  const scope = hasSessions || !hasDrafts ? "revision" : "draftRevision";
+
+  db.transaction(() => {
+    if (hasSessions && hasDrafts && input.expectedRevision === null &&
+        db.get("SELECT 1 FROM app_state WHERE key = 'draftRevision'")) {
+      // A draft-only save raced the first combined migration from another window.
+      throw new WorkspaceConflictError();
+    }
+    if (input.expectedRevision !== undefined) {
+      const saved = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [scope]);
+      if (parseJsonValue<string | null>(saved?.value, null) !== input.expectedRevision) {
+        throw new WorkspaceConflictError();
+      }
+    }
+    if (hasSessions) {
+      const existingTracks = new Set(
+        db.all<{ id: string }>("SELECT id FROM tracks").map((row) => row.id),
+      );
+      const incomingIds = new Set(sessions.map((s) => s.id));
+      for (const staleId of existingTracks) {
+        if (incomingIds.has(staleId)) continue;
+        db.run("DELETE FROM tracks WHERE id = ?", [staleId]);
+        db.run("DELETE FROM turns WHERE track_id = ?", [staleId]);
+        ftsDeleteTrack(db, staleId);
+      }
+
+      sessions.forEach((session, index) => {
+        const existing = db.get<{ data: string }>("SELECT data FROM tracks WHERE id = ?", [
+          session.id,
+        ]);
+        const serialized = JSON.stringify(session);
+        const projectId = typeof session.projectId === "string" ? session.projectId : null;
+        const title = typeof session.title === "string" && session.title ? session.title : "New track";
+        const agentId = typeof session.agentId === "string" ? session.agentId : null;
+        const updatedAt = typeof session.updatedAt === "string" ? session.updatedAt : null;
+        if (!existing) {
+          db.run(
+            `INSERT INTO tracks (id, project_id, title, agent_id, updated_at, sort_order, data)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [session.id, projectId, title, agentId, updatedAt, index, serialized],
+          );
+          ftsIndexTrack(db, session.id, title);
+        } else if (existing.data !== serialized) {
+          db.run(
+            `UPDATE tracks
+                SET project_id = ?, title = ?, agent_id = ?, updated_at = ?, sort_order = ?, data = ?
+              WHERE id = ?`,
+            [projectId, title, agentId, updatedAt, index, serialized, session.id],
+          );
+          ftsIndexTrack(db, session.id, title);
+        } else {
+          db.run("UPDATE tracks SET sort_order = ? WHERE id = ?", [index, session.id]);
+        }
+
+        const turns = Array.isArray(turnsByTrack[session.id]) ? turnsByTrack[session.id] : [];
+        const existingTurns = new Map(
+          db
+            .all<{ id: string; data: string }>("SELECT id, data FROM turns WHERE track_id = ?", [
+              session.id,
+            ])
+            .map((row) => [row.id, row.data]),
+        );
+        const keepTurnIds = new Set<string>();
+        turns.forEach((turn, seq) => {
+          if (!turn || typeof turn !== "object" || typeof turn.id !== "string") return;
+          keepTurnIds.add(turn.id);
+          if (turn.isStreaming === false && typeof turn.streamEndSeq === "number" &&
+              Number.isSafeInteger(turn.streamEndSeq) && turn.streamEndSeq > 0) {
+            db.run(
+              `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
+               ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
+              [turn.id, turn.streamEndSeq],
+            );
+          }
+          const serializedTurn = JSON.stringify(turn);
+          const createdAt = typeof turn.createdAt === "string" ? turn.createdAt : null;
+          const prior = existingTurns.get(turn.id);
+          if (prior === undefined) {
+            db.run(
+              `INSERT INTO turns (track_id, id, seq, created_at, data) VALUES (?, ?, ?, ?, ?)`,
+              [session.id, turn.id, seq, createdAt, serializedTurn],
+            );
+            ftsIndexTurn(db, session.id, turn);
+          } else if (prior !== serializedTurn) {
+            db.run(
+              `UPDATE turns SET seq = ?, created_at = ?, data = ? WHERE track_id = ? AND id = ?`,
+              [seq, createdAt, serializedTurn, session.id, turn.id],
+            );
+            ftsIndexTurn(db, session.id, turn);
+          } else {
+            db.run(
+              "UPDATE turns SET seq = ? WHERE track_id = ? AND id = ?",
+              [seq, session.id, turn.id],
+            );
+          }
+        });
+        for (const oldTurnId of existingTurns.keys()) {
+          if (!keepTurnIds.has(oldTurnId)) {
+            db.run("DELETE FROM turns WHERE track_id = ? AND id = ?", [session.id, oldTurnId]);
+            ftsDeleteTurn(db, session.id, oldTurnId);
+          }
+        }
+      });
+    }
+
+    if (input.draftsByTrack && typeof input.draftsByTrack === "object") {
+      const draftMap = input.draftsByTrack as Record<string, string>;
+      for (const [trackId, text] of Object.entries(draftMap)) {
+        if (typeof text === "string" && text.length > 0) {
+          const existingDraft = db.get<{ text: string }>(
+            "SELECT text FROM drafts WHERE track_id = ?",
+            [trackId],
+          );
+          if (!existingDraft) {
+            db.run("INSERT INTO drafts (track_id, text, updated_at) VALUES (?, ?, ?)", [
+              trackId,
+              text,
+              savedAt,
+            ]);
+          } else if (existingDraft.text !== text) {
+            db.run("UPDATE drafts SET text = ?, updated_at = ? WHERE track_id = ?", [
+              text,
+              savedAt,
+              trackId,
+            ]);
+          }
+        } else if (db.get("SELECT track_id FROM drafts WHERE track_id = ?", [trackId])) {
+          db.run("DELETE FROM drafts WHERE track_id = ?", [trackId]);
+        }
+      }
+      for (const row of db.all<{ track_id: string }>("SELECT track_id FROM drafts")) {
+        if (!(row.track_id in draftMap)) {
+          db.run("DELETE FROM drafts WHERE track_id = ?", [row.track_id]);
+        }
+      }
+    }
+
+    const upsertState = (key: string, value: unknown) => {
+      db.run(
+        `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [key, JSON.stringify(value), savedAt],
+      );
+    };
+    if (Array.isArray(input.drafts)) upsertState("drafts", input.drafts);
+    if (typeof input.composerDraft === "string") upsertState("composerDraft", input.composerDraft);
+    if (typeof input.activeSessionId === "string") {
+      upsertState("activeSessionId", input.activeSessionId);
+    }
+    if (input.selectedModels && typeof input.selectedModels === "object") {
+      upsertState("selectedModels", input.selectedModels);
+    }
+    if (input.selectedEfforts && typeof input.selectedEfforts === "object") {
+      upsertState("selectedEfforts", input.selectedEfforts);
+    }
+    if (typeof input.showCalibration === "boolean") {
+      upsertState("showCalibration", input.showCalibration);
+    }
+    upsertState("updatedAt", savedAt);
+    upsertState(scope, revision);
+    if (hasDrafts && hasSessions) upsertState("draftRevision", revision);
+  });
+
+  return { savedAt, revision };
+}
+
+export interface LegacyImportResult {
+  projectsScanned: number;
+  tracksImported: number;
+  turnsImported: number;
+}
+
+/**
+ * One-time idempotent import of legacy per-project `.mellon/tracks.json`
+ * blobs into SQLite. Tracks already present in the DB are left untouched.
+ */
+export async function importLegacyProjectTracks(
+  db: LocalDb,
+  projectPaths: string[] = listRegisteredProjectPaths(),
+): Promise<LegacyImportResult> {
+  const result: LegacyImportResult = {
+    projectsScanned: 0,
+    tracksImported: 0,
+    turnsImported: 0,
+  };
+  const existingTrackIds = new Set(
+    db.all<{ id: string }>("SELECT id FROM tracks").map((row) => row.id),
+  );
+  let sortOrder = existingTrackIds.size;
+
+  for (const projectPath of projectPaths) {
+    const filePath = path.join(path.resolve(projectPath), ".mellon", "tracks.json");
+    const receipt = "legacyTracks:v1:" + filePath;
+    const alreadyImported = () => db.get("SELECT 1 FROM app_state WHERE key = ?", [receipt]);
+    if (alreadyImported() || !fs.existsSync(filePath)) continue;
+    result.projectsScanned += 1;
+    let legacy: { sessions?: unknown[]; turnsByTrack?: Record<string, unknown[]> } | null = null;
+    try {
+      legacy = await loadVersionedJson<{
+        sessions?: unknown[];
+        turnsByTrack?: Record<string, unknown[]>;
+      }>(filePath, "tracks");
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(legacy?.sessions)) continue;
+
+    const sessions = legacy.sessions;
+    const turnsByTrack =
+      legacy.turnsByTrack && typeof legacy.turnsByTrack === "object" ? legacy.turnsByTrack : {};
+
+    db.transaction(() => {
+      // Recheck after asynchronous file migration. A second reader may have
+      // finished importing while this one was waiting on the file.
+      if (alreadyImported()) return;
+      db.run("INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)", [
+        receipt, "true", new Date().toISOString(),
+      ]);
+      for (const rawSession of sessions) {
+        const session = parseJsonRecord(rawSession);
+        if (!session || typeof session.id !== "string" || !session.id) continue;
+        if (existingTrackIds.has(session.id)) continue;
+        existingTrackIds.add(session.id);
+        result.tracksImported += 1;
+        const turns = Array.isArray(turnsByTrack[session.id])
+          ? (turnsByTrack[session.id] as unknown[])
+          : [];
+        const importedTitle =
+          typeof session.title === "string" && session.title ? session.title : "New track";
+        db.run(
+          `INSERT INTO tracks (id, project_id, title, agent_id, updated_at, sort_order, data)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            session.id,
+            typeof session.projectId === "string" ? session.projectId : null,
+            importedTitle,
+            typeof session.agentId === "string" ? session.agentId : null,
+            typeof session.updatedAt === "string" ? session.updatedAt : null,
+            sortOrder++,
+            JSON.stringify(session),
+          ],
+        );
+        ftsIndexTrack(db, session.id, importedTitle);
+        let seq = 0;
+        for (const rawTurn of turns) {
+          const turn = parseJsonRecord(rawTurn);
+          if (!turn || typeof turn.id !== "string" || !turn.id) continue;
+          result.turnsImported += 1;
+          db.run(
+            `INSERT OR REPLACE INTO turns (track_id, id, seq, created_at, data) VALUES (?, ?, ?, ?, ?)`,
+            [
+              session.id,
+              turn.id,
+              seq++,
+              typeof turn.createdAt === "string" ? turn.createdAt : null,
+              JSON.stringify(turn),
+            ],
+          );
+          ftsIndexTurn(
+            db,
+            session.id,
+            turn as { id: string; prompt?: unknown; answerMarkdown?: unknown },
+          );
+        }
+      }
+    });
+  }
+
+  return result;
+}

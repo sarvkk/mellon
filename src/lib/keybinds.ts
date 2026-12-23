@@ -1,4 +1,4 @@
-import type { AcpAgentId, LearningMode } from "@/lib/acp/protocol";
+import type { LearningMode } from "@/lib/acp/protocol";
 
 export type BuiltinShortcutAction =
   | "commandPalette"
@@ -182,4 +182,3 @@ export function saveKeybindConfig(config: KeybindConfig): void {
 }
 
 export const LEARNING_MODES_ORDER: LearningMode[] = ["explain", "plan", "feynman", "quiz", "code"];
-export type { AcpAgentId, LearningMode };

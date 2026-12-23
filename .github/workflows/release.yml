@@ -18,13 +18,47 @@ permissions:
   pull-requests: write
 
 jobs:
-  release:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # semantic-release needs the full tag history
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: version
+        run: node scripts/release-plan.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+
+    name: package (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            builder_args: --linux
+          - os: macos-latest
+            platform: mac
+            builder_args: --mac
+          - os: windows-latest
+            platform: win
+            builder_args: --win
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
 
@@ -50,9 +84,89 @@ jobs:
           pnpm lint
           pnpm test
 
+      - name: Set installer version
+        env:
+          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+        run: node -e "const fs = require('node:fs'); const p = JSON.parse(fs.readFileSync('package.json', 'utf8')); p.version = process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n')"
+
+      - name: Build standalone server
+        run: pnpm build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Package Linux
+        if: matrix.platform == 'linux'
+        run: pnpm exec electron-builder --linux --publish never
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Package signed macOS installers
+        if: matrix.platform == 'mac'
+        run: pnpm exec electron-builder --mac --publish never -c.forceCodeSigning=true
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CSC_LINK: ${{ secrets.MAC_CERTS_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          # Optional notarization credentials.
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Package signed Windows installer
+        if: matrix.platform == 'win'
+        run: pnpm exec electron-builder --win --publish never -c.forceCodeSigning=true
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CSC_LINK: ${{ secrets.WIN_CERTS_PFX }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CERTS_PASSWORD }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: mellon-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/latest-linux.yml
+            release/*.dmg
+            release/*-mac.zip
+            release/latest-mac.yml
+            release/*.exe
+            release/latest.yml
+            release/*.blockmap
+
+  release:
+    name: publish GitHub release
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # semantic-release needs the full tag history
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download packaged installers
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: mellon-*
+          merge-multiple: true
+
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MELLON_PREBUILT: "1"
+          MELLON_EXPECTED_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           GIT_AUTHOR_NAME: mellon-release-bot
           GIT_AUTHOR_EMAIL: release@users.noreply.github.com
           GIT_COMMITTER_NAME: mellon-release-bot

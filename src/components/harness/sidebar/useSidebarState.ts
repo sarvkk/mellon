@@ -1,0 +1,187 @@
+"use client";
+
+import * as React from "react";
+import type {StudySessionSummary} from "@/components/beautiful-ui/SidebarNav";
+
+function formatLocalDateTimeInput(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const MIN_SIDEBAR_WIDTH = 200;
+const DEFAULT_SIDEBAR_WIDTH = 264;
+const MAX_SIDEBAR_WIDTH = 1100;
+
+function maxSidebarWidth() {
+  if (typeof window === "undefined") return 480;
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.min(window.innerWidth - 500, Math.floor(window.innerWidth * 0.5))));
+}
+
+function clampSidebarWidth(width: number) {
+  return Math.min(maxSidebarWidth(), Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
+}
+
+/**
+ * Extracted from SidebarNav.tsx: state for rename, snooze, collapsed sections, and sidebar width.
+ */
+export function useSidebarState() {
+  const [sidebarWidth, setSidebarWidth] = React.useState(DEFAULT_SIDEBAR_WIDTH);
+  const [isResizing, setIsResizing] = React.useState(false);
+  const sidebarWidthRef = React.useRef(DEFAULT_SIDEBAR_WIDTH);
+  const [trackQuery, setTrackQuery] = React.useState("");
+  const [archivedOpen, setArchivedOpen] = React.useState(false);
+  const [settledOpen, setSettledOpen] = React.useState(false);
+  const [snoozedOpen, setSnoozedOpen] = React.useState(false);
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [renameValue, setRenameValue] = React.useState("");
+  const [snoozingSession, setSnoozingSession] = React.useState<StudySessionSummary | null>(null);
+  const [snoozeMode, setSnoozeMode] = React.useState<"duration" | "datetime">("duration");
+  const [snoozeAmount, setSnoozeAmount] = React.useState("30");
+  const [snoozeUnit, setSnoozeUnit] = React.useState<"minutes" | "hours" | "days">("minutes");
+  const [snoozeDateTime, setSnoozeDateTime] = React.useState("");
+
+  React.useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("mellon-sidebar-width:v1"));
+      if (Number.isFinite(saved) && saved >= MIN_SIDEBAR_WIDTH) {
+        const clamped = clampSidebarWidth(saved);
+        setSidebarWidth(clamped);
+        sidebarWidthRef.current = clamped;
+      }
+    } catch {
+      // ignore
+    }
+    const onResize = () => {
+      const clamped = clampSidebarWidth(sidebarWidthRef.current);
+      if (clamped !== sidebarWidthRef.current) {
+        sidebarWidthRef.current = clamped;
+        setSidebarWidth(clamped);
+      }
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidthRef.current;
+    setIsResizing(true);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = clampSidebarWidth(startWidth + (moveEvent.clientX - startX));
+      sidebarWidthRef.current = next;
+      setSidebarWidth(next);
+    };
+
+    const onUp = () => {
+      setIsResizing(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      try {
+        window.localStorage.setItem("mellon-sidebar-width:v1", String(sidebarWidthRef.current));
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const resetSidebarWidth = () => {
+    sidebarWidthRef.current = DEFAULT_SIDEBAR_WIDTH;
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    try {
+      window.localStorage.setItem("mellon-sidebar-width:v1", String(DEFAULT_SIDEBAR_WIDTH));
+    } catch {
+      // ignore
+    }
+  };
+
+  const startRename = (session: StudySessionSummary) => {
+    setRenamingId(session.id);
+    setRenameValue(session.title);
+  };
+
+  const startCustomSnooze = (session: StudySessionSummary) => {
+    setSnoozingSession(session);
+    setSnoozeMode("duration");
+    setSnoozeAmount("30");
+    setSnoozeUnit("minutes");
+    setSnoozeDateTime(formatLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)));
+  };
+
+  const resolvedSnoozeDate = React.useMemo(() => {
+    if (!snoozingSession) return null;
+    if (snoozeMode === "duration") {
+      const amount = Number(snoozeAmount);
+      if (!Number.isFinite(amount) || amount <= 0) return null;
+      const multiplier =
+        snoozeUnit === "minutes"
+          ? 60 * 1000
+          : snoozeUnit === "hours"
+            ? 60 * 60 * 1000
+            : 24 * 60 * 60 * 1000;
+      return new Date(Date.now() + Math.round(amount * multiplier));
+    }
+    if (!snoozeDateTime) return null;
+    const parsed = new Date(snoozeDateTime);
+    if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) return null;
+    return parsed;
+  }, [snoozingSession, snoozeMode, snoozeAmount, snoozeUnit, snoozeDateTime]);
+
+  return {
+    sidebarWidth,
+    setSidebarWidth,
+    isResizing,
+    minimumWidth: MIN_SIDEBAR_WIDTH,
+    maximumWidth: maxSidebarWidth(),
+    resizeWithKeyboard(event: React.KeyboardEvent) {
+      if (event.key === "Enter") return resetSidebarWidth();
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      const width = clampSidebarWidth(sidebarWidthRef.current + (event.key === "ArrowRight" ? 16 : -16));
+      sidebarWidthRef.current = width;
+      setSidebarWidth(width);
+      try {
+        window.localStorage.setItem("mellon-sidebar-width:v1", String(width));
+      } catch {
+        // A session-only resize still works when storage is unavailable.
+      }
+    },
+    startResize,
+    resetSidebarWidth,
+    trackQuery,
+    setTrackQuery,
+    archivedOpen,
+    setArchivedOpen,
+    settledOpen,
+    setSettledOpen,
+    snoozedOpen,
+    setSnoozedOpen,
+    renamingId,
+    setRenamingId,
+    renameValue,
+    setRenameValue,
+    startRename,
+    snoozingSession,
+    setSnoozingSession,
+    snoozeMode,
+    setSnoozeMode,
+    snoozeAmount,
+    setSnoozeAmount,
+    snoozeUnit,
+    setSnoozeUnit,
+    snoozeDateTime,
+    setSnoozeDateTime,
+    startCustomSnooze,
+    resolvedSnoozeDate,
+  };
+}

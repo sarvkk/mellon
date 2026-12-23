@@ -16,6 +16,27 @@ export type AcpSessionMode = "default" | "plan" | "accept-edits";
 
 export type LearningMode = "explain" | "plan" | "feynman" | "quiz" | "code";
 
+export interface AcpProviderCapabilities {
+  /** Can switch models mid-session without restarting the runtime */
+  supportsLiveModelSwitch: boolean;
+  /** Supports a reasoning effort / thought-level config option */
+  supportsEffort: boolean;
+  /** Supports ACP session rollback / checkpoints */
+  supportsRollback: boolean;
+  /** Accepts file/image attachments on prompts */
+  supportsAttachments: boolean;
+  /** Speaks ACP v2 features (experimental) */
+  supportsAcpV2: boolean;
+  /** Emits ACP v2 subagent lifecycle events (subagent_* / subagent.*) */
+  supportsSubagentEvents?: boolean;
+  /** Emits ACP v2 background shell/terminal events */
+  supportsBackgroundShells?: boolean;
+  /** Can ask for interactive tool permission approval */
+  supportsPermissionRequests: boolean;
+  /** Emits structured tool call events */
+  supportsToolEvents: boolean;
+}
+
 export interface AcpAgentConfig {
   id: AcpAgentId;
   label: string;
@@ -30,6 +51,9 @@ export interface AcpAgentConfig {
   installHint: string;
   loginHint: string;
   envVar: string;
+  /** Optional extra environment variables from user ACP overrides */
+  env?: Record<string, string>;
+  capabilities: AcpProviderCapabilities;
 }
 
 export interface AcpBinaryStatus {
@@ -236,6 +260,8 @@ export interface HarnessTurn {
   createdAt: string;
   elapsedSeconds: number;
   isStreaming: boolean;
+  /** Last durable terminal event represented in this snapshot. */
+  streamEndSeq?: number;
   thinkingSteps: ThinkingStep[];
   toolCalls: ToolCallChip[];
   taskPlan?: {
@@ -255,6 +281,16 @@ export interface HarnessTurn {
   contextChunks: ContextChunk[];
   usage?: UsageSnapshot;
   rawWireEvents: { timestamp: string; direction: "out" | "in"; payload: unknown }[];
+  /** Hidden git-ref workspace checkpoint captured before a /code turn. */
+  checkpoint?: {
+    id: string;
+    ref: string;
+    commit: string;
+    createdAt: string;
+    label?: string;
+    trackId?: string;
+    turnId?: string;
+  };
 }
 
 export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
@@ -271,6 +307,15 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "Install Antigravity CLI and ensure `agy` is on your PATH",
     loginHint: "agy acp --login",
     envVar: "AGY_BIN",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
+    },
   },
   claude: {
     id: "claude",
@@ -285,6 +330,17 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "npm i -g @zed-industries/claude-agent-acp",
     loginHint: "claude login",
     envVar: "CLAUDE_ACP_BIN",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: true,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
+      supportsSubagentEvents: true,
+      supportsBackgroundShells: true,
+    },
   },
   codex: {
     id: "codex",
@@ -299,6 +355,15 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "npm i -g @zed-industries/codex-acp",
     loginHint: "codex login",
     envVar: "CODEX_ACP_BIN",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
+    },
   },
   opencode: {
     id: "opencode",
@@ -313,6 +378,15 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "curl -fsSL https://opencode.ai/install | bash",
     loginHint: "opencode auth login",
     envVar: "OPENCODE_BIN",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
+    },
   },
   copilot: {
     id: "copilot",
@@ -328,6 +402,16 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "npm i -g @github/copilot",
     loginHint: "copilot  # then run /login",
     envVar: "COPILOT_BIN",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
+      supportsSubagentEvents: true,
+    },
   },
   local: {
     id: "local",
@@ -342,6 +426,15 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "Run `ollama serve` or `llama-server --port 8080` and configure in Settings → Providers",
     loginHint: "No login needed — configure endpoint in Settings → Providers",
     envVar: "OLLAMA_HOST",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: false,
+      supportsRollback: false,
+      supportsAttachments: false,
+      supportsAcpV2: false,
+      supportsPermissionRequests: false,
+      supportsToolEvents: true,
+    },
   },
   api: {
     id: "api",
@@ -356,5 +449,14 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     installHint: "Configure base URL, API standard, and key in Settings → Providers",
     loginHint: "Set API key in Settings → Providers (or OPENROUTER_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)",
     envVar: "OPENROUTER_API_KEY",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: false,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: false,
+      supportsToolEvents: true,
+    },
   },
 };

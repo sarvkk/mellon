@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/wire-server";
+import { projectMkdirRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,10 +17,9 @@ function expandHome(raw: string): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as {
-      parentPath?: string;
-      name?: string;
-    };
+    const parsed = await parseJsonBody(req, projectMkdirRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const parent = path.resolve(
       expandHome(typeof body.parentPath === "string" ? body.parentPath : "~"),
     );

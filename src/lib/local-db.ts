@@ -1,0 +1,413 @@
+import fs from "node:fs";
+import path from "node:path";
+import initSqlJs from "sql.js-fts5";
+import { backupFile, getMellonHome } from "./backup";
+import { writeFileAtomicSync } from "./fs-atomic";
+
+export type SqlParam = string | number | null | Uint8Array;
+
+const DB_SCHEMA_VERSION = 3;
+
+export class UnsupportedDbSchemaError extends Error {
+  readonly foundVersion: number;
+  constructor(foundVersion: number) {
+    super(
+      `Unsupported database schema version ${foundVersion} (this build supports up to v${DB_SCHEMA_VERSION}). Update Mellon or restore a backup.`,
+    );
+    this.name = "UnsupportedDbSchemaError";
+    this.foundVersion = foundVersion;
+  }
+}
+
+interface RawDriver {
+  kind: "node:sqlite" | "sql.js";
+  exec(sql: string): void;
+  run(sql: string, params: SqlParam[]): void;
+  all<T>(sql: string, params: SqlParam[]): T[];
+  exportBytes?: () => Uint8Array;
+  restoreBytes?: (bytes: Uint8Array) => void;
+  close(): void;
+}
+
+export interface LocalDb {
+  readonly kind: "node:sqlite" | "sql.js";
+  readonly dbPath: string;
+  readonly schemaVersion: number;
+  exec(sql: string): void;
+  run(sql: string, params?: SqlParam[]): void;
+  all<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): T[];
+  get<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): T | null;
+  transaction<T>(fn: () => T): T;
+  persist(): void;
+  close(): void;
+}
+
+const DB_MIGRATIONS: Record<number, string[]> = {
+  1: [
+    `CREATE TABLE IF NOT EXISTS tracks (
+      id TEXT PRIMARY KEY,
+      project_id TEXT,
+      title TEXT NOT NULL,
+      agent_id TEXT,
+      updated_at TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_tracks_project ON tracks(project_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_tracks_sort ON tracks(sort_order)`,
+    `CREATE TABLE IF NOT EXISTS turns (
+      track_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      created_at TEXT,
+      data TEXT NOT NULL,
+      PRIMARY KEY (track_id, id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_turns_track_seq ON turns(track_id, seq)`,
+    `CREATE TABLE IF NOT EXISTS drafts (
+      track_id TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      slash_mode TEXT,
+      attachments TEXT,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS app_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  ],
+  2: [
+    // Full-text search index over tracks, turns, and synced notes/concepts.
+    // The UNINDEXED columns identify the source row; title/body are tokenized
+    // by SQLite's unicode61 tokenizer.
+    `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+      kind UNINDEXED,
+      ref_id UNINDEXED,
+      track_id UNINDEXED,
+      title,
+      body,
+      tokenize = 'unicode61 remove_diacritics 2'
+    )`,
+  ],
+  3: [
+    `CREATE TABLE turn_receipts (
+      turn_id TEXT PRIMARY KEY,
+      end_seq INTEGER NOT NULL
+    )`,
+  ],
+};
+
+async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDriver | null> {
+  try {
+    const mod = (await import("node:sqlite")) as unknown as {
+      DatabaseSync?: new (location: string) => {
+        exec(sql: string): void;
+        prepare(sql: string): {
+          run(...params: SqlParam[]): unknown;
+          all(...params: SqlParam[]): unknown[];
+          get(...params: SqlParam[]): unknown;
+        };
+        close(): void;
+      };
+    };
+    if (!mod?.DatabaseSync) return null;
+    const db = new mod.DatabaseSync(inMemory ? ":memory:" : dbPath);
+    return {
+      kind: "node:sqlite",
+      exec(sql) {
+        db.exec(sql);
+      },
+      run(sql, params) {
+        db.prepare(sql).run(...params);
+      },
+      all<T>(sql: string, params: SqlParam[]) {
+        return db.prepare(sql).all(...params) as T[];
+      },
+      close() {
+        try {
+          db.close();
+        } catch {
+          // ignore double close
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function resolveSqlJsWasm(): string | null {
+  const candidates = [
+    path.join(process.cwd(), "node_modules", "sql.js-fts5", "dist", "sql-wasm.wasm"),
+    path.join(process.cwd(), "..", "node_modules", "sql.js-fts5", "dist", "sql-wasm.wasm"),
+    path.join(process.cwd(), "..", "..", "node_modules", "sql.js-fts5", "dist", "sql-wasm.wasm"),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+async function openSqlJs(
+  dbPath: string,
+  inMemory: boolean,
+  existingBytes: Uint8Array | null,
+): Promise<RawDriver> {
+  const wasmPath = resolveSqlJsWasm();
+  if (!wasmPath) {
+    throw new Error(
+      "Could not locate sql.js wasm binary (node_modules/sql.js-fts5/dist/sql-wasm.wasm).",
+    );
+  }
+  const wasmFile = fs.readFileSync(wasmPath);
+  const wasmBinary = wasmFile.buffer.slice(
+    wasmFile.byteOffset,
+    wasmFile.byteOffset + wasmFile.byteLength,
+  ) as ArrayBuffer;
+  const SQL = await initSqlJs({ wasmBinary });
+  let database = existingBytes ? new SQL.Database(existingBytes) : new SQL.Database();
+  void dbPath;
+  void inMemory;
+  return {
+    kind: "sql.js",
+    exec(sql) {
+      database.exec(sql);
+    },
+    run(sql, params) {
+      database.run(sql, params);
+    },
+    all<T>(sql: string, params: SqlParam[]) {
+      const stmt = database.prepare(sql);
+      try {
+        if (params.length > 0) stmt.bind(params);
+        const rows: T[] = [];
+        while (stmt.step()) {
+          rows.push(stmt.getAsObject() as T);
+        }
+        return rows;
+      } finally {
+        stmt.free();
+      }
+    },
+    exportBytes() {
+      return database.export();
+    },
+    restoreBytes(bytes) {
+      const restored = new SQL.Database(bytes);
+      database.close();
+      database = restored;
+    },
+    close() {
+      try {
+        database.close();
+      } catch {
+        // ignore double close
+      }
+    },
+  };
+}
+
+function readDbVersion(driver: RawDriver): number {
+  const rows = driver.all<{ user_version?: number }>("PRAGMA user_version", []);
+  const value = rows[0]?.user_version;
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Opens (and migrates if needed) the single local SQLite database. Uses Node's
+ * built-in `node:sqlite` when available (Electron 45 / Node >= 22.5), and falls
+ * back to the bundled sql.js WASM build on older Node (e.g. Node 20 dev hosts).
+ */
+interface OpenDatabaseOptions {
+  dbPath?: string;
+  inMemory?: boolean;
+}
+
+export async function openLocalDatabase(options?: OpenDatabaseOptions): Promise<LocalDb> {
+  const inMemory = options?.inMemory === true;
+  const dbPath = inMemory ? ":memory:" : path.resolve(options?.dbPath ?? resolveDefaultDbPath());
+  try {
+    return await openDatabase(dbPath, inMemory);
+  } catch (err) {
+    if (!inMemory && isCorruptDatabase(err)) {
+      throw new Error(
+        `Workspace database is corrupt. Restore a validated backup for ${dbPath} before saving again.`,
+        { cause: err },
+      );
+    }
+    throw err;
+  }
+}
+
+function isCorruptDatabase(error: unknown): boolean {
+  return error instanceof Error &&
+    /not a database|disk image is malformed|SQLite integrity check failed/i.test(error.message);
+}
+
+/** Validates an on-disk backup before replacing a closed, corrupt workspace. */
+export async function restoreWorkspaceDatabase(dbPath: string, backupPath: string): Promise<string> {
+  if (["-wal", "-journal"].some((suffix) => fs.existsSync(dbPath + suffix))) {
+    throw new Error("Close Mellon and recover the SQLite journal before replacing the workspace.");
+  }
+  const saved = fs.readFileSync(backupPath);
+  const candidate = await openSqlJs(backupPath, false, saved);
+  try {
+    const result = candidate.all<{ quick_check: string }>("PRAGMA quick_check", []);
+    if (result.length !== 1 || result[0].quick_check !== "ok") {
+      throw new Error("Backup failed SQLite integrity verification.");
+    }
+    const version = readDbVersion(candidate);
+    if (version > DB_SCHEMA_VERSION) throw new UnsupportedDbSchemaError(version);
+    if (version < 1 || !candidate.all("SELECT name FROM sqlite_master WHERE name = 'tracks'", []).length) {
+      throw new Error("Backup does not contain a Mellon workspace.");
+    }
+  } finally {
+    candidate.close();
+  }
+  const preserved = backupFile(dbPath, "before-restore");
+  if (!preserved) throw new Error("Could not preserve the current workspace before restoring.");
+  writeFileAtomicSync(dbPath, saved, { backup: false });
+  return preserved;
+}
+
+async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb> {
+  if (!inMemory) fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+  const fileExists = !inMemory && fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
+  const existingBytes = fileExists ? new Uint8Array(fs.readFileSync(dbPath)) : null;
+
+  const driver = (await openNodeSqlite(dbPath, inMemory)) ?? (await openSqlJs(dbPath, inMemory, existingBytes));
+  let durableBytes: Uint8Array | null = existingBytes;
+
+  let transactionDepth = 0;
+  const persist = () => {
+    if (inMemory || driver.kind !== "sql.js") return;
+    const bytes = driver.exportBytes?.();
+    if (!bytes) return;
+    try {
+      writeFileAtomicSync(dbPath, bytes, { backup: false });
+      durableBytes = bytes;
+    } catch (err) {
+      if (durableBytes) driver.restoreBytes?.(durableBytes);
+      throw err;
+    }
+  };
+
+  const db: LocalDb = {
+    kind: driver.kind,
+    dbPath,
+    schemaVersion: DB_SCHEMA_VERSION,
+    exec(sql) {
+      if (transactionDepth === 0) db.transaction(() => driver.exec(sql));
+      else driver.exec(sql);
+    },
+    run(sql, params = []) {
+      if (transactionDepth === 0) db.transaction(() => driver.run(sql, params));
+      else driver.run(sql, params);
+    },
+    all<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      return driver.all<T>(sql, params);
+    },
+    get<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      return driver.all<T>(sql, params)[0] ?? null;
+    },
+    transaction<T>(fn: () => T): T {
+      if (transactionDepth > 0) return fn();
+      driver.exec("BEGIN IMMEDIATE");
+      transactionDepth += 1;
+      try {
+        const result = fn();
+        driver.exec("COMMIT");
+        transactionDepth -= 1;
+        persist();
+        return result;
+      } catch (err) {
+        transactionDepth = Math.max(0, transactionDepth - 1);
+        try {
+          driver.exec("ROLLBACK");
+        } catch {
+          // ignore rollback failure
+        }
+        throw err;
+      }
+    },
+    persist,
+    close() {
+      driver.close();
+    },
+  };
+
+  try {
+    const integrity = driver.all<{ quick_check: string }>("PRAGMA quick_check", []);
+    if (integrity.length !== 1 || integrity[0].quick_check !== "ok") {
+      throw new Error("SQLite integrity check failed.");
+    }
+    const foundVersion = readDbVersion(driver);
+    if (foundVersion > DB_SCHEMA_VERSION) {
+      throw new UnsupportedDbSchemaError(foundVersion);
+    }
+    if (fileExists && existingBytes && foundVersion === DB_SCHEMA_VERSION) {
+      writeFileAtomicSync(`${dbPath}.bak`, existingBytes, { backup: false });
+    }
+    if (foundVersion < DB_SCHEMA_VERSION) {
+      if (fileExists) {
+        backupFile(
+          dbPath,
+          foundVersion === 0 ? "pre-migrate-db-legacy" : `pre-migrate-db-v${foundVersion}`,
+        );
+      }
+      db.transaction(() => {
+        for (let version = foundVersion + 1; version <= DB_SCHEMA_VERSION; version += 1) {
+          for (const statement of DB_MIGRATIONS[version] ?? []) {
+            try {
+              driver.exec(statement);
+            } catch (err) {
+              // FTS5 is optional: if the runtime's SQLite build lacks it, keep
+              // the rest of the schema usable and let search fall back to LIKE.
+              if (/search_fts/i.test(statement)) continue;
+              throw err;
+            }
+          }
+        }
+        driver.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
+      });
+    }
+  } catch (err) {
+    driver.close();
+    throw err;
+  }
+
+  return db;
+}
+
+const GLOBAL_DB_KEY = "__mellon_local_db_v1__";
+
+interface CachedDb {
+  dbPath: string;
+  ready: Promise<LocalDb>;
+}
+
+function resolveDefaultDbPath(): string {
+  const override = process.env.MELLON_DB_PATH?.trim();
+  return override ? path.resolve(override) : path.join(getMellonHome(), "mellon.db");
+}
+
+export function getLocalDatabase(): Promise<LocalDb> {
+  const g = globalThis as Record<string, unknown>;
+  const dbPath = resolveDefaultDbPath();
+  const cached = g[GLOBAL_DB_KEY] as CachedDb | undefined;
+  if (cached?.dbPath === dbPath) return cached.ready;
+  closeLocalDatabase();
+  const ready = openLocalDatabase({ dbPath }).catch((error: unknown) => {
+    if ((g[GLOBAL_DB_KEY] as CachedDb | undefined)?.ready === ready) delete g[GLOBAL_DB_KEY];
+    throw error;
+  });
+  g[GLOBAL_DB_KEY] = { dbPath, ready } satisfies CachedDb;
+  return ready;
+}
+
+export function closeLocalDatabase(): void {
+  const g = globalThis as Record<string, unknown>;
+  const cached = g[GLOBAL_DB_KEY] as CachedDb | undefined;
+  if (!cached) return;
+  delete g[GLOBAL_DB_KEY];
+  void cached.ready.then((db) => db.close()).catch(() => undefined);
+}

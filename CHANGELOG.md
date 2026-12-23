@@ -1,19 +1,34 @@
-## [0.1.0](https://github.com/sarvkk/mellon/compare/v0.0.0...v0.1.0) (2026-12-22)
-
-### Features
-
-* add learning profile and knowledge graph ([1c6cb32](https://github.com/sarvkk/mellon/commit/1c6cb32b558cf310e283707d53f93d7f411ea996))
-
 # Changelog
 
 All notable changes to Mellon are documented here. Entries are generated from
 commit messages on `main` by semantic-release; see [docs/releases.md](docs/releases.md)
 for the commit convention and pipeline.
 
-## 0.1.0 (2026-12-22)
+## Unreleased
 
 ### Features
 
+- Responsive workspace with a mobile navigation drawer, keyboard sidebar resizing, and a centered new-track composer
+- SQLite workspace migration preserves browser-only tracks and drafts alongside project history and keeps deleted tracks from returning after restart
+- Cross-platform packaging: macOS DMG/zip (Hardened Runtime entitlements), Windows NSIS installer, signed-secret hooks, and a Linux/macOS/Windows release matrix with prebuilt installer handoff
+- In-place desktop auto-updates via `electron-updater` with progress and **Restart to update**, plus native Electron desktop notifications
+- Local SQLite FTS5 search (`sql.js-fts5` fallback on Node 20) covering tracks, turns, study notes, and knowledge-graph concepts surfaced through `Cmd/Ctrl+K` and `/api/search`
+- MCP passthrough gateway at `/api/mcp` (JSON-RPC 2.0 `initialize`, `ping`, `tools/list`, `tools/call`) wrapping Mellon's built-in tools with plan-mode default
+- Custom ACP agent registry overrides in `~/.mellon/acp.config.json` with Settings editor, ACP v2 subagent/background-shell event chips, live ACP resource monitor, and Windows WSL agent targeting
+- React Compiler enabled for the Next.js build
+
+### Security & Hardening
+
+- Per-launch `MELLON_SESSION_TOKEN` enforcement with Electron httpOnly cookie priming, `/?token=` remote pairing bootstrap, and Bearer/header/cookie extraction
+- Provider API keys moved server-side to the OS keychain or AES-256-GCM encrypted file; legacy localStorage keys migrated and stripped
+- Rolling logs (`~/.mellon/logs/mellon.log`) and `/api/diagnostics` + **Copy diagnostics** in Settings
+- Playwright E2E suite, Electron smoke test, performance profiler (`pnpm perf`), and expanded unit tests
+
+## [0.1.0](https://github.com/sarvkk/mellon/compare/v0.0.0...v0.1.0) (2026-12-22)
+
+### Features
+
+- Added learning profile and knowledge graph ([1c6cb32](https://github.com/sarvkk/mellon/commit/1c6cb32b558cf310e283707d53f93d7f411ea996))
 - Agentic learning workbench with Socratic (`/explain`), roadmap (`/plan`), Feynman teach-back (`/feynman`), active recall (`/quiz`), and runnable code (`/code`) modes
 - ACP v1 runtime support for Antigravity, Claude Code, Codex, OpenCode, and GitHub Copilot, plus local (Ollama, llama.cpp, LM Studio) and hosted HTTP providers (OpenRouter, OpenAI, Anthropic)
 - Guided 4-step first-run onboarding walkthrough with editable Learner Profile and personalized tutoring system prompt (injected into HTTP and ACP sessions)

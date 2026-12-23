@@ -4,6 +4,7 @@ import {
   type LiveToolEvent,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
+import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 
 function normalizeClaudeToolEvent(
   update: Record<string, unknown>,
@@ -16,14 +17,16 @@ function normalizeClaudeToolEvent(
   return base;
 }
 
-const CLAUDE_HOOKS: AcpProviderHooks = {
+export const CLAUDE_HOOKS: AcpProviderHooks = {
   env: {
     CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: process.env.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2 ?? "1",
   },
   alwaysSetModel: false,
   normalizeToolEvent: normalizeClaudeToolEvent,
+  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
+    defaultEstimateTurnCostUsd("claude", model, inputTokens, outputTokens),
 };
 
-export function getClaudeRuntime(cwd: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("claude", cwd, CLAUDE_HOOKS);
+export function getClaudeRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
+  return getPersistentAcpRuntime("claude", cwd, CLAUDE_HOOKS, trackId);
 }

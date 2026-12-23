@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedProjectPath } from "@/lib/project-registry";
+import { parseQuery } from "@/lib/wire-server";
+import { projectNotesQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +31,9 @@ function extractNoteTitle(fileName: string, content: string): string {
 }
 
 export async function GET(req: NextRequest) {
-  const projectPath = req.nextUrl.searchParams.get("path")?.trim() || undefined;
+  const parsedQuery = parseQuery(req, projectNotesQuerySchema);
+  if (!parsedQuery.ok) return parsedQuery.response;
+  const projectPath = parsedQuery.data.path?.trim() || undefined;
   if (projectPath && !isAllowedProjectPath(projectPath)) {
     return NextResponse.json({ error: "Project path is not registered." }, { status: 403 });
   }

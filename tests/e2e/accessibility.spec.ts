@@ -1,0 +1,61 @@
+import { test, expect } from "@playwright/test";
+import axe from "axe-core";
+
+declare global {
+  interface Window {
+    axe: typeof axe;
+  }
+}
+
+test("workspace accessibility", async ({ page, request }) => {
+  const reset = await request.post("/api/workspace", { data: { sessions: [] } });
+  expect(reset.ok()).toBeTruthy();
+  await page.goto("/");
+  await page.addScriptTag({ content: axe.source });
+  async function audit() {
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
+    const problems = await page.evaluate(async () => {
+      const { violations } = await window.axe.run();
+      return violations.map(({ id, nodes }) => [id, nodes.slice(0, 3).map((n) => n.html.slice(0, 150))]);
+    });
+    expect.soft(problems).toEqual([]);
+  }
+  await page.getByRole("button", { name: "Skip tour" }).waitFor();
+  await audit();
+  await page.getByRole("button", { name: "Skip tour" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await audit();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+  await audit();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByLabel("Active tutoring system prompt")).toBeVisible();
+  await audit();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  await audit();
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(page.getByRole("dialog", { name: "Workspace navigation" })).toBeVisible();
+  await audit();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await audit();
+  const prompt = page.getByLabel("Study prompt");
+  await prompt.fill("Explain closures");
+  await prompt.press("Enter");
+  await expect(page.getByText("Replay Agent Response")).toBeVisible();
+  await audit();
+});

@@ -57,3 +57,56 @@ The test, typecheck, lint, and production-build gates pass. No code change in
 this review was pushed or tagged. The repository is ready for a conventional
 commit and GitHub push; use the release guide's baseline procedure before
 running the release workflow.
+
+---
+
+# Phase 4 & 5 follow-up review
+
+Review date: 2026-12-23. Verified the uncommitted Phase 4 (hardening) and
+Phase 5 (distribution/platform) work on the same working tree.
+
+## Verification
+
+| Check | Result |
+| --- | --- |
+| `pnpm test` | 47 tests passed |
+| `pnpm typecheck` | Passed |
+| `pnpm lint` | 0 errors (lint warnings remain in existing hooks/components) |
+| `pnpm knip` | Passed (one configuration hint for `.css`) |
+| `pnpm check` | Passed (typecheck + lint + knip + unit tests) |
+| `pnpm build` | Passed with React Compiler enabled |
+| `pnpm test:e2e` | 6 Playwright specs passed against the standalone server |
+| `pnpm perf` | startup 805 ms, page 15 ms, turn TTFT 128 ms / total 286 ms, RSS 152.3 MB |
+
+## What the new coverage exercises
+
+- API-level Playwright specs cover `/api/search` (workspace FTS indexing and
+  query validation), `/api/mcp` (initialize, notification 202, plan-mode tool
+  list, `read` tool call, unregistered `cwd` rejected with 403), and
+  `/api/acp/agents` (override persistence and reset to base config).
+- Unit tests cover ACP v2 event parsing, resource monitor sampling, registry
+  merging, WSL spawn wrapping, SQLite FTS5 with LIKE fallback, notes/concepts
+  search, the MCP JSON-RPC handler, and updater state descriptions.
+- Desktop notifications, encrypted/OS-keychain provider keys, session-token
+  auth, rolling logs, and diagnostics are covered at the helper level; the
+  Electron smoke script runs in CI under a display/xvfb.
+
+## Issues found and fixed during verification
+
+- Hyphenated/dotted FTS queries (for example `sql.js-fts5`) were reduced to a
+  single concatenated prefix term and missed indexed rows. `buildFtsMatchQuery`
+  now splits punctuation into separate prefix terms.
+- The MCP gateway had no default working directory, so filesystem tools failed
+  unless the caller passed `?cwd=`. It now falls back to `ACP_DEFAULT_CWD` or
+  the server working directory while still rejecting unregistered explicit
+  `cwd` values.
+
+## Remaining limits
+
+- `pnpm package` (electron-builder installers) and the signed release matrix
+  were not run locally; artifacts are built in CI.
+- The Electron smoke test was not run locally because this host has no display
+  server/xvfb.
+- The Vite+ SPA migration stays deferred per
+  [ADR 0001](adr/0001-vite-plus-spa-evaluation.md).
+- Nothing in this batch was committed, pushed, or tagged.

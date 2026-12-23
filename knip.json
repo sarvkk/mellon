@@ -1,0 +1,32 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/app/**/{page,layout,route,loading,error,not-found,icon,opengraph-image}.{ts,tsx,js,jsx}",
+    "electron/*.{cjs,js}",
+    "scripts/*.{mjs,js,ts}",
+    "tests/**/*.test.{ts,mjs}"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "electron/**/*.{cjs,js}",
+    "scripts/**/*.{mjs,js,ts}",
+    "tests/**/*.{ts,mjs}"
+  ],
+  "ignore": [
+    "src/components/ui/**",
+    "src/components/beautiful-ui/**",
+    "src/components/effects/ShimmerText.tsx",
+    "src/components/effects/SpotlightCard.tsx"
+  ],
+  "ignoreDependencies": [
+    "@semantic-release/*",
+    "@shadcn/react",
+    "@types/three",
+    "katex",
+    "shadcn",
+    "three",
+    "tailwindcss",
+    "tw-animate-css"
+  ],
+  "ignoreExportsUsedInFile": true
+}
