@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import { THEME_PRESETS } from "../../src/lib/theme-presets";
 
 test.beforeEach(async ({ request, page }) => {
+  expect((await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: false } },
+  })).ok()).toBeTruthy();
   const sessions = ["Inference engines", "Study graphs", "Study calculus"].map((title, index) => ({
     id: "study-" + index, title, agentId: "opencode", updatedAt: new Date().toISOString(),
   }));

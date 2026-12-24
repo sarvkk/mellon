@@ -23,6 +23,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const optionsRef = React.useRef(options);
   optionsRef.current = options;
   const [learnerProfile, setLearnerProfile] = React.useState<LearnerProfile>(DEFAULT_LEARNER_PROFILE);
+  const [profileLoaded, setProfileLoaded] = React.useState(false);
   const [knowledgeGraph, setKnowledgeGraph] = React.useState<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
   const [httpProviders, setHttpProviders] = React.useState<Record<HttpProviderId, HttpProviderConfig>>(DEFAULT_HTTP_PROVIDERS);
   const [keybinds, setKeybinds] = React.useState<KeybindConfig>(DEFAULT_KEYBIND_CONFIG);
@@ -104,16 +105,21 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     setKnowledgeGraph(loadKnowledgeGraph());
 
     // Server sync
+    let cancelled = false;
     fetch("/api/profile")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: {profile?: LearnerProfile | null} | null) => {
+        if (cancelled) return;
         if (data?.profile) {
           setLearnerProfile(data.profile);
           saveLearnerProfile(data.profile);
           if (data.profile.defaultMode) optionsRef.current.onDefaultModeChange?.(data.profile.defaultMode);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setProfileLoaded(true);
+      });
 
     fetch("/api/knowledge-graph")
       .then((r) => (r.ok ? r.json() : null))
@@ -124,6 +130,10 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         }
       })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleLearnerProfileChange = React.useCallback((next: LearnerProfile) => {
@@ -263,6 +273,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
 
   return {
     learnerProfile,
+    profileLoaded,
     setLearnerProfile,
     handleLearnerProfileChange,
     knowledgeGraph,

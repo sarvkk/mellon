@@ -8,6 +8,9 @@ declare global {
 }
 
 test("workspace accessibility", async ({ page, request }) => {
+  expect((await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: false } },
+  })).ok()).toBeTruthy();
   const reset = await request.post("/api/workspace", { data: { sessions: [] } });
   expect(reset.ok()).toBeTruthy();
   await page.goto("/");

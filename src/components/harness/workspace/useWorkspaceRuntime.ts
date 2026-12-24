@@ -62,6 +62,7 @@ export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
   });
   const {
     learnerProfile,
+    profileLoaded,
     handleLearnerProfileChange,
     knowledgeGraph,
     handleUpdateKnowledgeGraph,
@@ -191,11 +192,11 @@ export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
   }, [hydrated, projects]);
 
   React.useEffect(() => {
-    if (hydrated && !learnerProfile.onboardingCompleted) {
+    if (hydrated && profileLoaded && !learnerProfile.onboardingCompleted) {
       ui.setOnboardingOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, learnerProfile.onboardingCompleted]);
+  }, [hydrated, profileLoaded, learnerProfile.onboardingCompleted]);
 
   const runtimeState = {
     sessions,
