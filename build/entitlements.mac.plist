@@ -13,7 +13,5 @@
   <!-- Needed by ACP agents that shell out to local toolchains. -->
   <key>com.apple.security.cs.allow-dyld-environment-variables</key>
   <true/>
-  <key>com.apple.security.inherit</key>
-  <true/>
 </dict>
 </plist>

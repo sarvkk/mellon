@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   Package,
   PanelLeftOpen,
+  ShieldAlert,
 } from "lucide-react";
 import {
   DesktopWindowControls,
@@ -35,6 +36,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     readerOpen,
     triagePlan,
     setAuditOpen,
+    setFlightSimOpen,
     setMicroDrillOpen,
     setNotesOpen,
     setPacksOpen,
@@ -141,6 +143,18 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
           </button>
         )}
 
+        {setFlightSimOpen && activeProject && (
+          <button
+            type="button"
+            onClick={() => setFlightSimOpen(true)}
+            title="Real-Repo Flight Simulator (Sabotage / Reconstruct / Red-Team)"
+            className="hidden h-7 items-center gap-1.5 rounded-md border border-brand/35 bg-brand-soft/45 px-2 text-[11px] font-medium text-ink transition-colors hover:bg-brand-soft sm:inline-flex"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 text-brand" aria-hidden />
+            <span className="hidden lg:inline">Flight Sim</span>
+          </button>
+        )}
+
         {setMicroDrillOpen && (
           <button
             type="button"
@@ -241,6 +255,19 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             <Popover.Portal>
               <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
                 <Popover.Popup className="w-56 rounded-xl border border-line bg-panel p-1.5 text-ink shadow-lg outline-none">
+                  {setFlightSimOpen && activeProject && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileToolsOpen(false);
+                        setFlightSimOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium text-ink transition-colors hover:bg-panel-2"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5 text-brand" aria-hidden />
+                      <span>Flight Simulator</span>
+                    </button>
+                  )}
                   {setMicroDrillOpen && (
                     <button
                       type="button"
