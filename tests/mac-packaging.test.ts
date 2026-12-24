@@ -92,6 +92,23 @@ test("mac-env hydrates login shell PATH and Homebrew fallbacks without duplicate
   assert.equal(linuxEnv.PATH, "/usr/bin");
 });
 
+test("linux packaging ships hicolor icon sizes that desktop themes actually index", () => {
+  const builder = fs.readFileSync(path.join(process.cwd(), "electron-builder.yml"), "utf8");
+  const linuxBlock = builder.split(/^mac:/m)[0] ?? "";
+  assert.match(linuxBlock, /icon: build\/icons/);
+  assert.doesNotMatch(linuxBlock, /icon: public\/brand\/app-icon\.png/);
+
+  // hicolor index.theme on Ubuntu/GNOME lists apps up to 512x512, not 1024x1024.
+  for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+    const file = path.join(process.cwd(), "build", "icons", `${size}x${size}.png`);
+    assert.equal(fs.existsSync(file), true, `${file} is required for Linux desktop icons`);
+    const png = fs.readFileSync(file);
+    assert.equal(png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), true);
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
+});
+
 test("t3AntigravityCandidates resolves host darwin-arm64 binaries and ignores linux-x64", () => {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-mac-bin-"));
   try {
