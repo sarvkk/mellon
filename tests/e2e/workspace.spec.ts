@@ -15,7 +15,10 @@ async function sendPrompt(page: Page, prompt: string) {
 }
 
 test.beforeEach(async ({ request }) => {
-  // Each test gets a clean server workspace (isolated temp DB per E2E run).
+  // Each test gets a clean server workspace and learner profile (isolated temp home per E2E run).
+  expect((await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: false } },
+  })).ok()).toBeTruthy();
   const res = await request.post("/api/workspace", { data: { sessions: [] } });
   expect(res.ok()).toBeTruthy();
 });
@@ -38,12 +41,24 @@ test("first launch: onboarding, streaming replay turn, and track creation", asyn
   await expect(page.getByText("Explain closures in JavaScript").first()).toBeVisible();
 
   // Agent turns are persisted into the sidebar list as a real track.
-  await expect(page.getByRole("button", { name: /Explain closures in JavaScript/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Explain closures in JavaScript/ })).toBeVisible();
 
   // Wait for streaming to finish so the send button returns.
   await expect(page.getByRole("button", { name: "Send prompt" })).toBeVisible({
     timeout: 20_000,
   });
+});
+
+test("returning learner with completed onboarding skips the tour", async ({ page, request }) => {
+  const save = await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: true, name: "Alex" } },
+  });
+  expect(save.ok()).toBeTruthy();
+
+  await page.goto("/");
+  await expect(page.getByText(/Learning as Alex/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Skip tour" })).toHaveCount(0);
 });
 
 test("slash mode: /quiz switches to active-recall response", async ({ page }) => {
@@ -277,7 +292,7 @@ test("phone navigation leaves room for the composer and dismisses on selection",
   await sendPrompt(page, "Study on a phone");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
   await show.click();
-  await drawer.getByRole("button", { name: /Study on a phone/ }).click();
+  await drawer.getByRole("button", { name: /^Study on a phone/ }).click();
   await expect(drawer).toBeHidden();
   await expect(prompt).toBeInViewport();
 });
