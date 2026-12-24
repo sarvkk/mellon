@@ -88,6 +88,8 @@ jobs:
         run: node scripts/package-mac.mjs
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+          # electron-builder skips signing on pull_request unless this is set.
+          CSC_FOR_PULL_REQUEST: "true"
 
       - name: Verify signature & launch read-only Mellon.app
         run: pnpm smoke:mac
