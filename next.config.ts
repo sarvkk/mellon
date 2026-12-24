@@ -14,9 +14,9 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["lucide-react", "motion"],
     reactCompiler: true,
   },
-  // Keep sql.js-fts5 external so the standalone server requires the on-disk
-  // package (and its wasm binary) instead of lazy chunks that fail on Node 20.
-  serverExternalPackages: ["sql.js-fts5", "sql.js", "ws"],
+  // Keep sql.js-fts5 and @cursor/sdk external so the standalone server requires
+  // the on-disk packages (wasm / native platform binaries) at runtime.
+  serverExternalPackages: ["sql.js-fts5", "sql.js", "ws", "@cursor/sdk"],
   // sql.js-fts5 loads its wasm binary at runtime when running on Node < 22.5
   // (e.g. Node 20 dev hosts); make sure standalone tracing ships it.
   outputFileTracingIncludes: {

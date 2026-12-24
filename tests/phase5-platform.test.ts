@@ -220,8 +220,8 @@ test("wsl helpers: target detection, prefixes, path conversion, spawn wrapping",
 test("SQLite FTS5 sync, ranking, and LIKE fallback", async () => {
   const db = await openLocalDatabase({ inMemory: true });
   try {
-    assert.equal(db.schemaVersion, 3);
-    assert.equal(db.get<{ user_version: number }>("PRAGMA user_version")?.user_version, 3);
+    assert.equal(db.schemaVersion, 4);
+    assert.equal(db.get<{ user_version: number }>("PRAGMA user_version")?.user_version, 4);
     assert.equal(isFtsAvailable(db), true);
 
     const write = writeWorkspace(db, {

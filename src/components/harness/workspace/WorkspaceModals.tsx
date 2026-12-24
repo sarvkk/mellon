@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { getDueConcepts } from "@/lib/knowledge-graph";
+import { getDueConcepts, mergeConceptsIntoGraph } from "@/lib/knowledge-graph";
 import { ACP_AGENTS } from "@/lib/acp/protocol";
 import {
   subscribeImageAnnotatorOpen,
   type ImageAnnotatorRequest,
 } from "@/lib/image-annotator-bus";
 import { toast } from "sonner";
+import type { CrucibleLabSpec } from "@/lib/interactive-labs";
 import type { WorkspaceModalContext } from "./workspace-types";
 
 const ImageAnnotatorDialog = dynamic(
@@ -34,6 +35,26 @@ const OnboardingModal = dynamic(
 );
 const KnowledgeGraphDialog = dynamic(
   () => import("@/components/harness/KnowledgeGraphDialog").then((m) => m.KnowledgeGraphDialog),
+  { ssr: false },
+);
+const StudyPacksDialog = dynamic(
+  () => import("@/components/harness/StudyPacksDialog").then((m) => m.StudyPacksDialog),
+  { ssr: false },
+);
+const ScarTissueCardDialog = dynamic(
+  () => import("@/components/harness/ScarTissueCardDialog").then((m) => m.ScarTissueCardDialog),
+  { ssr: false },
+);
+const MicroDrillDialog = dynamic(
+  () => import("@/components/harness/MicroDrillDialog").then((m) => m.MicroDrillDialog),
+  { ssr: false },
+);
+const ForgotAuditDialog = dynamic(
+  () => import("@/components/harness/ForgotAuditDialog").then((m) => m.ForgotAuditDialog),
+  { ssr: false },
+);
+const LiveLabDialog = dynamic(
+  () => import("@/components/harness/LiveLabDialog").then((m) => m.LiveLabDialog),
   { ssr: false },
 );
 const HandoffDialog = dynamic(
@@ -67,6 +88,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
   ctx: WorkspaceModalContext;
 }) {
   const [annotatorTarget, setAnnotatorTarget] = React.useState<ImageAnnotatorRequest | null>(null);
+  const [activeLiveLab, setActiveLiveLab] = React.useState<CrucibleLabSpec | null>(null);
 
   React.useEffect(() => {
     return subscribeImageAnnotatorOpen((req) => setAnnotatorTarget(req));
@@ -89,6 +111,15 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     exportActiveTrackMarkdown,
     graphOpen,
     graphScope,
+    packsOpen,
+    scarCardOpen,
+    auditOpen,
+    microDrillOpen,
+    setPacksOpen,
+    setScarCardOpen,
+    setReaderOpen,
+    setAuditOpen,
+    setMicroDrillOpen,
     handleAgentChange,
     handleForkAndRevert,
     handleHandoffConfirm,
@@ -180,6 +211,11 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
             setGraphScope(turns.length > 0 && activeSessionId ? "track" : "all");
             setGraphOpen(true);
           }}
+          onOpenPacks={() => setPacksOpen(true)}
+          onOpenScarCard={() => setScarCardOpen(true)}
+          onOpenReader={() => setReaderOpen((prev: boolean) => !prev)}
+          onOpenAudit={() => setAuditOpen(true)}
+          onOpenMicroDrill={() => setMicroDrillOpen(true)}
           onSelectAgent={handleAgentChange}
           dueReviewConcepts={getDueConcepts(knowledgeGraph)
             .filter((node) => !activeProject || node.projectIds.includes(activeProject.id))
@@ -252,6 +288,128 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onStudyConcept={(mode, prompt) => {
             setLearningMode(mode);
             void runPrompt(prompt, mode);
+          }}
+        />
+      )}
+
+      {packsOpen && (
+        <StudyPacksDialog
+          open={packsOpen}
+          onOpenChange={setPacksOpen}
+          onOpenLiveLab={(pack) => {
+            if (!pack.referee) return;
+            setActiveLiveLab({
+              title: pack.title,
+              language: pack.referee.language,
+              starterCode: pack.referee.starterCode,
+              harnessCode: pack.referee.harnessCode,
+              invariants: pack.survivalSpec?.invariants,
+            });
+          }}
+          onLaunchPack={(pack, prompt) => {
+            // Respect Blind Crucible quarantine: do not leak canonical concept names
+            // into the Knowledge Graph until the learner unmasks them in Phase 3.
+            if (pack.quarantineMode !== "blind" && (pack.concepts.length > 0 || pack.edges.length > 0)) {
+              const seeded = mergeConceptsIntoGraph(
+                knowledgeGraph,
+                {
+                  concepts: pack.concepts.map((c) => ({
+                    label: c.label,
+                    summary: c.summary,
+                    mastery: "introduced",
+                    prompt: c.prompt,
+                  })),
+                  edges: pack.edges.map((e) => ({
+                    from: e.from,
+                    to: e.to,
+                    relation: e.relation,
+                  })),
+                },
+                {
+                  trackId: activeSessionId || `pack-${pack.id}`,
+                  turnId: `pack-seed-${Date.now()}`,
+                  mode: pack.mode,
+                  projectId: activeProject?.id,
+                },
+              );
+              handleUpdateKnowledgeGraph(seeded);
+            }
+            setLearningMode(pack.mode);
+            void runPrompt(prompt, pack.mode);
+          }}
+        />
+      )}
+
+      {activeLiveLab && (
+        <LiveLabDialog
+          open={Boolean(activeLiveLab)}
+          onOpenChange={(open) => {
+            if (!open) setActiveLiveLab(null);
+          }}
+          spec={activeLiveLab}
+          onSendToTutor={(prompt) => {
+            setLearningMode("crucible");
+            void runPrompt(prompt, "crucible");
+          }}
+        />
+      )}
+
+      {scarCardOpen && (
+        <ScarTissueCardDialog
+          open={scarCardOpen}
+          onOpenChange={setScarCardOpen}
+          trackTitle={
+            sessions.find((s) => s.id === activeSessionId)?.title || "Crucible Lineage"
+          }
+          turns={turns}
+          trackConcepts={knowledgeGraph.nodes.filter(
+            (n) => !activeSessionId || n.trackIds.includes(activeSessionId),
+          )}
+        />
+      )}
+
+      {microDrillOpen && (
+        <MicroDrillDialog
+          open={microDrillOpen}
+          onOpenChange={setMicroDrillOpen}
+          onStartPrompt={(prompt) => {
+            void runPrompt(prompt);
+          }}
+        />
+      )}
+
+      {auditOpen && (
+        <ForgotAuditDialog
+          open={auditOpen}
+          onOpenChange={setAuditOpen}
+          onSeedTopics={(clusters) => {
+            const merged = mergeConceptsIntoGraph(
+              knowledgeGraph,
+              {
+                concepts: clusters.map((c) => ({
+                  label: c.topic,
+                  summary: c.sampleQuestions[0] || `Asked across ${c.threadCount} prior AI chats`,
+                  mastery: "gap",
+                  prompt: c.suggestedPrompt,
+                })),
+                edges: [],
+              },
+              {
+                trackId: activeSessionId || "ai-history-audit",
+                turnId: `audit-${Date.now()}`,
+                mode: "quiz",
+                projectId: activeProject?.id,
+              },
+            );
+            handleUpdateKnowledgeGraph(merged);
+          }}
+          onLaunchTriage={(clusters) => {
+            setLearningMode("quiz");
+            const topics = clusters.slice(0, 5).map((c) => c.topic);
+            void runPrompt(
+              `/quiz I audited my old AI chat history and realized I repeatedly asked about these topics: ${JSON.stringify(topics)}. Test whether I actually retained them — ask one falsifiable prediction question at a time without giving away the answer.`,
+              "quiz",
+            );
           }}
         />
       )}

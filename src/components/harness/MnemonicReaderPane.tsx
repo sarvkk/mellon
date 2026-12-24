@@ -1,0 +1,525 @@
+"use client";
+
+import * as React from "react";
+import {
+  BookOpenCheck,
+  Brain,
+  CheckCircle2,
+  Circle,
+  Code2,
+  FileText,
+  Flame,
+  Globe,
+  MessagesSquare,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { HarnessTurn, LearningMode } from "@/lib/acp/protocol";
+import { extractConceptsFromAnswer } from "@/lib/knowledge-graph";
+import type { ReaderDocument, ReaderSection } from "@/lib/mnemonic-reader";
+
+const VERIFIED_STORAGE_KEY = "mellon-reader-verified:v1";
+
+function loadVerifiedMap(): Record<string, string[]> {
+  try {
+    const raw = window.localStorage.getItem(VERIFIED_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, string[]>;
+  } catch {
+    return {};
+  }
+}
+
+function saveVerifiedMap(map: Record<string, string[]>): void {
+  try {
+    window.localStorage.setItem(VERIFIED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function MnemonicReaderPane({
+  projectPath,
+  projectName,
+  activeTrackId,
+  turns = [],
+  onClose,
+  onLaunchCheckpoint,
+}: {
+  projectPath?: string;
+  projectName?: string;
+  activeTrackId?: string;
+  turns?: readonly HarnessTurn[];
+  onClose: () => void;
+  onLaunchCheckpoint: (mode: LearningMode, prompt: string) => void;
+}) {
+  const [sourceTab, setSourceTab] = React.useState<"file" | "url" | "paste">(
+    projectPath ? "file" : "url",
+  );
+  const [files, setFiles] = React.useState<string[]>([]);
+  const [fileQuery, setFileQuery] = React.useState("");
+  const [urlInput, setUrlInput] = React.useState("");
+  const [pasteTitle, setPasteTitle] = React.useState("");
+  const [pasteBody, setPasteBody] = React.useState("");
+  const [loading, setLoading] = React.useState(false);
+  const [doc, setDoc] = React.useState<ReaderDocument | null>(null);
+  const [verifiedMap, setVerifiedMap] = React.useState<Record<string, string[]>>({});
+  const [pendingCheckpoint, setPendingCheckpoint] = React.useState<{
+    docId: string;
+    sectionId: string;
+    anchor: string;
+    trackId: string;
+    baselineTurnCount: number;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setVerifiedMap(loadVerifiedMap());
+  }, []);
+
+  // Automatically verify a section only after the learner replies in a follow-up
+  // turn (idx >= 1) on the SAME track, and that reply records passing mastery/recall
+  // evidence without surfacing a gap.
+  React.useEffect(() => {
+    if (!pendingCheckpoint) return;
+    const currentTrackId = activeTrackId || "";
+    if (pendingCheckpoint.trackId && currentTrackId !== pendingCheckpoint.trackId) {
+      return;
+    }
+    if (turns.length <= pendingCheckpoint.baselineTurnCount + 1) return;
+    const followUpTurns = turns.slice(pendingCheckpoint.baselineTurnCount + 1);
+    const evaluatedTurn = followUpTurns.find((turn) => {
+      if (turn.isStreaming || !turn.answerMarkdown.trim()) return false;
+      const { extracted } = extractConceptsFromAnswer(turn.answerMarkdown);
+      const concepts = extracted?.concepts ?? [];
+      const hasGap = concepts.some((c) => c.outcome === "gap" || c.mastery === "gap");
+      if (hasGap) return false;
+      const hasPassingOutcome = concepts.some(
+        (c) =>
+          c.outcome === "recalled" ||
+          c.outcome === "transferred" ||
+          c.mastery === "practiced" ||
+          c.mastery === "mastered",
+      );
+      if (hasPassingOutcome) return true;
+      return /\b(correct|spot on|solid|survived every|well explained|nailed|accurate)\b/i.test(
+        turn.answerMarkdown,
+      );
+    });
+
+    if (!evaluatedTurn) return;
+    const { docId, sectionId, anchor } = pendingCheckpoint;
+    setVerifiedMap((prev) => {
+      const current = new Set(prev[docId] ?? []);
+      if (current.has(sectionId)) return prev;
+      current.add(sectionId);
+      const next = { ...prev, [docId]: Array.from(current) };
+      saveVerifiedMap(next);
+      return next;
+    });
+    toast.success(`Verified ${anchor} from checkpoint`);
+    setPendingCheckpoint(null);
+  }, [pendingCheckpoint, turns, activeTrackId]);
+
+  React.useEffect(() => {
+    if (!projectPath) {
+      setFiles([]);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/reader/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "list", projectPath }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { files?: string[] } | null) => {
+        if (!cancelled && Array.isArray(data?.files)) {
+          setFiles(data.files);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [projectPath]);
+
+  const loadFile = async (relativePath: string) => {
+    if (!projectPath) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/reader/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "file", projectPath, relativePath }),
+      });
+      const body = (await res.json()) as { document?: ReaderDocument; error?: string };
+      if (!res.ok || !body.document) {
+        toast.error(body.error || "Could not open file.");
+        return;
+      }
+      setDoc(body.document);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urlInput.trim()) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/reader/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "url", url: urlInput.trim() }),
+      });
+      const body = (await res.json()) as { document?: ReaderDocument; error?: string };
+      if (!res.ok || !body.document) {
+        toast.error(body.error || "Could not load URL.");
+        return;
+      }
+      setDoc(body.document);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadPaste = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pasteBody.trim()) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/reader/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "paste",
+          title: pasteTitle.trim() || "Pasted Study Source",
+          content: pasteBody,
+        }),
+      });
+      const body = (await res.json()) as { document?: ReaderDocument; error?: string };
+      if (!res.ok || !body.document) {
+        toast.error(body.error || "Could not load pasted text.");
+        return;
+      }
+      setDoc(body.document);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifiedIds = React.useMemo(
+    () => new Set(doc ? (verifiedMap[doc.id] ?? []) : []),
+    [doc, verifiedMap],
+  );
+
+  const toggleVerified = (sectionId: string) => {
+    if (!doc) return;
+    setVerifiedMap((prev) => {
+      const current = new Set(prev[doc.id] ?? []);
+      if (current.has(sectionId)) current.delete(sectionId);
+      else current.add(sectionId);
+      const next = { ...prev, [doc.id]: Array.from(current) };
+      saveVerifiedMap(next);
+      return next;
+    });
+  };
+
+  const triggerSectionPrompt = (section: ReaderSection, mode: LearningMode) => {
+    if (doc) {
+      setPendingCheckpoint({
+        docId: doc.id,
+        sectionId: section.id,
+        anchor: section.anchor,
+        trackId: activeTrackId || "",
+        baselineTurnCount: turns.length,
+      });
+    }
+    const excerpt = section.content.slice(0, 2600);
+    const header =
+      mode === "quiz"
+        ? `/quiz Anchor this active-recall checkpoint to ${section.anchor} ("${section.heading}"). Ask me one falsifiable prediction or invariant question about the excerpt below and withhold the answer until I reply.`
+        : mode === "feynman"
+          ? `/feynman Ask me to teach back ${section.anchor} ("${section.heading}") in plain language, then probe any hand-waving or hidden assumptions in the excerpt below.`
+          : `/crucible Stage a day-zero crucible around the mechanism in ${section.anchor} ("${section.heading}"). Keep the implementation hidden, publish the survival spec, and break my v0.`;
+    onLaunchCheckpoint(
+      mode,
+      `${header}\n\nSource excerpt (${section.anchor}):\n\`\`\`\n${excerpt}\n\`\`\``,
+    );
+  };
+
+  const filteredFiles = React.useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    if (!q) return files.slice(0, 60);
+    return files.filter((f) => f.toLowerCase().includes(q)).slice(0, 60);
+  }, [files, fileQuery]);
+
+  const verifiedCount = doc
+    ? doc.sections.filter((s) => verifiedIds.has(s.id)).length
+    : 0;
+  const totalSections = doc?.sections.length ?? 0;
+
+  return (
+    <aside
+      aria-label="Split-pane Mnemonic Reader"
+      className="flex h-full w-full flex-col border-r border-line bg-panel/60"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <BookOpenCheck className="h-4 w-4 shrink-0 text-brand" />
+          <div className="min-w-0">
+            <h2 className="truncate text-[12.5px] font-semibold text-ink">
+              {doc ? doc.title : "Mnemonic Reader"}
+            </h2>
+            <p className="truncate font-mono text-[10px] text-dim">
+              {doc
+                ? `${verifiedCount}/${totalSections} sections verified`
+                : "Read with anchored checkpoints"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          {doc && (
+            <Button type="button" size="xs" variant="ghost" onClick={() => setDoc(null)}>
+              Switch source
+            </Button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close mnemonic reader"
+            className="rounded p-1 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {doc && totalSections > 0 && (
+        <div className="h-1 w-full bg-canvas" aria-hidden>
+          <div
+            className="h-full bg-ok transition-all duration-200"
+            style={{ width: `${Math.round((verifiedCount / totalSections) * 100)}%` }}
+          />
+        </div>
+      )}
+
+      {!doc ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
+          <div
+            role="tablist"
+            aria-label="Reader source type"
+            className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11.5px]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === "file"}
+              onClick={() => setSourceTab("file")}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
+                sourceTab === "file" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+              )}
+            >
+              <Code2 className="h-3.5 w-3.5" aria-hidden />
+              Project file
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === "url"}
+              onClick={() => setSourceTab("url")}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
+                sourceTab === "url" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+              )}
+            >
+              <Globe className="h-3.5 w-3.5" aria-hidden />
+              arXiv / URL
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === "paste"}
+              onClick={() => setSourceTab("paste")}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
+                sourceTab === "paste" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+              )}
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden />
+              Paste
+            </button>
+          </div>
+
+          {sourceTab === "file" && (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              {!projectPath ? (
+                <p className="rounded-lg border border-dashed border-line p-4 text-[12px] text-dim">
+                  Link a local project in the sidebar to read its source files with line-anchored checkpoints.
+                </p>
+              ) : (
+                <>
+                  <Input
+                    value={fileQuery}
+                    onChange={(e) => setFileQuery(e.target.value)}
+                    aria-label="Filter project files"
+                    placeholder={`Filter files in ${projectName || "project"}…`}
+                    className="h-8 border-line bg-canvas text-xs text-ink"
+                  />
+                  <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-canvas/70">
+                    {filteredFiles.map((rel) => (
+                      <button
+                        key={rel}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void loadFile(rel)}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[11.5px] text-ink transition-colors hover:bg-panel-2"
+                      >
+                        <span className="truncate">{rel}</span>
+                      </button>
+                    ))}
+                    {filteredFiles.length === 0 && (
+                      <p className="p-4 text-center text-[11.5px] text-dim">No matching files.</p>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {sourceTab === "url" && (
+            <form onSubmit={(e) => void loadUrl(e)} className="space-y-2.5">
+              <p className="text-[12px] text-dim">
+                Drop an <code className="font-mono text-ink">arxiv.org/abs/...</code> paper or technical article. Mellon auto-resolves arXiv HTML and breaks it into anchored sections.
+              </p>
+              <Input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                aria-label="Paper or article URL"
+                placeholder="https://arxiv.org/abs/2205.14135"
+                className="h-8 border-line bg-canvas text-xs text-ink"
+              />
+              <Button type="submit" size="sm" variant="accent" disabled={loading || !urlInput.trim()}>
+                {loading ? "Loading…" : "Load readable source"}
+              </Button>
+            </form>
+          )}
+
+          {sourceTab === "paste" && (
+            <form onSubmit={(e) => void loadPaste(e)} className="flex flex-1 flex-col gap-2.5">
+              <Input
+                value={pasteTitle}
+                onChange={(e) => setPasteTitle(e.target.value)}
+                aria-label="Pasted source title"
+                placeholder="Title (e.g. Raft Paper §5.4)"
+                className="h-8 border-line bg-canvas text-xs text-ink"
+              />
+              <Textarea
+                value={pasteBody}
+                onChange={(e) => setPasteBody(e.target.value)}
+                aria-label="Pasted study text"
+                placeholder="Paste paper sections, docs, or code to study with embedded checkpoints…"
+                className="min-h-[220px] flex-1 resize-none border-line bg-canvas font-mono text-[11.5px] text-ink"
+              />
+              <Button type="submit" size="sm" variant="accent" disabled={loading || !pasteBody.trim()}>
+                {loading ? "Sectioning…" : "Open in reader"}
+              </Button>
+            </form>
+          )}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
+          {doc.sections.map((section) => {
+            const isVerified = verifiedIds.has(section.id);
+            return (
+              <article
+                key={section.id}
+                className={cn(
+                  "rounded-xl border p-3 transition-colors",
+                  isVerified
+                    ? "border-ok/35 bg-ok/5"
+                    : "border-line bg-canvas/80",
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] font-semibold text-brand">
+                      {section.anchor}
+                    </span>
+                    <h3 className="truncate text-[12.5px] font-semibold text-ink">
+                      {section.heading}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleVerified(section.id)}
+                    title={isVerified ? "Mark unverified" : "Mark section verified"}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors",
+                      isVerified
+                        ? "border-ok/45 bg-ok/15 font-medium text-ink"
+                        : "border-line bg-panel text-dim hover:text-ink",
+                    )}
+                  >
+                    {isVerified ? (
+                      <CheckCircle2 className="h-3 w-3 text-ok" aria-hidden />
+                    ) : (
+                      <Circle className="h-3 w-3" aria-hidden />
+                    )}
+                    <span>{isVerified ? "Verified" : "Verify"}</span>
+                  </button>
+                </div>
+
+                {section.isCode ? (
+                  <pre className="mt-2 max-h-[260px] overflow-auto rounded-lg border border-line bg-panel p-2.5 font-mono text-[11px] leading-relaxed text-ink">
+                    <code>{section.content}</code>
+                  </pre>
+                ) : (
+                  <p className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-ink/90">
+                    {section.content}
+                  </p>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => triggerSectionPrompt(section, "quiz")}
+                  >
+                    <Brain className="h-3 w-3 text-brand" />
+                    Quiz checkpoint
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => triggerSectionPrompt(section, "feynman")}
+                  >
+                    <MessagesSquare className="h-3 w-3" />
+                    Teach-back
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => triggerSectionPrompt(section, "crucible")}
+                  >
+                    <Flame className="h-3 w-3" />
+                    Crucible
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </aside>
+  );
+}
