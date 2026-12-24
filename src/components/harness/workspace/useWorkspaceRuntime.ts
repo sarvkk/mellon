@@ -18,13 +18,14 @@ import type {WorkspaceUiState} from "./useWorkspaceUiState";
 interface UseWorkspaceRuntimeParams {
   runtime: ClientRuntime;
   ui: WorkspaceUiState;
+  preservePromptRef?: React.RefObject<boolean>;
 }
 
 /**
  * Extracted from page.tsx: runtime state binding, workspace profile/projects,
  * agent probing/status, hydration, drafts sync, and runtime hooks.
  */
-export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
+export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");
   const [drafts, setDrafts] = useRuntimeState(runtime, "drafts");
@@ -160,6 +161,10 @@ export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
         else toast(message);
       },
       onWorkspaceHydrated: (ws) => {
+        if (preservePromptRef?.current) {
+          preservePromptRef.current = false;
+          return;
+        }
         const activeId = typeof ws.activeSessionId === "string" ? ws.activeSessionId : "";
         const next = activeId ? (ws.draftsByTrack?.[activeId] ?? "") : (ws.composerDraft ?? "");
         ui.promptInputRef.current = next;

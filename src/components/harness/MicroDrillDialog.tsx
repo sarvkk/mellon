@@ -31,9 +31,10 @@ export function MicroDrillDialog({
             Instant FSRS recall drill and snippet capture inbox.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 pt-2">
+        <div className="min-h-0 flex-1">
           <MicroDrillSurface
             compact
+            inDialog
             onOpenInWorkspace={(prompt) => {
               onOpenChange(false);
               if (prompt) onStartPrompt(prompt);

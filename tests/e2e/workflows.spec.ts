@@ -1,0 +1,383 @@
+import { test, expect, type Page } from "@playwright/test";
+import axe from "axe-core";
+
+declare global {
+  interface Window {
+    axe: typeof axe;
+  }
+}
+
+async function auditPage(page: Page) {
+  await page.evaluate(async () => {
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    );
+    // Wait briefly if a Sonner toast is mid-CSS-transition.
+    const toasts = Array.from(document.querySelectorAll("[data-sonner-toast]"));
+    if (toasts.some((el) => Number.parseFloat(getComputedStyle(el).opacity) < 0.99)) {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+  });
+  const violations = await page.evaluate(async () => {
+    const { violations: raw } = await window.axe.run();
+    return raw
+      .filter((v) => v.impact === "critical" || v.impact === "serious")
+      .map(({ id, impact, nodes }) => ({
+        id,
+        impact,
+        targets: nodes.slice(0, 3).map((n) => n.html.slice(0, 140)),
+      }));
+  });
+  expect(violations).toEqual([]);
+}
+
+test.beforeEach(async ({ request }) => {
+  expect(
+    (
+      await request.post("/api/profile", {
+        data: { profile: { onboardingCompleted: true, name: "E2E Learner" } },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  expect((await request.post("/api/workspace", { data: { sessions: [] } })).ok()).toBeTruthy();
+});
+
+test.afterEach(async ({ request }) => {
+  // Clean up seeded concepts & captures so sibling E2E specs start from an empty graph.
+  const currentRes = await request.get("/api/knowledge-graph");
+  if (currentRes.ok()) {
+    const body = (await currentRes.json()) as { graph?: { nodes?: Array<{ id: string }> } };
+    const ids = (body.graph?.nodes ?? []).map((n) => n.id);
+    if (ids.length > 0) {
+      await request.post("/api/knowledge-graph", {
+        data: {
+          graph: { version: 1, updatedAt: new Date().toISOString(), nodes: [], edges: [] },
+          deletedNodeIds: ids,
+        },
+      });
+    }
+  }
+  const capsRes = await request.get("/api/captures?status=all");
+  if (capsRes.ok()) {
+    const body = (await capsRes.json()) as { captures?: Array<{ id: string }> };
+    for (const c of body.captures ?? []) {
+      await request.delete(`/api/captures?id=${encodeURIComponent(c.id)}`);
+    }
+  }
+});
+
+test("all five workflows work end-to-end on desktop & mobile in light & dark modes", async ({
+  page,
+  request,
+}) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  const pastIso = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+  const futureIso = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
+
+  // 1. Seed a prerequisite chain with overdue nodes + a frontier node.
+  const seedGraph = await request.post("/api/knowledge-graph", {
+    data: {
+      graph: {
+        version: 1,
+        updatedAt: pastIso,
+        nodes: [
+          {
+            id: "logs",
+            label: "Append-Only Logs",
+            summary: "Durable sequential write log",
+            mastery: "practiced",
+            trackIds: ["seed"],
+            projectIds: [],
+            evidence: [],
+            updatedAt: pastIso,
+            fsrs: {
+              stability: 1,
+              difficulty: 5,
+              reps: 1,
+              lapses: 0,
+              implicitCredit: 0,
+              state: "review",
+              lastReviewAt: pastIso,
+              dueAt: pastIso,
+            },
+          },
+          {
+            id: "quorum",
+            label: "Quorum Intersection",
+            summary: "Any two majorities overlap",
+            mastery: "practiced",
+            trackIds: ["seed"],
+            projectIds: [],
+            evidence: [],
+            updatedAt: pastIso,
+            fsrs: {
+              stability: 1,
+              difficulty: 5,
+              reps: 1,
+              lapses: 0,
+              implicitCredit: 0,
+              state: "review",
+              lastReviewAt: pastIso,
+              dueAt: pastIso,
+            },
+          },
+          {
+            id: "raft-commit",
+            label: "Current-Term Commit Rule",
+            summary: "Leader only commits prior-term entries indirectly via current term",
+            mastery: "practiced",
+            trackIds: ["seed"],
+            projectIds: [],
+            evidence: [],
+            updatedAt: pastIso,
+            fsrs: {
+              stability: 1,
+              difficulty: 5,
+              reps: 1,
+              lapses: 0,
+              implicitCredit: 0,
+              state: "review",
+              lastReviewAt: pastIso,
+              dueAt: pastIso,
+            },
+          },
+          {
+            id: "log-compaction",
+            label: "Log Compaction",
+            summary: "Snapshotting prefix to bound log growth",
+            mastery: "introduced",
+            trackIds: ["seed"],
+            projectIds: [],
+            evidence: [],
+            updatedAt: pastIso,
+            fsrs: {
+              stability: 10,
+              difficulty: 5,
+              reps: 0,
+              lapses: 0,
+              implicitCredit: 0,
+              state: "new",
+              lastReviewAt: pastIso,
+              dueAt: futureIso,
+            },
+          },
+        ],
+        edges: [
+          { source: "logs", target: "quorum", relation: "prerequisite", trackIds: ["seed"], weight: 1 },
+          { source: "quorum", target: "raft-commit", relation: "prerequisite", trackIds: ["seed"], weight: 1 },
+          { source: "raft-commit", target: "log-compaction", relation: "prerequisite", trackIds: ["seed"], weight: 1 },
+        ],
+      },
+    },
+  });
+  expect(seedGraph.ok()).toBeTruthy();
+
+  // Desktop Light (Ocean)
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.addScriptTag({ content: axe.source });
+
+  // Workflow 1: Review / FSRS / FIRe Triage banner + Knowledge Graph Queue + Frontier
+  await expect(page.getByText(/1 frontier check refreshes 3 due concepts/i)).toBeVisible();
+  await auditPage(page);
+
+  await page.getByRole("button", { name: /Knowledge Graph/i }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Study queue" }).click();
+  await expect(page.getByText(/Guilt-Free Triage: 1 frontier check/i)).toBeVisible();
+  await expect(page.getByText(/Knowledge Frontier/i)).toBeVisible();
+  await auditPage(page);
+
+  // Keyboard shortcut isolation: pressing "/" inside modal must NOT leak or throw
+  await page.keyboard.press("/");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // Workflow 2: Micro-Drill & Quick Capture Dialog (verify no overlap + FSRS grade + Capture)
+  await page.getByRole("button", { name: /^Drill\b/i }).click();
+  const drillDialog = page.getByRole("dialog");
+  await expect(drillDialog).toBeVisible();
+  await expect(drillDialog.getByText("Current-Term Commit Rule", { exact: true })).toBeVisible();
+  await auditPage(page);
+
+  const recall = drillDialog.getByLabel("Recall attempt from memory");
+  await recall.fill("A quorum must agree.");
+  await drillDialog.getByRole("button", { name: /Reveal invariant/i }).click();
+  await expect(recall).toBeHidden();
+  await expect(drillDialog.getByText("A quorum must agree.")).toBeInViewport();
+  await expect(drillDialog.getByRole("button", { name: /Easy/i })).toBeInViewport({ ratio: 1 });
+  await drillDialog.getByRole("button", { name: /Easy/i }).click();
+  await expect(drillDialog.getByText(/FIRe cleared 2 overdue prerequisites/i)).toBeVisible();
+
+  await drillDialog.getByRole("tab", { name: /Capture/i }).click();
+  await drillDialog.getByLabel("Snippet to capture").fill("Why does STEAL require undo logs before flush?");
+  await drillDialog.getByLabel("Source label").fill("ARIES §3");
+  await drillDialog.getByRole("button", { name: /^Save$/ }).click();
+  await expect(drillDialog.getByText("Why does STEAL require undo logs before flush?")).toBeVisible();
+  await auditPage(page);
+  await page.keyboard.press("Escape");
+  await expect(drillDialog).toBeHidden();
+
+  // Workflow 3: Study Packs + Live Sandboxed Crucible Lab
+  await page.getByRole("button", { name: "Open study packs" }).click();
+  await expect(page.getByRole("heading", { name: /Study & Crucible Packs/i })).toBeVisible();
+  await expect(page.getByText(/Blind Quarantine/i)).toBeVisible();
+  await page.getByRole("button", { name: /Peek spoilers/i }).click();
+  await expect(page.getByText("Quorum Intersection").first()).toBeVisible();
+  await auditPage(page);
+
+  // Switch to Rate Limiter pack and launch Live Lab (no API needed)
+  await page.getByRole("button", { name: /Burst-Safe Rate Limiter/i }).click();
+  await page.getByRole("button", { name: /Open live lab/i }).click();
+  await expect(page.getByText(/Target invariants/i)).toBeVisible();
+  await page.getByRole("button", { name: /Run Adversary/i }).click();
+  await expect(page.getByText(/KILLED \(2\/3\)/)).toBeVisible({ timeout: 10_000 });
+  await auditPage(page);
+
+  // Fix rate limiter to pass all 3 invariants in sandboxed iframe
+  const editor = page.getByLabel("Crucible implementation editor");
+  await editor.fill(`const state = new Map();
+function allowRequest(key, nowMs) {
+  const cap = 5;
+  const rate = 5 / 1000;
+  const entry = state.get(key) ?? { tokens: cap, last: nowMs };
+  const elapsed = Math.max(0, nowMs - entry.last);
+  entry.tokens = Math.min(cap, entry.tokens + elapsed * rate);
+  entry.last = nowMs;
+  if (entry.tokens < 1) { state.set(key, entry); return false; }
+  entry.tokens -= 1;
+  state.set(key, entry);
+  return true;
+}`);
+  await page.getByRole("button", { name: /Run Adversary/i }).click();
+  await expect(page.getByText("SURVIVED")).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // Switch to Dark mode and test Workflow 4 (Mnemonic Reader + AI History Audit)
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.getByRole("button", { name: "Toggle split-pane mnemonic reader" }).click();
+  await expect(page.getByLabel("Split-pane Mnemonic Reader")).toBeVisible();
+  await page.getByRole("tab", { name: "Paste" }).click();
+  await page.getByLabel("Pasted source title").fill("Raft §5.4");
+  await page.getByLabel("Pasted study text").fill("# Safety\nA leader must hold all committed entries.\n\n## Commit Rule\nOnly commit current-term entries directly.");
+  await page.getByRole("button", { name: "Open in reader" }).click();
+  await expect(page.getByText("0/2 sections verified")).toBeVisible();
+  await page.getByRole("button", { name: "Verify" }).first().click();
+  await expect(page.getByText("1/2 sections verified")).toBeVisible();
+  await auditPage(page);
+
+  // Open AI History Audit via Command Palette in Dark mode
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search commands/i).fill("Audit ChatGPT");
+  await page.getByText(/Audit ChatGPT/i).click();
+  await expect(page.getByText(/What Did I Actually Forget/i)).toBeVisible();
+  await page.getByRole("button", { name: /Paste JSON/i }).click();
+  await page.getByLabel("Paste conversations JSON").fill(
+    JSON.stringify([
+      { title: "t1", messages: [{ role: "user", content: "Explain Kubernetes readiness probes again" }] },
+      { title: "t2", messages: [{ role: "user", content: "Why does Kubernetes readiness probe fail with 502?" }] },
+    ]),
+  );
+  await page.getByRole("button", { name: /Analyze pasted export/i }).click();
+  await expect(page.getByText("Kubernetes", { exact: true })).toBeVisible();
+  await auditPage(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // Workflow 5: Mobile (390x844) Light & Dark — verify mobile Reader/Tutor switch + Study tools popover + inline labs + Scar-Tissue Card
+  const now = new Date().toISOString();
+  expect(
+    (
+      await request.post("/api/workspace", {
+        data: {
+          sessions: [{ id: "lab-track", title: "Lab & Scar Track", agentId: "opencode", updatedAt: now }],
+          turnsByTrack: {
+            "lab-track": [
+              {
+                id: "t-lab-1",
+                role: "assistant",
+                agentId: "opencode",
+                model: "replay",
+                sessionMode: "default",
+                learningMode: "crucible",
+                prompt: "v0: fixed window counter",
+                answerMarkdown: [
+                  "**Survived**: basic cap within one second.",
+                  "**Kill trace**: 5 requests at t=999ms and 5 at t=1001ms allow 10 in 2ms.",
+                  "**Broken invariant**: boundary burst exceeds 5 req / 1000ms.",
+                  "",
+                  "```js",
+                  "function refill(tokens, elapsedMs) {",
+                  "  // TODO(human): refill tokens capped at 5",
+                  "  return tokens;",
+                  "}",
+                  "```",
+                  "",
+                  "```mellon-sim",
+                  "<div id='sim'>Token simulator ready</div>",
+                  "```",
+                ].join("\n"),
+                createdAt: now,
+                elapsedSeconds: 2,
+                isStreaming: false,
+                thinkingSteps: [],
+                toolCalls: [],
+                rawWireEvents: [],
+                sources: [],
+                followUps: [],
+                contextChunks: [],
+              },
+            ],
+          },
+          activeSessionId: "lab-track",
+        },
+      })
+    ).ok(),
+  ).toBeTruthy();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.addScriptTag({ content: axe.source });
+
+  // Verify inline HumanTodoLab and SandboxedMicroSim rendered in dark mode on mobile
+  await expect(page.getByText(/Active Fill-In/i)).toBeVisible();
+  await expect(page.getByText(/Interactive Micro-Simulation/i)).toBeVisible();
+  await expect(page.locator("iframe[title='Mellon interactive micro-simulation']")).toBeVisible();
+  await auditPage(page);
+
+  // Switch back to Light mode on mobile & test mobile Study tools menu -> Scar-Tissue Card & Reader
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: /Study tools/i }).click();
+  await page.getByRole("button", { name: "Scar-Tissue Card" }).click();
+  await expect(page.getByText(/Crucible Scar-Tissue Card/i)).toBeVisible();
+  await auditPage(page);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /Study tools/i }).click();
+  await page.getByRole("button", { name: "Mnemonic Reader" }).click();
+  await expect(page.getByRole("tablist", { name: "Split-pane mobile view" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Reader" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Tutor" }).click();
+  await expect(page.getByText(/Active Fill-In/i)).toBeVisible();
+  await auditPage(page);
+
+  // Verify /?prompt= survives workspace hydration (blast-radius regression)
+  await page.goto("/?prompt=Verify%20prompt%20hydration%20survival");
+  await expect(page.getByLabel("Study prompt")).toHaveValue("Verify prompt hydration survival");
+
+  // Verify standalone /micro-drill page works cleanly
+  await page.goto("/micro-drill?tab=capture&clip=Clipboard+capture+test");
+  await expect(page.getByLabel("Snippet to capture")).toHaveValue("Clipboard capture test");
+
+  expect(pageErrors).toEqual([]);
+});

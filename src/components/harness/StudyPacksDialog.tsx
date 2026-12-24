@@ -204,6 +204,7 @@ export function StudyPacksDialog({
                   <button
                     key={lvl}
                     type="button"
+                    aria-pressed={difficultyFilter === lvl}
                     onClick={() => setDifficultyFilter(lvl)}
                     className={cn(
                       "rounded-full border px-2.5 py-0.5 text-[11px] capitalize transition-colors",
@@ -216,11 +217,12 @@ export function StudyPacksDialog({
                   </button>
                 ))}
               </div>
-              <div className="relative w-52">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" />
+              <div className="relative w-full sm:w-52">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" aria-hidden />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search study packs"
                   placeholder="Search packs or tags…"
                   className="h-7 border-line bg-canvas pl-7 text-[11.5px] text-ink"
                 />
@@ -233,7 +235,9 @@ export function StudyPacksDialog({
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-[13px] font-semibold text-ink">Import a `.mellon-pack.json` bundle</h3>
+                <h3 className="text-[13px] font-semibold text-ink">
+                  Import a <code className="font-mono text-[12px]">.mellon-pack.json</code> bundle
+                </h3>
                 <p className="text-[11.5px] text-dim">
                   Paste pack JSON below or load a local file shared by a peer or repository.
                 </p>
@@ -259,8 +263,9 @@ export function StudyPacksDialog({
             <Textarea
               value={importJson}
               onChange={(e) => setImportJson(e.target.value)}
+              aria-label="Study pack JSON"
               placeholder='{"version":1,"id":"my-crucible","title":"...","tagline":"...","starterPrompt":"/crucible ..."}'
-              className="min-h-[300px] flex-1 resize-none border-line bg-canvas font-mono text-[11.5px] text-ink"
+              className="min-h-[260px] flex-1 resize-none border-line bg-canvas font-mono text-[11.5px] text-ink"
             />
             {importError && (
               <p className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger">
@@ -283,7 +288,7 @@ export function StudyPacksDialog({
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[340px_1fr]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(160px,38%)_minmax(220px,1fr)] md:grid-cols-[340px_1fr] md:grid-rows-1">
             <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/55 p-3 md:border-r md:border-b-0">
               <div className="space-y-1.5">
                 {filtered.map((pack) => {
@@ -292,6 +297,7 @@ export function StudyPacksDialog({
                     <button
                       key={pack.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setSelectedId(pack.id)}
                       className={cn(
                         "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
@@ -315,13 +321,13 @@ export function StudyPacksDialog({
                           {pack.difficulty}
                         </span>
                         {pack.referee && (
-                          <span className="inline-flex items-center gap-1 rounded border border-brand/30 bg-brand-soft px-1.5 py-0.5 text-brand">
-                            <Code2 className="h-2.5 w-2.5" />
+                          <span className="inline-flex items-center gap-1 rounded border border-brand/30 bg-brand-soft px-1.5 py-0.5 text-ink">
+                            <Code2 className="h-2.5 w-2.5 text-brand" aria-hidden />
                             live lab
                           </span>
                         )}
                         {!pack.builtIn && (
-                          <span className="rounded border border-ok/30 bg-ok/10 px-1.5 py-0.5 text-ok">
+                          <span className="rounded border border-ok/40 bg-ok/15 px-1.5 py-0.5 text-ink">
                             custom
                           </span>
                         )}
@@ -343,7 +349,7 @@ export function StudyPacksDialog({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-medium text-brand">
+                        <span className="rounded-md bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-medium text-ink">
                           /{selected.mode}
                         </span>
                         {selected.quarantineMode && (
@@ -376,10 +382,12 @@ export function StudyPacksDialog({
                           type="button"
                           size="xs"
                           variant="ghost"
+                          aria-label={`Delete ${selected.title}`}
+                          title={`Delete ${selected.title}`}
                           onClick={() => void handleDeletePack(selected.id)}
                           className="text-danger hover:bg-danger/10"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <Trash2 className="h-3 w-3" aria-hidden />
                         </Button>
                       )}
                     </div>

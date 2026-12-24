@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpRight, Check, History, Upload } from "lucide-react";
+import { ArrowUpRight, Check, FileCode2, History, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   analyzeAiExportHistory,
@@ -32,22 +33,28 @@ export function ForgotAuditDialog({
   const [report, setReport] = React.useState<AiHistoryAuditReport | null>(null);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [error, setError] = React.useState<string | null>(null);
+  const [pasteMode, setPasteMode] = React.useState(false);
+  const [rawPaste, setRawPaste] = React.useState("");
   const fileRef = React.useRef<HTMLInputElement | null>(null);
+
+  const runAnalysis = (text: string) => {
+    try {
+      const analyzed = analyzeAiExportHistory(text);
+      setReport(analyzed);
+      setSelectedIds(new Set(analyzed.clusters.slice(0, 6).map((c) => c.id)));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not parse conversations.json.");
+    }
+  };
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const text = typeof reader.result === "string" ? reader.result : "";
-        const analyzed = analyzeAiExportHistory(text);
-        setReport(analyzed);
-        setSelectedIds(new Set(analyzed.clusters.slice(0, 6).map((c) => c.id)));
-        setError(null);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not parse conversations.json.");
-      }
+      const text = typeof reader.result === "string" ? reader.result : "";
+      runAnalysis(text);
     };
     reader.readAsText(file);
     e.target.value = "";
@@ -72,11 +79,11 @@ export function ForgotAuditDialog({
       >
         <DialogHeader className="shrink-0 border-b border-line px-5 py-3.5 pr-12">
           <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
-            <History className="h-4 w-4 text-brand" />
+            <History className="h-4 w-4 text-brand" aria-hidden />
             <span>&ldquo;What Did I Actually Forget?&rdquo; AI History Audit</span>
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-dim">
-            Drop a ChatGPT or Claude <code className="font-mono">conversations.json</code> export. Parsed 100% locally in your browser to find topics you keep re-asking AI about.
+            Drop a ChatGPT or Claude <code className="font-mono text-ink">conversations.json</code> export. Parsed 100% locally in your browser to find topics you keep re-asking AI about.
           </DialogDescription>
         </DialogHeader>
 
@@ -84,13 +91,13 @@ export function ForgotAuditDialog({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line bg-canvas/60 p-4">
             <div>
               <p className="text-[12.5px] font-medium text-ink">
-                Select ChatGPT or Claude export (`conversations.json`)
+                Select ChatGPT or Claude export (<code className="font-mono text-[11.5px]">conversations.json</code>)
               </p>
               <p className="text-[11px] text-dim">
                 Nothing leaves your machine. Mellon clusters recurring technical terms across threads.
               </p>
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={fileRef}
                 type="file"
@@ -101,14 +108,46 @@ export function ForgotAuditDialog({
               <Button
                 type="button"
                 size="sm"
+                variant="outline"
+                onClick={() => setPasteMode((v) => !v)}
+              >
+                <FileCode2 className="h-3.5 w-3.5" aria-hidden />
+                {pasteMode ? "Hide JSON input" : "Paste JSON"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 variant="accent"
                 onClick={() => fileRef.current?.click()}
               >
-                <Upload className="h-3.5 w-3.5" />
+                <Upload className="h-3.5 w-3.5" aria-hidden />
                 Choose conversations.json
               </Button>
             </div>
           </div>
+
+          {pasteMode && (
+            <div className="space-y-2 rounded-xl border border-line bg-canvas/50 p-3">
+              <Textarea
+                value={rawPaste}
+                onChange={(e) => setRawPaste(e.target.value)}
+                aria-label="Paste conversations JSON"
+                placeholder='[{"title":"Thread 1","messages":[{"role":"user","content":"..."}]}]'
+                className="min-h-[120px] resize-y border-line bg-panel font-mono text-[11.5px] text-ink"
+              />
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="accent"
+                  disabled={!rawPaste.trim()}
+                  onClick={() => runAnalysis(rawPaste)}
+                >
+                  Analyze pasted export
+                </Button>
+              </div>
+            </div>
+          )}
 
           {error && (
             <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger">
@@ -122,9 +161,30 @@ export function ForgotAuditDialog({
                 <span className="text-dim">
                   Scanned <strong className="text-ink">{report.totalThreads}</strong> {report.sourceFormat} threads ({report.totalUserMessages} prompts)
                 </span>
-                <span className="font-mono text-[11px] text-brand">
-                  {chosen.length} selected
-                </span>
+                <div className="flex items-center gap-2">
+                  {report.clusters.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds(new Set(report.clusters.map((c) => c.id)))}
+                        className="text-[11px] text-dim transition-colors hover:text-ink"
+                      >
+                        Select all
+                      </button>
+                      <span className="text-line" aria-hidden>·</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds(new Set())}
+                        className="text-[11px] text-dim transition-colors hover:text-ink"
+                      >
+                        Clear
+                      </button>
+                    </>
+                  )}
+                  <span className="font-mono text-[11px] tabular-nums text-brand">
+                    {chosen.length} selected
+                  </span>
+                </div>
               </div>
 
               {report.clusters.length === 0 ? (
@@ -139,6 +199,7 @@ export function ForgotAuditDialog({
                       <button
                         key={cluster.id}
                         type="button"
+                        aria-pressed={checked}
                         onClick={() => toggleTopic(cluster.id)}
                         className={cn(
                           "rounded-lg border p-3 text-left transition-colors",
@@ -149,9 +210,9 @@ export function ForgotAuditDialog({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[13px] font-semibold text-ink">{cluster.topic}</span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-dim">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-dim">
                             {cluster.threadCount} threads
-                            {checked && <Check className="h-3 w-3 text-brand" />}
+                            {checked && <Check className="h-3 w-3 text-brand" aria-hidden />}
                           </span>
                         </div>
                         {cluster.sampleQuestions[0] && (
@@ -190,7 +251,7 @@ export function ForgotAuditDialog({
                     }}
                   >
                     <span>Test my retention now</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                   </Button>
                 </div>
               )}

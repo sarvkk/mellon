@@ -6,6 +6,7 @@ export const acpAgentIdSchema = z.enum([
   "codex",
   "opencode",
   "copilot",
+  "grok",
   "local",
   "api",
 ]);
@@ -85,7 +86,7 @@ export const acpModelsQuerySchema = z.object({
 });
 
 export const acpAgentOverrideRequestSchema = z.object({
-  agentId: z.enum(["agy", "claude", "codex", "opencode", "copilot"]),
+  agentId: z.enum(["agy", "claude", "codex", "opencode", "copilot", "grok"]),
   reset: z.boolean().optional(),
   command: z.string().max(500).optional(),
   args: z.array(z.string().max(300)).max(32).optional(),

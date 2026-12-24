@@ -62,6 +62,8 @@ export interface KnowledgeGraphData {
   version: 1;
   updatedAt: string;
   revision?: string;
+  /** Deleted concept IDs mapped to their ISO deletion timestamp to block stale cross-window resurrections. */
+  tombstones?: Record<string, string>;
   nodes: ConceptNode[];
   edges: ConceptEdge[];
 }
@@ -77,7 +79,7 @@ export const EMPTY_KNOWLEDGE_GRAPH: KnowledgeGraphData = {
 
 export const KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION = [
   "At the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):",
-  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated","prompt":"Crisp 1-sentence active-recall question to test this later"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
+  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated","prompt":"Crisp 1-sentence recall question to test this later"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
   "Ground explanations in any project files actually inspected, using file and line references when available.",
   "Include outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.",
   'Rules: include 1–4 key concepts max; use "introduced" when explaining/planning, "practiced" after a teach-back or code exercise, "mastered" ONLY after the learner passes a quiz/transfer check, and "gap" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.',
@@ -556,6 +558,7 @@ export function mergeConceptsIntoGraph(
   return {
     version: 1,
     updatedAt: now,
+    ...(graph.revision ? { revision: graph.revision } : {}),
     nodes: Array.from(nodeMap.values()),
     edges: nextEdges,
   };
@@ -698,10 +701,53 @@ function pickFresherFsrs(
   const iTime = Date.parse(incomingFsrs.lastReviewAt || "");
   if (iRev > sRev) return incomingFsrs;
   if (sRev > iRev) return serverFsrs;
-  if (Number.isFinite(iTime) && Number.isFinite(sTime)) {
-    return iTime >= sTime ? incomingFsrs : serverFsrs;
+  if (Number.isFinite(iTime) && Number.isFinite(sTime) && iTime !== sTime) {
+    return iTime > sTime ? incomingFsrs : serverFsrs;
+  }
+  // Equal explicit review counts and equal timestamps (e.g. non-due FIRe implicit
+  // credit): preserve whichever state accumulated more stability/credit or a later due date.
+  const sDue = Date.parse(serverFsrs.dueAt || "");
+  const iDue = Date.parse(incomingFsrs.dueAt || "");
+  if (
+    serverFsrs.stability > incomingFsrs.stability ||
+    serverFsrs.implicitCredit > incomingFsrs.implicitCredit ||
+    (Number.isFinite(sDue) && Number.isFinite(iDue) && sDue > iDue)
+  ) {
+    return serverFsrs;
   }
   return incomingFsrs;
+}
+
+function getNodeLatestTimestampMs(node: ConceptNode): number {
+  let maxMs = Number.NEGATIVE_INFINITY;
+  const consider = (iso?: string) => {
+    if (!iso) return;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+  };
+  consider(node.updatedAt);
+  consider(node.fsrs?.lastReviewAt);
+  for (const ev of node.evidence ?? []) {
+    consider(ev.timestamp);
+  }
+  return maxMs;
+}
+
+const MAX_TOMBSTONES = 500;
+const TOMBSTONE_TTL_MS = 90 * DAY_MS;
+
+function pruneTombstones(
+  tombstones: Record<string, string>,
+  nowMs: number,
+): Record<string, string> | undefined {
+  const entries = Object.entries(tombstones)
+    .filter(([, iso]) => {
+      const ts = Date.parse(iso);
+      return Number.isFinite(ts) && nowMs - ts <= TOMBSTONE_TTL_MS;
+    })
+    .toSorted((a, b) => Date.parse(b[1]) - Date.parse(a[1]))
+    .slice(0, MAX_TOMBSTONES);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function mergeTwoConceptNodes(
@@ -779,6 +825,26 @@ export function reconcileKnowledgeGraphs(
   nowMs = Date.now(),
 ): KnowledgeGraphData {
   const deleted = new Set(deletedNodeIds);
+  const tombstones: Record<string, string> = { ...server.tombstones };
+  const serverById = new Map<string, ConceptNode>();
+  for (const node of server.nodes) serverById.set(node.id, node);
+
+  for (const id of deleted) {
+    const existing = serverById.get(id);
+    const existingTs = existing ? getNodeLatestTimestampMs(existing) : Number.NEGATIVE_INFINITY;
+    const prevTombTs = tombstones[id] ? Date.parse(tombstones[id]) : Number.NEGATIVE_INFINITY;
+    const deleteMs = Math.max(
+      nowMs,
+      Number.isFinite(existingTs) ? existingTs : nowMs,
+      Number.isFinite(prevTombTs) ? prevTombTs : nowMs,
+    );
+    tombstones[id] = new Date(deleteMs).toISOString();
+  }
+
+  const incomingObservedServerRev = Boolean(
+    server.revision && incoming.revision && incoming.revision === server.revision,
+  );
+  const suppressedIds = new Set<string>(deleted);
   const nodeMap = new Map<string, ConceptNode>();
 
   for (const node of server.nodes) {
@@ -790,15 +856,36 @@ export function reconcileKnowledgeGraphs(
     const existing = nodeMap.get(node.id);
     if (existing) {
       nodeMap.set(node.id, mergeTwoConceptNodes(existing, node, nowMs));
-    } else {
-      nodeMap.set(node.id, { ...node, fsrs: ensureNodeFsrs(node, nowMs) });
+      delete tombstones[node.id];
+      continue;
     }
+    const tombIso = tombstones[node.id];
+    if (tombIso) {
+      const tombMs = Date.parse(tombIso);
+      const incomingMs = getNodeLatestTimestampMs(node);
+      const isIntentionalRelearn =
+        incomingObservedServerRev ||
+        (Number.isFinite(incomingMs) && Number.isFinite(tombMs) && incomingMs > tombMs);
+      if (!isIntentionalRelearn) {
+        suppressedIds.add(node.id);
+        continue;
+      }
+      delete tombstones[node.id];
+    }
+    nodeMap.set(node.id, { ...node, fsrs: ensureNodeFsrs(node, nowMs) });
   }
 
   const edgeKey = (e: ConceptEdge) => `${e.source}-->${e.target}::${e.relation}`;
   const edgeMap = new Map<string, ConceptEdge>();
   for (const edge of [...server.edges, ...incoming.edges]) {
-    if (deleted.has(edge.source) || deleted.has(edge.target)) continue;
+    if (
+      suppressedIds.has(edge.source) ||
+      suppressedIds.has(edge.target) ||
+      (tombstones[edge.source] && !nodeMap.has(edge.source)) ||
+      (tombstones[edge.target] && !nodeMap.has(edge.target))
+    ) {
+      continue;
+    }
     const key = edgeKey(edge);
     const existing = edgeMap.get(key);
     if (existing) {
@@ -812,9 +899,11 @@ export function reconcileKnowledgeGraphs(
     }
   }
 
+  const nextTombstones = pruneTombstones(tombstones, nowMs);
   return {
     version: 1,
     updatedAt: new Date(nowMs).toISOString(),
+    ...(nextTombstones ? { tombstones: nextTombstones } : {}),
     nodes: Array.from(nodeMap.values()),
     edges: Array.from(edgeMap.values()),
   };

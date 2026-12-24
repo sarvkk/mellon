@@ -273,6 +273,7 @@ interface BuildShellContextParams {
   readerOpen: boolean;
   setReaderOpen: (open: boolean) => void;
   setAuditOpen: (open: boolean) => void;
+  setMicroDrillOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSnoozedOpen: (open: boolean) => void;
@@ -329,6 +330,7 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     readerOpen: params.readerOpen,
     setReaderOpen: params.setReaderOpen,
     setAuditOpen: params.setAuditOpen,
+    setMicroDrillOpen: params.setMicroDrillOpen,
     setOnboardingOpen: params.setOnboardingOpen,
     setSidebarCollapsed: params.setSidebarCollapsed,
     setSnoozedOpen: params.setSnoozedOpen,

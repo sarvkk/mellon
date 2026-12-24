@@ -37,7 +37,11 @@ export function ScarTissueCardDialog({
   turns: readonly HarnessTurn[];
   trackConcepts: readonly ConceptNode[];
 }) {
-  const [cardTheme, setCardTheme] = React.useState<"dark" | "light">("dark");
+  const [cardTheme, setCardTheme] = React.useState<"dark" | "light">(() =>
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "light",
+  );
   const [customTitle, setCustomTitle] = React.useState(trackTitle);
   const [customSubtitle, setCustomSubtitle] = React.useState("");
 
@@ -45,6 +49,9 @@ export function ScarTissueCardDialog({
     if (open) {
       setCustomTitle(trackTitle);
       setCustomSubtitle("");
+      setCardTheme(
+        document.documentElement.classList.contains("dark") ? "dark" : "light",
+      );
     }
   }, [open, trackTitle]);
 
@@ -103,6 +110,9 @@ export function ScarTissueCardDialog({
         toast.success("Downloaded Scar-Tissue PNG");
       }, "image/png");
     };
+    img.onerror = () => {
+      toast.error("Could not render PNG — try downloading the SVG instead.");
+    };
     img.src = svgDataUri;
   };
 
@@ -134,7 +144,7 @@ export function ScarTissueCardDialog({
             <span>Crucible Scar-Tissue Card &amp; Pack Export</span>
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-dim">
-            Share the kill-trace lineage (`v0 → vK`) that forged your mental model, or export this session as a portable `.mellon-pack.json`.
+            Share the kill-trace lineage (<code className="font-mono text-ink">v0 → vK</code>) that forged your mental model, or export this session as a portable <code className="font-mono text-ink">.mellon-pack.json</code>.
           </DialogDescription>
         </DialogHeader>
 
@@ -143,34 +153,38 @@ export function ScarTissueCardDialog({
             <Input
               value={customTitle}
               onChange={(e) => setCustomTitle(e.target.value)}
+              aria-label="Card title"
               placeholder="Card title"
               className="h-8 border-line bg-canvas text-xs text-ink"
             />
             <Input
               value={customSubtitle}
               onChange={(e) => setCustomSubtitle(e.target.value)}
+              aria-label="Optional subtitle or takeaway"
               placeholder="Optional subtitle / takeaway"
               className="h-8 border-line bg-canvas text-xs text-ink"
             />
             <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
               <button
                 type="button"
+                aria-pressed={cardTheme === "dark"}
                 onClick={() => setCardTheme("dark")}
                 className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
                   cardTheme === "dark" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink"
                 }`}
               >
-                <Moon className="h-3 w-3" />
+                <Moon className="h-3 w-3" aria-hidden />
                 Dark
               </button>
               <button
                 type="button"
+                aria-pressed={cardTheme === "light"}
                 onClick={() => setCardTheme("light")}
                 className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
                   cardTheme === "light" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink"
                 }`}
               >
-                <Sun className="h-3 w-3" />
+                <Sun className="h-3 w-3" aria-hidden />
                 Ocean
               </button>
             </div>

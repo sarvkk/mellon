@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
+    "@cursor/sdk": "^1.7.0",
     "@number-flow/react": "^0.5.10",
     "@pierre/diffs": "^1.7.3",
     "@shadcn/react": "^0.3.1",

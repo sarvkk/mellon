@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   analyzeAiExportHistory,
   htmlToReadableMarkdown,
+  isBlockedReaderHost,
   normalizeReadableUrl,
   splitDocumentIntoSections,
 } from "@/lib/mnemonic-reader";
@@ -69,4 +70,40 @@ test("analyzeAiExportHistory detects recurring topics across ChatGPT and Claude 
   assert.ok(k8s);
   assert.equal(k8s.threadCount, 3);
   assert.match(k8s.suggestedPrompt, /3 separate sessions/);
+
+  // Colliding punctuation terms must yield unique cluster IDs.
+  const colliding = JSON.stringify([
+    { title: "t1", messages: [{ role: "user", content: "Compare node.js streams with node-js buffers and c++ templates" }] },
+    { title: "t2", messages: [{ role: "user", content: "Debug node.js event loop and node-js worker threads plus c++ move semantics" }] },
+  ]);
+  const collidedReport = analyzeAiExportHistory(colliding);
+  const ids = collidedReport.clusters.map((c) => c.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.includes("c-plus-plus"));
+});
+
+test("isBlockedReaderHost blocks full loopback/private/CGNAT/IPv4-mapped IPv6 ranges", () => {
+  for (const host of [
+    "localhost",
+    "sub.localhost",
+    "127.0.0.1",
+    "127.0.0.2",
+    "10.0.0.5",
+    "172.16.0.1",
+    "192.168.1.1",
+    "100.64.0.1",
+    "169.254.169.254",
+    "[::1]",
+    "[::ffff:7f00:1]",
+    "::ffff:127.0.0.1",
+    "[0:0:0:0:0:0:0:1]",
+    "fe80::1",
+    "fc00::1",
+    "internal.local",
+  ]) {
+    assert.equal(isBlockedReaderHost(host), true, `expected ${host} to be blocked`);
+  }
+  for (const allowed of ["arxiv.org", "example.com", "1.1.1.1", "8.8.8.8"]) {
+    assert.equal(isBlockedReaderHost(allowed), false, `expected ${allowed} to be allowed`);
+  }
 });

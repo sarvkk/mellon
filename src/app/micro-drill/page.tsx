@@ -9,7 +9,7 @@ function MicroDrillInner() {
   const tab = params.get("tab") === "capture" ? "capture" : "drill";
   const clip = params.get("clip") ?? "";
   return (
-    <main className="h-screen w-screen overflow-hidden bg-panel">
+    <main data-micro-drill-window className="h-screen w-screen overflow-hidden bg-panel">
       <MicroDrillSurface initialTab={tab} initialClip={clip} compact />
     </main>
   );

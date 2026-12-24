@@ -47,9 +47,12 @@ test("TODO(human) parser splits scaffold and editable slots and reassembles inde
 });
 
 test("sandboxed micro-sim and Crucible referee documents enforce strict no-network CSP", () => {
-  const simDoc = buildSandboxedSimDocument("<div><button>Step</button></div>");
+  const simDoc = buildSandboxedSimDocument("<div><button>Step</button></div>", "light");
   assert.match(simDoc, /default-src 'none'/);
+  assert.match(simDoc, /color-scheme: light;/);
   assert.match(simDoc, /<button>Step<\/button>/);
+  const darkSimDoc = buildSandboxedSimDocument("<div>Dark</div>", "dark");
+  assert.match(darkSimDoc, /color-scheme: dark;/);
 
   const lab = parseCrucibleLabBlock(
     JSON.stringify({

@@ -33,6 +33,66 @@ export function isCodeLanguage(lang?: string): boolean {
   return Boolean(lang && CODE_EXTENSIONS.has(lang.toLowerCase()));
 }
 
+function isPrivateIpv4Tuple(parts: number[]): boolean {
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+  if (a === 169 && b === 254) return true; // Link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+  if (a === 192 && b === 168) return true; // RFC1918
+  if (a === 198 && (b === 18 || b === 19)) return true; // Benchmark
+  if (a >= 224) return true; // Multicast / reserved
+  return false;
+}
+
+/**
+ * Blocks loopback, link-local, RFC1918, CGNAT, ULA, and IPv4-mapped IPv6 targets
+ * (both dotted and hex-normalized forms from `new URL()`).
+ */
+export function isBlockedReaderHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!lower) return true;
+  if (
+    lower === "localhost" ||
+    lower === "::" ||
+    lower === "::1" ||
+    lower.endsWith(".localhost") ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+
+  // Pure dotted IPv4
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)) {
+    return isPrivateIpv4Tuple(lower.split(".").map(Number));
+  }
+
+  // IPv4-mapped IPv6 in dotted (::ffff:127.0.0.1) or hex (::ffff:7f00:1) form
+  const mappedDotted = lower.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (mappedDotted) {
+    return isPrivateIpv4Tuple(mappedDotted[1].split(".").map(Number));
+  }
+  const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    return isPrivateIpv4Tuple([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+  }
+
+  // IPv6 loopback expanded (0:0:0:0:0:0:0:1), unspecified, ULA (fc00::/7), link-local (fe80::/10)
+  if (lower.includes(":")) {
+    if (/^(?:0+:){6,7}0*[01]$/.test(lower)) return true;
+    if (/^f[cd][0-9a-f]{0,2}:/i.test(lower)) return true;
+    if (/^fe[89ab][0-9a-f]:/i.test(lower)) return true;
+  }
+
+  return false;
+}
+
 /**
  * Rewrites arXiv /abs/ or /pdf/ URLs to arXiv's clean HTML endpoint.
  */
@@ -387,10 +447,24 @@ export function analyzeAiExportHistory(rawJson: string): AiHistoryAuditReport {
     )
     .slice(0, 16);
 
+  const usedIds = new Set<string>();
   const clusters: AuditTopicCluster[] = ranked.map(([term, stats]) => {
     const label = term.charAt(0).toUpperCase() + term.slice(1);
+    const baseSlug =
+      term
+        .replace(/\+\+/g, "-plus-plus")
+        .replace(/\+/g, "-plus")
+        .replace(/#/g, "-sharp")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "topic";
+    let id = baseSlug;
+    let suffix = 2;
+    while (usedIds.has(id)) {
+      id = `${baseSlug}-${suffix++}`;
+    }
+    usedIds.add(id);
     return {
-      id: term.replace(/[^a-z0-9]+/g, "-"),
+      id,
       topic: label,
       threadCount: stats.threadIndices.size,
       questionCount: stats.count,

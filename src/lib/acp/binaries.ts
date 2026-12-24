@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
+import { probeGrokSdkBinaryStatus } from "./grok-sdk-runtime";
 import { getAcpAgentConfig } from "./registry";
 import {
   buildWslCommandPrefix,
@@ -95,6 +96,18 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
       ...(envOverride ? [envOverride] : []),
       ...t3ToolBinCandidates("codex-acp", "codex-acp"),
       expandHome("~/.local/bin/codex-acp"),
+      cfg.command,
+    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
+  }
+
+  if (agentId === "grok") {
+    return [
+      ...(configuredCommand ? [configuredCommand] : []),
+      ...(envOverride ? [envOverride] : []),
+      ...t3ToolBinCandidates("grok-build", "grok"),
+      ...t3ToolBinCandidates("grok", "grok"),
+      expandHome("~/.grok/bin/grok"),
+      expandHome("~/.local/bin/grok"),
       cfg.command,
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
@@ -273,6 +286,23 @@ export async function resolveAcpBinary(
       version: hasEnvKey ? "env key" : "custom",
       installed: true,
     };
+  }
+
+  if (agentId === "grok") {
+    const cached = binaryCache.get("grok");
+    if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+    const existing = useCache ? inFlightProbes.get("grok") : undefined;
+    if (existing) return existing;
+    const promise = probeGrokSdkBinaryStatus()
+      .then((value) => {
+        binaryCache.set("grok", { at: Date.now(), value });
+        return value;
+      })
+      .finally(() => {
+        if (inFlightProbes.get("grok") === promise) inFlightProbes.delete("grok");
+      });
+    inFlightProbes.set("grok", promise);
+    return promise;
   }
 
   const cached = binaryCache.get(agentId);

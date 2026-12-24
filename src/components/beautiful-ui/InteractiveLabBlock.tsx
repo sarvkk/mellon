@@ -43,6 +43,19 @@ export function HumanTodoLab({
   }, [segments]);
 
   const [answers, setAnswers] = React.useState<Record<string, string>>(initialAnswers);
+  React.useEffect(() => {
+    setAnswers((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [id, val] of Object.entries(initialAnswers)) {
+        if (!(id in next)) {
+          next[id] = val;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [initialAnswers]);
   const todoSegments = React.useMemo(
     () => segments.filter((s) => s.kind === "todo"),
     [segments],
@@ -88,7 +101,7 @@ export function HumanTodoLab({
           <span className="font-mono text-[11px] font-semibold text-ink">
             Active Fill-In ({language || "code"})
           </span>
-          <span className="rounded border border-brand/30 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-brand">
+          <span className="rounded border border-brand/30 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink">
             {filledCount}/{todoCount} edited
           </span>
         </div>
@@ -137,6 +150,7 @@ export function HumanTodoLab({
                   setAnswers((prev) => ({ ...prev, [seg.id]: e.target.value }))
                 }
                 rows={3}
+                aria-label={`Fill in TODO(human): ${seg.hint}`}
                 placeholder={`Write your logic here (${seg.hint})…`}
                 className="min-h-[68px] resize-y border-line bg-panel px-2.5 py-1.5 font-mono text-[12px] text-ink"
               />
@@ -161,6 +175,7 @@ export function CrucibleRefereeLab({
   const [runnerDoc, setRunnerDoc] = React.useState<{ runId: string; srcDoc: string } | null>(null);
   const [results, setResults] = React.useState<RefereeCheckResult[]>([]);
   const [error, setError] = React.useState<string | null>(null);
+  const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
 
   React.useEffect(() => {
     setCode(spec.starterCode);
@@ -179,6 +194,7 @@ export function CrucibleRefereeLab({
     }, 2000);
 
     const onMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
       const data = event.data as
         | {
             type?: string;
@@ -248,12 +264,16 @@ export function CrucibleRefereeLab({
           {results.length > 0 && (
             <span
               className={cn(
-                "rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink",
                 allPassed
-                  ? "border-ok/40 bg-ok/15 text-ok"
-                  : "border-danger/40 bg-danger/10 text-danger",
+                  ? "border-ok/45 bg-ok/15"
+                  : "border-danger/45 bg-danger/15",
               )}
             >
+              <span
+                aria-hidden="true"
+                className={cn("h-1.5 w-1.5 rounded-full", allPassed ? "bg-ok" : "bg-danger")}
+              />
               {allPassed ? "SURVIVED" : `KILLED (${passedCount}/${results.length})`}
             </span>
           )}
@@ -265,11 +285,12 @@ export function CrucibleRefereeLab({
             variant="ghost"
             onClick={() => {
               setCode(spec.starterCode);
+              setGeneration(0);
               setResults([]);
               setError(null);
             }}
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3 w-3" aria-hidden />
             Reset
           </Button>
           <Button
@@ -299,11 +320,20 @@ export function CrucibleRefereeLab({
           <Textarea
             value={code}
             onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !running) {
+                e.preventDefault();
+                runAdversary();
+              }
+            }}
             spellCheck={false}
             rows={14}
             aria-label="Crucible implementation editor"
             className="min-h-[260px] resize-y border-line bg-panel p-3 font-mono text-[12px] leading-relaxed text-ink"
           />
+          <p className="mt-1.5 text-[10.5px] text-dim">
+            Press <kbd className="rounded border border-line bg-panel px-1 py-0.5 font-mono text-[10px] text-ink">⌘/Ctrl+Enter</kbd> to run adversary checks locally.
+          </p>
         </div>
 
         <div className="flex flex-col gap-2 bg-panel-2/25 p-3">
@@ -311,9 +341,22 @@ export function CrucibleRefereeLab({
             Adversary Kill Traces
           </div>
 
+          {spec.invariants && spec.invariants.length > 0 && (
+            <div className="rounded-lg border border-line bg-canvas/70 px-2.5 py-2">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                Target invariants
+              </div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-snug text-dim">
+                {spec.invariants.map((inv, idx) => (
+                  <li key={`${inv}-${idx}`}>{inv}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {error && (
-            <div className="rounded-lg border border-danger/35 bg-danger/10 p-2.5 font-mono text-[11.5px] text-danger">
-              Runtime error: {error}
+            <div className="rounded-lg border border-danger/45 bg-danger/10 p-2.5 font-mono text-[11.5px] text-ink">
+              <span className="font-semibold">Runtime error:</span> {error}
             </div>
           )}
 
@@ -324,9 +367,9 @@ export function CrucibleRefereeLab({
             </p>
           ) : (
             <div className="space-y-1.5">
-              {results.map((r) => (
+              {results.map((r, idx) => (
                 <div
-                  key={r.name}
+                  key={`${r.name}-${idx}`}
                   className={cn(
                     "rounded-lg border px-2.5 py-2 text-[12px]",
                     r.passed
@@ -336,9 +379,9 @@ export function CrucibleRefereeLab({
                 >
                   <div className="flex items-center gap-1.5 font-medium text-ink">
                     {r.passed ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" />
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden />
                     ) : (
-                      <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
+                      <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden />
                     )}
                     <span>{r.name}</span>
                   </div>
@@ -354,6 +397,7 @@ export function CrucibleRefereeLab({
 
       {runnerDoc && (
         <iframe
+          ref={iframeRef}
           key={runnerDoc.runId}
           title="Sandboxed Crucible referee"
           sandbox="allow-scripts"
