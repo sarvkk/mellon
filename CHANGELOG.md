@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/sarvkk/mellon/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+### Features
+
+* add FSRS/FIRe triage, study packs, micro-drill tray, mnemonic reader, and sandboxed labs ([8120112](https://github.com/sarvkk/mellon/commit/8120112ca2f6bb7c088ccf14d176271549b4e0f5))
+* add Raycast-style keyboard Micro-Drill HUD and macOS packaging support ([0e89363](https://github.com/sarvkk/mellon/commit/0e89363f765fd265020809121080d0f263fb0d98))
+* add Real-Repo Flight Simulator, closed-loop KG-RAG memory, and epistemic calibration ([0429ba1](https://github.com/sarvkk/mellon/commit/0429ba116bfdaab25cd8e8fe5247b25d4ff5af9c))
+* apply Mellon brand kit and polish macOS/iOS fullscreen titlebar ([986d9cc](https://github.com/sarvkk/mellon/commit/986d9ccc74782a8a12c4542171e5e85de36ad73c))
+* polish micro-drill centering and UX, harden cross-window sync, and add Grok runtime support ([2235927](https://github.com/sarvkk/mellon/commit/22359275c44b46452b9221a3b7ae22833d23dce6))
+
+### Bug Fixes
+
+* derive drill confidence button names from visible shortcuts and labels ([604f9de](https://github.com/sarvkk/mellon/commit/604f9de819c27949ddfad0053b6cdba6e9fab5ad))
+* keep ad-hoc macOS signing enabled on pull request builds ([6a5f299](https://github.com/sarvkk/mellon/commit/6a5f2991abc5ffa7263cae6ad63121b4a1ec3d7e))
+* ship Cursor SDK dependencies and preserve macOS bundle signatures ([5d83739](https://github.com/sarvkk/mellon/commit/5d83739f7462592ea4da1282569d4d5b9e0bd82b))
+
 See [the release guide](docs/releases.md) for versioning and packaging.
 
 ## [0.2.0](https://github.com/sarvkk/mellon/compare/v0.1.0...v0.2.0)
