@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowRightLeft,
   Terminal,
   BookOpen,
   RefreshCw,
@@ -12,6 +13,8 @@ import {
   Download,
   MessageSquare,
   Network,
+  FileText,
+  Lightbulb,
 } from "lucide-react";
 import {
   Command,
@@ -30,6 +33,7 @@ import {
   type LearningMode,
 } from "@/lib/acp/protocol";
 import type { StudySessionSummary } from "@/components/beautiful-ui/SidebarNav";
+import type { SearchHit } from "@/lib/search-fts";
 
 export function CommandPalette({
   open,
@@ -41,14 +45,17 @@ export function CommandPalette({
   onExportTrack,
   onOpenNotes,
   onOpenKnowledgeGraph,
+  onOpenHandoff,
   onSelectAgent,
   onRunTemplate,
+  dueReviewConcepts = [],
   onRecheckRuntimes,
   onOpenInspector,
   onOpenSetup,
   onOpenUsage,
   onOpenSettings,
   onOpenSnoozed,
+  onOpenReleaseNotes,
   snoozedCount = 0,
   onNewTrack,
 }: {
@@ -61,7 +68,9 @@ export function CommandPalette({
   onExportTrack?: () => void;
   onOpenNotes?: () => void;
   onOpenKnowledgeGraph?: () => void;
+  onOpenHandoff?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
+  dueReviewConcepts?: readonly string[];
   onRunTemplate: (mode: LearningMode, prompt: string) => void;
   onRecheckRuntimes: () => void;
   onOpenInspector: () => void;
@@ -69,6 +78,7 @@ export function CommandPalette({
   onOpenUsage: () => void;
   onOpenSettings: () => void;
   onOpenSnoozed?: () => void;
+  onOpenReleaseNotes?: () => void;
   snoozedCount?: number;
   onNewTrack: () => void;
 }) {
@@ -76,6 +86,42 @@ export function CommandPalette({
     fn();
     onOpenChange(false);
   };
+
+  const [query, setQuery] = React.useState("");
+  const [remoteHits, setRemoteHits] = React.useState<SearchHit[]>([]);
+
+  React.useEffect(() => {
+    if (open) return;
+    setQuery("");
+    setRemoteHits([]);
+  }, [open]);
+
+  React.useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 2) {
+      setRemoteHits([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=12`, {
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { results?: SearchHit[] } | null) => {
+          if (!controller.signal.aborted && Array.isArray(data?.results)) {
+            setRemoteHits(data.results);
+          }
+        })
+        .catch(() => {
+          // Search is best-effort; palette commands stay usable.
+        });
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
 
   const searchableTurns = React.useMemo(() => {
     if (!open) return [];
@@ -108,12 +154,56 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       title="Commands"
       description="Search tracks, switch runtime, start a study drill, or export notes."
-      className="max-w-lg border-line bg-panel text-ink"
+      className="top-[16%] border-line bg-panel text-ink shadow-2xl sm:max-w-2xl"
     >
       <Command className="bg-transparent text-ink">
-        <CommandInput placeholder="Search commands, tracks, and turns…" className="text-ink placeholder:text-dim" />
-        <CommandList className="max-h-80">
+        <CommandInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Search commands, tracks, notes, and turns…"
+          className="text-ink placeholder:text-dim"
+        />
+        <CommandList className="max-h-[min(460px,60vh)]">
           <CommandEmpty>No matching command or track.</CommandEmpty>
+
+          {remoteHits.length > 0 && (
+            <CommandGroup heading="Full-text search">
+              {remoteHits.map((hit) => {
+                const openHit = () => {
+                  if (hit.kind === "turn" && hit.trackId) {
+                    onSelectSession?.(hit.trackId, hit.turnId ?? hit.id);
+                  } else if (hit.kind === "track" && hit.trackId) {
+                    onSelectSession?.(hit.trackId);
+                  } else if (hit.kind === "note") {
+                    onOpenNotes?.();
+                  } else if (hit.kind === "concept") {
+                    onOpenKnowledgeGraph?.();
+                  }
+                };
+                return (
+                  <CommandItem
+                    key={`search-${hit.kind}-${hit.id}`}
+                    value={`search ${hit.kind} ${hit.title} ${hit.snippet} ${query}`}
+                    onSelect={() => runAndClose(openHit)}
+                  >
+                    {hit.kind === "note" ? (
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-brand" />
+                    ) : hit.kind === "concept" ? (
+                      <Lightbulb className="h-3.5 w-3.5 shrink-0 text-brand" />
+                    ) : (
+                      <MessageSquare className="h-3.5 w-3.5 shrink-0 text-dim" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px] text-ink">{hit.title}</div>
+                      <div className="truncate text-[10.5px] text-dim">
+                        {hit.kind} · {hit.snippet}
+                      </div>
+                    </div>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
 
           {onSelectSession && searchableTurns.length > 0 && (
             <CommandGroup heading="Tracks & turns">
@@ -146,6 +236,18 @@ export function CommandPalette({
           </CommandGroup>
 
           <CommandGroup heading="Study drills">
+            {dueReviewConcepts.length > 0 && (
+              <CommandItem
+                value="drill-due-recall-review"
+                onSelect={() => runAndClose(() => onRunTemplate(
+                  "quiz",
+                  `/quiz Help me review these concepts from memory: ${JSON.stringify(dueReviewConcepts.slice(0, 5))}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
+                ))}
+              >
+                <Clock3 className="h-3.5 w-3.5 text-dim" aria-hidden="true" />
+                <span>Review due concepts ({dueReviewConcepts.length})</span>
+              </CommandItem>
+            )}
             <CommandItem
               value="drill-plan-topic"
               onSelect={() =>
@@ -174,6 +276,20 @@ export function CommandPalette({
               <BookOpen className="h-3.5 w-3.5 text-dim" />
               <span>Teach-back: Attention and KV cache</span>
             </CommandItem>
+            <CommandItem
+              value="drill-crucible-consensus"
+              onSelect={() =>
+                runAndClose(() =>
+                  onRunTemplate(
+                    "crucible",
+                    "/crucible Run a blind crucible for consensus across unreliable nodes: stage day zero and break my v0",
+                  ),
+                )
+              }
+            >
+              <BookOpen className="h-3.5 w-3.5 text-dim" />
+              <span>Crucible: Reinvent consensus from day zero</span>
+            </CommandItem>
           </CommandGroup>
 
           <CommandGroup heading="Harness">
@@ -192,6 +308,12 @@ export function CommandPalette({
               <CommandItem value="control-study-notes" onSelect={() => runAndClose(onOpenNotes)}>
                 <BookOpen className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Open study notes</span>
+              </CommandItem>
+            )}
+            {onOpenHandoff && hasActiveTurns && (
+              <CommandItem value="control-handoff-track" onSelect={() => runAndClose(onOpenHandoff)}>
+                <ArrowRightLeft className="h-3.5 w-3.5 text-dim" />
+                <span className="flex-1">Hand off track to another agent…</span>
               </CommandItem>
             )}
             {onExportTrack && hasActiveTurns && (
@@ -225,6 +347,15 @@ export function CommandPalette({
               <span className="flex-1">Open settings</span>
               <kbd className="font-mono text-[10px] text-dim">⌘,</kbd>
             </CommandItem>
+            {onOpenReleaseNotes && (
+              <CommandItem
+                value="control-release-notes"
+                onSelect={() => runAndClose(onOpenReleaseNotes)}
+              >
+                <Download className="h-3.5 w-3.5 text-dim" />
+                <span className="flex-1">Release notes &amp; updates</span>
+              </CommandItem>
+            )}
             <CommandItem value="control-recheck-runtimes" onSelect={() => runAndClose(onRecheckRuntimes)}>
               <RefreshCw className="h-3.5 w-3.5 text-dim" />
               <span className="flex-1">Recheck installed runtimes</span>

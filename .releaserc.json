@@ -9,15 +9,9 @@
       }
     ],
     [
-      "@semantic-release/release-notes-generator",
+      "./scripts/release-notes.mjs",
       {
         "preset": "conventionalcommits"
-      }
-    ],
-    [
-      "@semantic-release/changelog",
-      {
-        "changelogFile": "CHANGELOG.md"
       }
     ],
     [
@@ -29,7 +23,7 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "pnpm build && pnpm exec electron-builder --linux --publish never"
+        "prepareCmd": "node scripts/release-prepare.mjs ${nextRelease.version}"
       }
     ],
     [
@@ -38,7 +32,13 @@
         "assets": [
           { "path": "release/*.AppImage", "label": "Mellon AppImage (Linux x64)" },
           { "path": "release/*.deb", "label": "Mellon .deb (Linux x64)" },
-          { "path": "release/latest-linux.yml", "label": "AppImage update metadata" }
+          { "path": "release/latest-linux.yml", "label": "Linux update metadata" },
+          { "path": "release/*.dmg", "label": "Mellon DMG (macOS)" },
+          { "path": "release/*-mac.zip", "label": "Mellon .zip (macOS)" },
+          { "path": "release/latest-mac.yml", "label": "macOS update metadata" },
+          { "path": "release/*.exe", "label": "Mellon installer (Windows)" },
+          { "path": "release/latest.yml", "label": "Windows update metadata" },
+          { "path": "release/*.blockmap" }
         ]
       }
     ],

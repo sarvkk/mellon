@@ -1,0 +1,429 @@
+"use client";
+
+import * as React from "react";
+import {toast} from "sonner";
+import {ACP_AGENTS} from "@/lib/acp/protocol";
+import type {SidebarNav} from "@/components/beautiful-ui/SidebarNav";
+import type {PromptBar} from "@/components/beautiful-ui/PromptBar";
+import {createClientRuntime} from "@/lib/client-runtime/runtime";
+import {createBrowserTransport} from "@/lib/client-runtime/browser-transport";
+import {useWorkspaceUiState} from "./useWorkspaceUiState";
+import {useWorkspaceRuntime} from "./useWorkspaceRuntime";
+import {useWorkspaceDerived} from "./useWorkspaceDerived";
+import {useWorkspaceActions} from "./useWorkspaceActions";
+import {useFeedScroll} from "./useFeedScroll";
+import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
+import {buildModalContext, buildShellContext} from "./buildWorkspaceContexts";
+import {useDesktopNotifications} from "./useDesktopNotifications";
+
+/**
+ * Composition root extracted from page.tsx: wires runtime state, workspace
+ * hooks, feed scroll, shortcuts, and the sidebar/prompt/modal contexts.
+ */
+export function useMellonWorkspace() {
+  const [runtime] = React.useState(() => createClientRuntime(createBrowserTransport()));
+  const ui = useWorkspaceUiState();
+  const ws = useWorkspaceRuntime({runtime, ui});
+  const {runtimeState: rs, agentState, workspace} = ws;
+
+  const derived = useWorkspaceDerived({
+    agentId: ui.agentId,
+    activeSessionId: rs.activeSessionId,
+    turnsByTrack: rs.turnsByTrack,
+    agentSessions: agentState.agentSessions,
+    selectedModels: rs.selectedModels,
+    selectedEfforts: rs.selectedEfforts,
+    activeProject: ws.activeProject,
+    learnerProfile: workspace.learnerProfile,
+    knowledgeGraph: workspace.knowledgeGraph,
+    inspectorOpen: ui.inspectorOpen,
+    agentStatuses: agentState.agentStatuses,
+    statusLoaded: agentState.statusLoaded,
+    statusError: agentState.statusError,
+    probeErrors: agentState.probeErrors,
+  });
+
+  const actions = useWorkspaceActions({runtime, ui, ws, derived});
+
+  useDesktopNotifications({
+    isStreaming: derived.isStreaming,
+    turns: derived.turns,
+    pendingPermissions: rs.pendingPermissions,
+  });
+
+  const feedScroll = useFeedScroll({
+    turns: derived.turns,
+    feedScrollRef: ui.feedScrollRef,
+    activeSessionId: rs.activeSessionId,
+  });
+
+  const orderedSessions = React.useMemo(() =>
+    rs.sessions.toSorted((a, b) => Number(!!b.pinned) - Number(!!a.pinned)), [rs.sessions]);
+  const [filterOpen, setFilterOpen] = React.useState(false);
+
+  const stashKey = rs.activeSessionId || "__new__";
+  const [promptValueVersion, setPromptValueVersion] = React.useState(0);
+  const [stashedByTrack, setStashedByTrack] = React.useState<Record<string, string[]>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem("mellon-stashed:v1") || "{}");
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, string[]>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const stashedByTrackRef = React.useRef(stashedByTrack);
+  stashedByTrackRef.current = stashedByTrack;
+
+  const updateStashed = React.useCallback((next: Record<string, string[]>) => {
+    stashedByTrackRef.current = next;
+    setStashedByTrack(next);
+    try {
+      window.localStorage.setItem("mellon-stashed:v1", JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setComposerForced = React.useCallback(
+    (nextText: string) => {
+      actions.handlePromptInputChange(nextText);
+      setPromptValueVersion((v) => v + 1);
+    },
+    [actions],
+  );
+
+  const stashedMessages = stashedByTrack[stashKey] ?? [];
+
+  const popStashedMessage = React.useCallback(
+    (index: number) => {
+      const current = stashedByTrackRef.current;
+      const list = current[stashKey] ?? [];
+      if (index < 0 || index >= list.length) return;
+      const popped = list[index];
+      const live = ui.promptInputRef.current.trim();
+      let remaining = list.filter((_, i) => i !== index);
+      // If the user clicks Pop while typing something else, swap the current text into the stash so nothing is lost.
+      if (live && live !== popped && remaining[remaining.length - 1] !== live) {
+        remaining = [...remaining, live].slice(-10);
+      }
+      const next =
+        remaining.length > 0
+          ? {...current, [stashKey]: remaining}
+          : (() => {
+              const copy = {...current};
+              delete copy[stashKey];
+              return copy;
+            })();
+      updateStashed(next);
+      setComposerForced(popped);
+      window.requestAnimationFrame(() => ui.promptTextareaRef.current?.focus());
+      toast("Stashed message restored");
+    },
+    [setComposerForced, stashKey, ui.promptInputRef, ui.promptTextareaRef, updateStashed],
+  );
+
+  const discardStashedMessage = React.useCallback(
+    (index: number) => {
+      const current = stashedByTrackRef.current;
+      const list = current[stashKey] ?? [];
+      if (index < 0 || index >= list.length) return;
+      const remaining = list.filter((_, i) => i !== index);
+      const next =
+        remaining.length > 0
+          ? {...current, [stashKey]: remaining}
+          : (() => {
+              const copy = {...current};
+              delete copy[stashKey];
+              return copy;
+            })();
+      updateStashed(next);
+    },
+    [stashKey, updateStashed],
+  );
+
+  const stashOrPopCurrentMessage = React.useCallback(() => {
+    const live = ui.promptInputRef.current.trim();
+    const current = stashedByTrackRef.current;
+    const list = current[stashKey] ?? [];
+    if (live) {
+      if (list[list.length - 1] !== live) {
+        updateStashed({...current, [stashKey]: [...list, live].slice(-10)});
+      }
+      setComposerForced("");
+      toast("Message stashed · Ctrl+S to pop");
+      return;
+    }
+    if (list.length > 0) {
+      popStashedMessage(list.length - 1);
+    }
+  }, [popStashedMessage, setComposerForced, stashKey, ui.promptInputRef, updateStashed]);
+
+  const contextPct =
+    derived.trackUsage &&
+    derived.trackUsage.contextLimit > 0 &&
+    derived.trackUsage.contextUsed > 0
+      ? Math.min(100, Math.round((derived.trackUsage.contextUsed / derived.trackUsage.contextLimit) * 100))
+      : 0;
+
+  const composerNotice: React.ComponentProps<typeof PromptBar>["composerNotice"] = React.useMemo(() => {
+    const shortLabel = ACP_AGENTS[ui.agentId].shortLabel;
+    if (agentState.statusLoaded && !agentState.rechecking && agentState.probingAgent !== ui.agentId) {
+      if (derived.needsInstall) {
+        return {
+          tone: "danger",
+          label: `${shortLabel} is not installed`,
+          actionLabel: "Switch runtime",
+          onAction: () => ui.setModelPickerOpen(true),
+        };
+      }
+      if (derived.needsAuth) {
+        return {
+          tone: "danger",
+          label: `${shortLabel} needs sign-in`,
+          actionLabel: "Switch runtime",
+          onAction: () => ui.setModelPickerOpen(true),
+        };
+      }
+    }
+    if (derived.turns.length > 0 && contextPct >= 85) {
+      return {
+        tone: contextPct >= 95 ? "danger" : "warn",
+        label:
+          contextPct >= 95
+            ? `Context window full (${contextPct}%)`
+            : `Context window ${contextPct}% full`,
+        actionLabel: "Hand off track",
+        onAction: () => ui.setHandoffOpen(true),
+      };
+    }
+    return null;
+  }, [
+    agentState.probingAgent,
+    agentState.rechecking,
+    agentState.statusLoaded,
+    contextPct,
+    derived.needsAuth,
+    derived.needsInstall,
+    derived.turns.length,
+    ui,
+  ]);
+
+  useKeyboardShortcuts({
+    openTrackFilter: () => {
+      ui.setSidebarCollapsed(false);
+      setFilterOpen(true);
+    },
+    keybinds: workspace.keybinds,
+    sessions: orderedSessions.filter(track => !ws.activeProject || track.projectId === ws.activeProject.id),
+    activeSessionId: rs.activeSessionId,
+    isStreaming: derived.isStreaming,
+    cmdOpen: ui.cmdOpen,
+    settingsOpen: ui.settingsOpen,
+    usageOpen: ui.usageOpen,
+    inspectorOpen: ui.inspectorOpen,
+    setupOpen: ui.setupOpen,
+    onboardingOpen: ui.onboardingOpen,
+    graphOpen: ui.graphOpen,
+    modelPickerOpen: ui.modelPickerOpen,
+    snoozedOpen: ui.snoozedOpen,
+    notesOpen: ui.notesOpen,
+    setCmdOpen: ui.setCmdOpen,
+    setSidebarCollapsed: ui.setSidebarCollapsed,
+    setSettingsOpen: ui.setSettingsOpen,
+    setUsageOpen: ui.setUsageOpen,
+    setInspectorOpen: ui.setInspectorOpen,
+    setModelPickerOpen: ui.setModelPickerOpen,
+    setSetupOpen: ui.setSetupOpen,
+    setLearningMode: ui.setLearningMode,
+    handleAgentChange: actions.handleAgentChange,
+    handleSelectSession: actions.handleSelectSession,
+    openNewDraft: actions.openNewDraft,
+    onStashOrPopMessage: stashOrPopCurrentMessage,
+    stopActiveTurn: actions.stopActiveTurn,
+    runPrompt: actions.runPrompt,
+    handlePromptInputChange: actions.handlePromptInputChange,
+    promptTextareaRef: ui.promptTextareaRef,
+  });
+
+  const onSettingsOpenChange = (open: boolean) => {
+    ui.setSettingsOpen(open);
+    if (!open) ui.setInitialSettingsSection(undefined);
+  };
+
+  const modalContext = buildModalContext({
+    ...ui,
+    ...workspace,
+    ...rs,
+    ...agentState,
+    ...derived,
+    ...actions,
+    initialSettingsSection: ui.initialSettingsSection,
+    onSettingsOpenChange,
+    scrollToTurn: feedScroll.scrollToTurn,
+  });
+
+  const shellContext = buildShellContext({
+    ...ui,
+    ...workspace,
+    ...rs,
+    ...agentState,
+    ...derived,
+    ...actions,
+    runtime,
+    turnsVirtualizer: feedScroll.turnsVirtualizer,
+  });
+
+  const closeMobileSidebar = () => {
+    if (ui.narrow) ui.setSidebarCollapsed(true);
+  };
+  const sidebarProps: React.ComponentProps<typeof SidebarNav> = {
+    sessions: orderedSessions,
+    keybinds: workspace.keybinds,
+    filterOpen,
+    setFilterOpen,
+    onTogglePin: (id) => rs.setSessions(prev => prev.map(track =>
+      track.id === id ? { ...track, pinned: !track.pinned } : track)),
+    activeSessionId: rs.activeSessionId,
+    projects: workspace.projects,
+    activeProjectId: workspace.activeProjectId,
+    onSelectProject: (id) => {
+      workspace.handleSelectProject(id);
+      closeMobileSidebar();
+    },
+    onAddProject: workspace.handleAddProject,
+    onRemoveProject: workspace.handleRemoveProject,
+    drafts: rs.drafts,
+    draftsByTrack: rs.draftsByTrack,
+    activeDraftId: ui.activeDraftId,
+    onSelectDraft: (id) => {
+      actions.handleSelectDraft(id);
+      closeMobileSidebar();
+    },
+    onDeleteDraft: actions.handleDeleteDraft,
+    onSelectSession: (id) => {
+      actions.handleSelectSession(id);
+      closeMobileSidebar();
+    },
+    onNewSession: () => {
+      actions.openNewDraft();
+      closeMobileSidebar();
+    },
+    onArchiveSession: actions.onArchiveSession,
+    onSettleSession: actions.onSettleSession,
+    onRestoreSession: actions.onRestoreSession,
+    onRenameSession: actions.onRenameSession,
+    onMoveSessionToProject: actions.onMoveSessionToProject,
+    onSnoozeSession: actions.onSnoozeSession,
+    onDeleteSession: actions.onDeleteSession,
+    trackUsage: derived.trackUsage,
+    onOpenUsage: () => {
+      closeMobileSidebar();
+      ui.setUsageOpen(true);
+    },
+    onOpenCommandPalette: () => {
+      closeMobileSidebar();
+      ui.setCmdOpen(true);
+    },
+    onOpenSettings: () => {
+      closeMobileSidebar();
+      ui.setSettingsOpen(true);
+    },
+    onOpenKnowledgeGraph: () => {
+      closeMobileSidebar();
+      ui.setGraphScope("all");
+      ui.setGraphOpen(true);
+    },
+    knowledgeNodeCount: workspace.knowledgeGraph.nodes.length,
+    collapsed: ui.sidebarCollapsed,
+    onCollapsedChange: ui.setSidebarCollapsed,
+  };
+
+  const promptBarProps: React.ComponentProps<typeof PromptBar> = {
+    resetKey: rs.activeSessionId || ui.activeDraftId || "new",
+    compactNewThread: derived.turns.length === 0,
+    agentId: ui.agentId,
+    onAgentChange: actions.handleAgentChange,
+    sessionMode: ui.sessionMode,
+    onSessionModeChange: ui.setSessionMode,
+    learningMode: ui.learningMode,
+    onLearningModeChange: ui.setLearningMode,
+    isStreaming: derived.isStreaming,
+    queuedPrompt: rs.activeSessionId ? (ui.queuedFollowUps[rs.activeSessionId]?.prompt ?? null) : null,
+    onClearQueued: () => {
+      if (!rs.activeSessionId) return;
+      ui.setQueuedFollowUps((prev) => {
+        if (!(rs.activeSessionId in prev)) return prev;
+        const next = {...prev};
+        delete next[rs.activeSessionId];
+        return next;
+      });
+    },
+    onQueue: (prompt, attachments) => {
+      if (!rs.activeSessionId) return;
+      ui.setQueuedFollowUps((prev) => ({
+        ...prev,
+        [rs.activeSessionId]: {prompt, attachments},
+      }));
+    },
+    onSteer: (prompt, attachments) => {
+      if (!rs.activeSessionId) return;
+      ui.pendingSteerRef.current[rs.activeSessionId] = {prompt, attachments};
+      runtime.stopTurn(rs.activeSessionId, {
+        agentId: ui.agentId,
+        cwd: ws.effectiveCwd || undefined,
+      });
+    },
+    models: derived.activeModels,
+    model: derived.activeModel,
+    onModelChange: (m) => rs.setSelectedModels((prev) => ({...prev, [ui.agentId]: m})),
+    modelsLoading: agentState.probingAgent === ui.agentId,
+    modelsLive: derived.liveModels.length > 0,
+    efforts: derived.effectiveEfforts,
+    effort: derived.effectiveEffort,
+    onEffortChange: (e) => rs.setSelectedEfforts((prev) => ({...prev, [ui.agentId]: e})),
+    value: ui.promptInput,
+    valueVersion: promptValueVersion,
+    onValueChange: actions.handlePromptInputChange,
+    valueRef: ui.promptInputRef,
+    textareaRef: ui.promptTextareaRef,
+    modelPickerOpen: ui.modelPickerOpen,
+    onModelPickerOpenChange: ui.setModelPickerOpen,
+    agentStatuses: agentState.agentStatuses,
+    agentSessions: agentState.agentSessions,
+    selectedModels: rs.selectedModels,
+    selectedEfforts: rs.selectedEfforts,
+    probeErrors: agentState.probeErrors,
+    probingAgent: agentState.probingAgent,
+    onProbeAgent: agentState.probeAgent,
+    onRecheck: actions.handleRecheck,
+    onCopyCommand: actions.copyCommand,
+    onOpenSettings: () => {
+      closeMobileSidebar();
+      ui.setSettingsOpen(true);
+    },
+    onSelectModelForAgent: (targetAgent, nextModel) =>
+      rs.setSelectedModels((prev) => ({...prev, [targetAgent]: nextModel})),
+    onSelectEffortForAgent: (targetAgent, nextEffort) =>
+      rs.setSelectedEfforts((prev) => ({...prev, [targetAgent]: nextEffort})),
+    onSubmit: (p, attachments) => actions.runPrompt(p, undefined, attachments),
+    onStop: actions.stopActiveTurn,
+    composerNotice,
+    stashedMessages,
+    onPopStashedMessage: popStashedMessage,
+    onDiscardStashedMessage: discardStashedMessage,
+  };
+
+  return {
+    modalContext,
+    shellContext,
+    narrow: ui.narrow,
+    sidebarProps,
+    promptBarProps,
+    feedScrollRef: ui.feedScrollRef,
+    isNearBottom: feedScroll.isNearBottom,
+    scrollToBottom: feedScroll.scrollToBottom,
+    scrollToTurn: feedScroll.scrollToTurn,
+    handleFeedScroll: feedScroll.handleFeedScroll,
+  };
+}

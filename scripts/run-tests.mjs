@@ -13,7 +13,7 @@ if (!fs.existsSync(testsDir)) {
 
 const testFiles = fs
   .readdirSync(testsDir)
-  .filter((f) => f.endsWith(".test.ts"))
+  .filter((f) => f.endsWith(".test.ts") || f.endsWith(".test.mjs"))
   .map((f) => path.join(testsDir, f));
 
 if (testFiles.length === 0) {

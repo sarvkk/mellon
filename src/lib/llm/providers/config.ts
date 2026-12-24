@@ -1,0 +1,199 @@
+import type { LearningMode } from "@/lib/acp/protocol";
+import type { HttpProviderConfig, HttpProviderId, HttpProviderPreset } from "./types";
+
+export const HTTP_PROVIDER_PRESETS: HttpProviderPreset[] = [
+  {
+    id: "ollama",
+    target: "local",
+    label: "Ollama (local)",
+    standard: "ollama",
+    baseUrl: "http://127.0.0.1:11434",
+    defaultModel: "llama3.2",
+    hint: "Native Ollama /api/chat & /api/tags (auto-discovers installed models)",
+  },
+  {
+    id: "llamacpp",
+    target: "local",
+    label: "llama.cpp server",
+    standard: "openai-compatible",
+    baseUrl: "http://127.0.0.1:8080/v1",
+    defaultModel: "default",
+    hint: "llama-server --port 8080 (OpenAI-compatible /v1/chat/completions)",
+  },
+  {
+    id: "lmstudio",
+    target: "local",
+    label: "LM Studio",
+    standard: "openai-compatible",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    defaultModel: "local-model",
+    hint: "LM Studio local server (OpenAI-compatible /v1)",
+  },
+  {
+    id: "custom-local",
+    target: "local",
+    label: "Custom local server",
+    standard: "openai-compatible",
+    baseUrl: "http://127.0.0.1:8000/v1",
+    defaultModel: "local-model",
+    hint: "vLLM, tabbyAPI, Jan, or any local OpenAI/Ollama/Anthropic endpoint",
+  },
+  {
+    id: "openrouter",
+    target: "api",
+    label: "OpenRouter",
+    standard: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "anthropic/claude-sonnet-4",
+    requiresKey: true,
+    hint: "Multi-provider gateway via OpenAI-compatible API (OPENROUTER_API_KEY)",
+  },
+  {
+    id: "openai",
+    target: "api",
+    label: "OpenAI API",
+    standard: "openai-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-4.1",
+    requiresKey: true,
+    hint: "OpenAI Chat Completions API (OPENAI_API_KEY)",
+  },
+  {
+    id: "anthropic",
+    target: "api",
+    label: "Anthropic API",
+    standard: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+    defaultModel: "claude-sonnet-4-20250514",
+    requiresKey: true,
+    hint: "Anthropic Messages API /v1/messages (ANTHROPIC_API_KEY)",
+  },
+  {
+    id: "custom-api",
+    target: "api",
+    label: "Custom API endpoint",
+    standard: "openai-compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    defaultModel: "llama-3.3-70b-versatile",
+    requiresKey: true,
+    hint: "Groq, Together, DeepSeek, Fireworks, or any custom endpoint",
+  },
+];
+
+export const DEFAULT_HTTP_PROVIDERS: Record<HttpProviderId, HttpProviderConfig> = {
+  local: {
+    preset: "ollama",
+    label: "Ollama (local)",
+    standard: "ollama",
+    baseUrl: "http://127.0.0.1:11434",
+    customModel: "",
+  },
+  api: {
+    preset: "openrouter",
+    label: "OpenRouter",
+    standard: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    apiKey: "",
+    customModel: "",
+  },
+};
+
+export const HTTP_PROVIDERS_STORAGE_KEY = "mellon-http-providers:v1";
+
+/** Persistable provider config with API keys removed (keys live in the OS keychain). */
+export function stripProviderApiKeys(
+  providers: Record<HttpProviderId, HttpProviderConfig>,
+): Record<HttpProviderId, HttpProviderConfig> {
+  const { apiKey: _localKey, ...local } = providers.local;
+  const { apiKey: _apiKey, ...api } = providers.api;
+  return { local, api };
+}
+
+export function isHttpAgentId(id: string): id is HttpProviderId {
+  return id === "local" || id === "api";
+}
+
+export function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function validateProviderBaseUrl(
+  providerId: HttpProviderId,
+  rawUrl: string,
+): { ok: true; baseUrl: string; parsed: URL } | { ok: false; error: string } {
+  const normalized = normalizeBaseUrl(rawUrl);
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return { ok: false, error: `Invalid provider base URL: "${rawUrl}"` };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: "Provider base URL must use http:// or https://." };
+  }
+  if (providerId === "local" && !LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase())) {
+    return {
+      ok: false,
+      error: "Local provider base URL must point to localhost / 127.0.0.1 / [::1].",
+    };
+  }
+  return { ok: true, baseUrl: normalized, parsed };
+}
+
+export function resolveEnvApiKey(config: HttpProviderConfig): string {
+  if (config.apiKey?.trim()) return config.apiKey.trim();
+  let hostname = "";
+  try {
+    hostname = new URL(normalizeBaseUrl(config.baseUrl)).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  // Only auto-attach host environment API keys to their official endpoints so
+  // a custom baseUrl can never exfiltrate server environment secrets.
+  if (hostname === "openrouter.ai") {
+    return process.env.OPENROUTER_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  if (hostname === "api.anthropic.com") {
+    return process.env.ANTHROPIC_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  if (hostname === "api.openai.com") {
+    return process.env.OPENAI_API_KEY || process.env.MELLON_API_KEY || "";
+  }
+  return "";
+}
+
+export function buildStudySystemPrompt(
+  learningMode: LearningMode,
+  projectContext?: string,
+  extraSystemPrompt?: string,
+): string {
+  const core =
+    "You are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused.";
+  let base: string;
+  switch (learningMode) {
+    case "plan":
+      base = `${core} Build a dependency-ordered 3–6 milestone roadmap where each milestone names the core invariant, one active friction task, a gate (definition of done), and a transfer hook.`;
+      break;
+    case "feynman":
+      base = `${core} Run a Feynman teach-back: ask the learner to explain in plain words, then probe jargon masking, causal gaps, and boundary failures one seam at a time instead of rewriting their explanation.`;
+      break;
+    case "quiz":
+      base = `${core} Run an active-recall & transfer drill one question at a time across four tiers: Predict & Explain, Spot the Flaw, Near Transfer, and Far Transfer. Ask for confidence calibration occasionally and verify reasoning.`;
+      break;
+    case "code":
+      base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant before showing the full fix.`;
+      break;
+    case "crucible":
+      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit.`;
+      break;
+    default:
+      base = `${core} Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.`;
+      break;
+  }
+  const parts = [base];
+  if (extraSystemPrompt?.trim()) parts.push(extraSystemPrompt.trim());
+  if (projectContext?.trim()) parts.push(projectContext.trim());
+  return parts.join("\n\n");
+}

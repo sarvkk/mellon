@@ -5,24 +5,49 @@
 ```text
 ├── AGENTS.md                        # Workspace guide for coding and learning agents
 ├── LICENSE                          # MIT License
-├── acp.config.json                  # ACP runtime definitions
+├── acp.config.json                  # Base ACP runtime definitions (user override: ~/.mellon/acp.config.json)
+├── build/entitlements.mac.plist     # macOS Hardened Runtime entitlements
 ├── components.json                  # shadcn/ui config (style: base-nova, Base UI)
-├── docs/                            # Detailed documentation
+├── docs/                            # Detailed documentation + ADRs
+│   └── adr/0001-vite-plus-spa-evaluation.md
 ├── electron/
 │   ├── launch.cjs                   # Electron launcher (unsets ELECTRON_RUN_AS_NODE, Linux sandbox check)
-│   └── main.cjs                     # Electron desktop shell (stable port, bounds, navigation guard)
-├── public/brand/                    # App icon, README banner, and skill badges
+│   ├── main.cjs                     # Electron shell (port, bounds, notifications, auto-updater, navigation guard)
+│   └── preload.cjs                  # contextBridge: notify, version, updater IPC
+├── public/
+│   ├── brand/                       # App icon, README banner, and skill badges
+│   └── brands/                      # Agent runtime brand SVGs (antigravity, claude, codex, copilot, opencode)
 ├── scripts/
-│   ├── postbuild-standalone.mjs     # Copies static assets & CHANGELOG.md into .next/standalone
+│   ├── mellon-ws-bridge.cjs         # WebSocket upgrade bridge for dev/standalone servers
+│   ├── postbuild-standalone.mjs     # Copies static assets, CHANGELOG, acp.config.json, sql.js-fts5, ws bridge, electron-updater bundle
+│   ├── release-plan.mjs             # Selects the next semantic-release version before matrix builds
+│   ├── release-notes.mjs            # Uses prepared CHANGELOG.md entry or generates notes from commits
+│   ├── release-prepare.mjs          # semantic-release prepare hook (skips rebuild when MELLON_PREBUILT=1)
+│   ├── restore-workspace.mjs        # Restores a SQLite workspace backup (`pnpm restore:workspace`)
+│   ├── transfer-workspace.mjs       # Exports/imports portable workspace archives (`pnpm transfer:workspace`)
+│   ├── prune-checkpoints.mjs        # Lists/prunes unlinked old git checkpoints (`pnpm prune:checkpoints`)
+│   ├── dev-replay-agent.mjs         # Deterministic ACP replay agent used by E2E tests
+│   ├── profile-metrics.mjs          # Startup/response/turn/RSS perf probe (`pnpm perf`)
+│   ├── smoke-electron.mjs           # Packaged Electron smoke test (`pnpm smoke:electron`)
 │   └── run-tests.mjs                # Unit test runner (esbuild + node:test)
-├── tests/                           # Unit tests for security boundaries, keybinds, changelog, exports
+├── tests/                           # Unit tests + Playwright E2E (`tests/e2e`, `pnpm test:e2e`)
 ├── .agents/skills/                  # Study skills + UI/copywriting skills
 └── src/
-    ├── middleware.ts                # Loopback Host & same-origin API guard
+    ├── middleware.ts                # Loopback Host, same-origin, Sec-Fetch-Site, pairing/session token guard
+    ├── instrumentation.ts           # Logger bootstrap + startup maintenance
     ├── app/
     │   ├── api/
-    │   │   ├── acp/                 # status, models, stream, permission, usage, abort routes
-    │   │   ├── projects/            # browse, inspect, mkdir, notes, tracks routes
+    │   │   ├── acp/                 # status, models, stream, permission, usage, abort, turns, agents, resources
+    │   │   ├── projects/            # browse, inspect, mkdir, notes, tracks, checkpoints
+    │   │   ├── fonts/               # system + uploaded font catalog, binaries, and @font-face CSS
+    │   │   ├── media/               # allowlisted local raster image streaming
+    │   │   ├── profile/             # learner profile persistence
+    │   │   ├── workspace/           # SQLite workspace snapshot GET/PUT
+    │   │   ├── secrets/             # masked provider key status + save/delete
+    │   │   ├── diagnostics/         # snapshot + copyable text
+    │   │   ├── search/              # FTS5 + notes + concepts unified search
+    │   │   ├── mcp/                 # MCP JSON-RPC passthrough gateway
+    │   │   ├── knowledge-graph/     # concept graph GET/POST
     │   │   └── release/             # Offline changelog + optional GitHub update check
     │   ├── globals.css              # Tailwind v4 tokens, theme palettes, KaTeX & hljs styles
     │   ├── icon.png                 # App favicon
@@ -31,28 +56,80 @@
     ├── components/
     │   ├── beautiful-ui/            # PromptBar, SidebarNav, StreamingAnswer, ApprovalCard, ToolChips, ThinkingTrace, etc.
     │   ├── effects/                 # Restrained motion helpers
-    │   ├── harness/                 # Onboarding, model picker, knowledge graph, notes, settings, usage, and inspector
+    │   ├── harness/                 # Onboarding, pickers, knowledge graph, notes, settings panels, inspector
     │   └── ui/                      # shadcn/ui components on @base-ui/react
-    └── lib/
-        ├── acp/                     # ACP v1 protocol, binaries, runtime pool, per-agent modules, usage store & analytics
-        ├── llm/                     # providers.ts (browser-safe HTTP client) and tools.ts (server-only tools)
-        ├── changelog.ts             # Offline CHANGELOG.md parser
-        ├── keybinds.ts              # Built-in and custom keyboard shortcut store
-        ├── project-registry.ts      # Server-side ~/.mellon/projects.json allowlist
-        ├── learner-profile.ts       # Learner profile and generated tutoring prompt
-        ├── knowledge-graph.ts       # Concept extraction and mastery rules
-        ├── projects.ts              # Shared project types and storage keys
-        ├── projects-server.ts       # Server-side instruction/skill scanner and prompt builder
-        └── track-export.ts          # Markdown track export helpers
+    ├── lib/
+    │   ├── acp/                     # protocol, binaries, runtime pool, registry, v2-events, resources, wsl, usage
+    │   ├── llm/                     # providers.ts (browser-safe) + server-only tools.ts
+    │   ├── auth.ts                  # Session token/cookie/header extraction + loopback checks
+    │   ├── local-db.ts              # SQLite driver (node:sqlite or sql.js-fts5) + schema migrations
+    │   ├── workspace-store.ts       # Tracks/turns/drafts persistence + incremental FTS sync
+    │   ├── search-fts.ts / search.ts# FTS5 sync/query (LIKE fallback), notes + concept search
+    │   ├── secrets.ts               # OS keychain or AES-256-GCM encrypted file store
+    │   ├── logger.ts / diagnostics.ts# Rolling logs + ring buffer + diagnostics snapshot
+    │   ├── mcp-server.ts            # Pure MCP JSON-RPC 2.0 handler wrapping HTTP tools
+    │   ├── desktop-bridge.ts / desktop-updater.ts / desktop-notifications.ts
+    │   ├── ws-server.ts             # WebSocket RPC bridge
+    │   ├── backup.ts / fs-atomic.ts # Atomic writes, backups, startup maintenance
+    │   ├── fonts-server.ts          # System font discovery (fc-list) + uploaded font validation/storage
+    │   ├── local-media.ts / local-media-server.ts # Allowlisted local image resolution and streaming
+    │   ├── theme-presets.ts         # Shared light/dark preset palettes and CSS generation
+    │   ├── notes.ts                 # Study notes directory helpers
+    │   ├── wire.ts / wire-version.ts# Zod request/response schemas and workspace RPC version
+    │   ├── store-schema.ts          # Versioned JSON store schemas/migrations
+    │   ├── project-registry.ts      # Server-side ~/.mellon/projects.json allowlist
+    │   └── track-export.ts          # Markdown track export helpers
+    └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
 ```
 
-The knowledge graph and learner profile APIs live under
-`src/app/api/knowledge-graph/` and `src/app/api/profile/`. The release API reads
-the packaged changelog and can check GitHub Releases when the user asks.
+## Data Layer
+
+Mellon uses `node:sqlite` when available (Electron 45 or Node >= 22.5). On
+older Node hosts it uses `sql.js-fts5`, a WebAssembly build with FTS5 support.
+The standalone bundle includes `sql-wasm.wasm`.
+
+Schema v2 stores workspace data in the normalized `tracks`, `turns`, `drafts`,
+and `app_state` tables. Mellon backs up the database before migrations and
+runs them in order.
+
+The `search_fts` virtual table uses FTS5 with `unicode61 remove_diacritics 2`.
+Both `writeWorkspace` and the legacy importer update the index in the same
+transaction as the workspace data. Only changed tracks and turns need new
+index entries. If Mellon can't create the FTS5 table, the workspace stays
+available and search falls back to LIKE.
+
+## Security Boundaries
+
+- `src/middleware.ts` checks every `/api/*` request. It requires a loopback
+  `Host` unless the client supplies a valid session token, checks that
+  `Origin` matches the request origin, and rejects a `Sec-Fetch-Site` value of
+  `cross-site`. Setting `MELLON_SESSION_TOKEN` makes the token mandatory.
+  Visiting `/?token=...` sets an HttpOnly cookie and redirects to `/`.
+- `src/lib/secrets.ts` adds provider keys to outgoing requests on the server.
+  Mellon stores keys in the OS keychain or an encrypted file and removes
+  legacy keys from localStorage after migration.
+- Project file tools check that paths stay within registered projects.
+  `web_fetch` blocks requests and redirects to private addresses.
+- `/api/media` resolves symlinks and serves raster images only from allowlisted
+  workspace, project, and agent artifact roots (25 MiB cap, `nosniff`).
+  `/api/fonts` checks font magic bytes before accepting uploads (10 MiB cap).
+- Electron denies Chromium permission requests and blocks top-level
+  navigation outside the local origin.
+- The MCP gateway uses the same API middleware, defaults to read-only
+  `plan` mode, and checks `cwd` against the project registry.
 
 ## UI Stack
 
-Built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, and **Tailwind CSS v4**. See [AGENTS.md](../AGENTS.md) and `.agents/skills/react-ui-stack/SKILL.md` for conventions.
+Mellon uses Next.js 15 (App Router), React 19 with React Compiler
+(`experimental.reactCompiler`), TypeScript, Tailwind CSS v4, and Electron.
+See [AGENTS.md](../AGENTS.md) and `.agents/skills/react-ui-stack/SKILL.md`
+for conventions.
 
-- **Primitives:** Base UI (`@base-ui/react`) via shadcn `base-nova` (`render` prop, no Radix or Vaul).
-- **Rendering & motion:** `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `katex`, `rehype-highlight`, `motion`, `@number-flow/react`, `cmdk`, `sonner`, `lucide-react`.
+- **Primitives** use Base UI (`@base-ui/react`) through shadcn `base-nova`. Compose components with the `render` prop. Avoid Radix and Vaul.
+- **Rendering and motion** use `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `katex`, `rehype-highlight`, `motion`, `@number-flow/react`, `cmdk`, `sonner`, and `lucide-react`.
+- **Search** runs through the `cmdk` command palette, which debounces requests to `/api/search`.
+- **Desktop updates** use an IPC bridge between the Electron shell and `electron-updater`. The renderer code lives in `src/lib/desktop-*.ts`.
+- **Packaging** targets Linux (AppImage/deb), macOS (dmg/zip), and Windows (NSIS) in `electron-builder.yml`. The `output: "standalone"` setting keeps the production server self-contained.
+
+The [Vite+ SPA evaluation](adr/0001-vite-plus-spa-evaluation.md) explains why
+the maintainers deferred moving the client off Next.js.

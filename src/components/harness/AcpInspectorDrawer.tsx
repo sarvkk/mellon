@@ -1,6 +1,7 @@
 "use client";
 
-import { Terminal, ArrowUpRight, ArrowDownLeft } from "lucide-react";
+import * as React from "react";
+import { Activity, ArrowDownLeft, ArrowUpRight, Cpu, Terminal } from "lucide-react";
 import {
   Drawer,
   DrawerContent,
@@ -8,6 +9,13 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import type { AcpBinaryStatus } from "@/lib/acp/protocol";
+import type { ResourceSnapshot } from "@/lib/acp/resources";
+
+function formatBytes(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "—";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export function AcpInspectorDrawer({
   open,
@@ -22,6 +30,33 @@ export function AcpInspectorDrawer({
   agentStatuses: AcpBinaryStatus[];
   cwd: string;
 }) {
+  const [resources, setResources] = React.useState<ResourceSnapshot | null>(null);
+  const [resourceError, setResourceError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const load = () => {
+      fetch("/api/acp/resources")
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Resource probe failed"))))
+        .then((data: ResourceSnapshot) => {
+          if (cancelled) return;
+          setResources(data);
+          setResourceError(null);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setResourceError(err instanceof Error ? err.message : "Resource probe failed");
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open]);
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="down" showSwipeHandle>
       <DrawerContent className="max-h-[82vh] border-t border-line bg-panel text-ink">
@@ -37,7 +72,68 @@ export function AcpInspectorDrawer({
         </div>
 
         <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-5 md:grid-cols-3">
-          <div className="space-y-2 md:col-span-1">
+          <div className="space-y-4 md:col-span-1">
+          <div className="space-y-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-medium text-dim">
+              <Cpu className="h-3 w-3" />
+              Resource monitor
+              <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-dim">
+                <Activity className="h-2.5 w-2.5 text-ok" />
+                live · 2s
+              </span>
+            </p>
+            {resourceError ? (
+              <p className="rounded-md border border-line bg-panel-2 px-2.5 py-2 text-[11px] text-danger">
+                {resourceError}
+              </p>
+            ) : resources ? (
+              <div className="divide-y divide-line overflow-hidden rounded-md border border-line text-[11px]">
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-dim">Server process</span>
+                  <span className="font-mono text-ink">
+                    {formatBytes(resources.process.rssBytes)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-dim">JS heap</span>
+                  <span className="font-mono text-ink">
+                    {formatBytes(resources.process.heapUsedBytes)} /{" "}
+                    {formatBytes(resources.process.heapTotalBytes)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-dim">ACP runtimes</span>
+                  <span className="font-mono text-ink">
+                    {resources.acpRuntimes.length} · {formatBytes(resources.totalAcpRssBytes)}
+                  </span>
+                </div>
+                {resources.acpRuntimes.map((runtime) => (
+                  <div
+                    key={`${runtime.agentId}-${runtime.pid}-${runtime.cwd}`}
+                    className="px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-[11px] text-ink">
+                        {runtime.agentId} · pid {runtime.pid}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10.5px] text-dim">
+                        {formatBytes(runtime.rssBytes)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-dim" title={runtime.cwd}>
+                      {runtime.cwd}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-md border border-line bg-panel-2 px-2.5 py-2 text-[11px] text-dim">
+                Sampling process and runtime memory…
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
             <p className="text-[11px] font-medium text-dim">Detected runtimes</p>
             <div className="divide-y divide-line overflow-hidden rounded-md border border-line">
               {agentStatuses.map((st) => (
@@ -63,6 +159,7 @@ export function AcpInspectorDrawer({
                 </div>
               ))}
             </div>
+          </div>
           </div>
 
           <div className="space-y-2 md:col-span-2">

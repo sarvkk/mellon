@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AlertCircle,
+  Bot,
   Check,
   ChevronDown,
   Copy,
@@ -11,6 +12,7 @@ import {
   FileText,
   Loader2,
   Search,
+  SquareTerminal,
   Terminal,
   Wrench,
 } from "lucide-react";
@@ -95,7 +97,20 @@ function parseToolView(tool: ToolCallChip): ParsedToolView {
 
   let icon: ParsedToolView["icon"] = Wrench;
   let kindLabel = "Tool";
-  if (command || toolKind.includes("shell") || toolKind.includes("bash") || toolKind.includes("exec")) {
+  if (toolKind === "subagent" || toolKind.startsWith("subagent_")) {
+    icon = Bot;
+    kindLabel = "Subagent";
+  } else if (
+    toolKind === "background_shell" ||
+    toolKind === "background" ||
+    toolKind.startsWith("background_shell")
+  ) {
+    icon = SquareTerminal;
+    kindLabel = "Background shell";
+  } else if (toolKind === "terminal" && !command && !parsed && !deduped) {
+    icon = SquareTerminal;
+    kindLabel = "Background shell";
+  } else if (command || toolKind.includes("shell") || toolKind.includes("bash") || toolKind.includes("exec")) {
     icon = Terminal;
     kindLabel = "Shell";
   } else if (query || toolKind.includes("sql") || toolKind.includes("db")) {
@@ -147,8 +162,15 @@ function parseToolView(tool: ToolCallChip): ParsedToolView {
   };
 }
 
-export function ToolChips({ tools }: { tools: ToolCallChip[] }) {
-  const [groupOpen, setGroupOpen] = React.useState(true);
+export const ToolChips = React.memo(function ToolChips({
+  tools,
+  isStreaming = false,
+}: {
+  tools: ToolCallChip[];
+  isStreaming?: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  const [groupOpen, setGroupOpen] = React.useState(false);
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
 
@@ -156,6 +178,16 @@ export function ToolChips({ tools }: { tools: ToolCallChip[] }) {
 
   const runningCount = tools.filter((t) => t.status === "running").length;
   const errorCount = tools.filter((t) => t.status === "error").length;
+  const parsedViews = tools.map((tool) => parseToolView(tool));
+  const latestView = parsedViews[parsedViews.length - 1];
+  const kindCounts = new Map<string, number>();
+  for (const view of parsedViews) {
+    kindCounts.set(view.kindLabel, (kindCounts.get(view.kindLabel) ?? 0) + 1);
+  }
+  const summary = Array.from(kindCounts.entries())
+    .map(([label, count]) => `${count} ${label.toLowerCase()}${count === 1 ? "" : "s"}`)
+    .join(" · ");
+  const live = isStreaming || runningCount > 0;
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text).then(
@@ -171,52 +203,64 @@ export function ToolChips({ tools }: { tools: ToolCallChip[] }) {
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-panel">
-      {/* Group header bar when multiple calls are present */}
-      {tools.length > 1 && (
-        <button
-          type="button"
-          onClick={() => setGroupOpen((o) => !o)}
-          className="flex w-full items-center justify-between gap-2 border-b border-line bg-panel-2/40 px-3 py-1.5 text-left text-[11px] text-dim transition-colors hover:bg-panel-2/80 hover:text-ink"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            {runningCount > 0 ? (
-              <Loader2 className="h-3 w-3 animate-spin text-brand" />
-            ) : errorCount > 0 ? (
-              <AlertCircle className="h-3 w-3 text-danger" />
-            ) : (
-              <Check className="h-3 w-3 text-ok" />
-            )}
-            <span className="font-medium text-ink">
-              {tools.length} tool call{tools.length === 1 ? "" : "s"}
+      {/* Progressive disclosure: one crisp live status line, expanding on demand */}
+      <button
+        type="button"
+        onClick={() => setGroupOpen((o) => !o)}
+        aria-expanded={groupOpen}
+        className={cn(
+          "flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] transition-colors motion-reduce:transition-none hover:bg-panel-2/80",
+          live ? "text-ink" : "text-dim",
+          groupOpen && "border-b border-line bg-panel-2/40",
+        )}
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          {live ? (
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-brand motion-reduce:animate-none" />
+          ) : errorCount > 0 ? (
+            <AlertCircle className="h-3 w-3 shrink-0 text-danger" />
+          ) : (
+            <Check className="h-3 w-3 shrink-0 text-ok" />
+          )}
+          {live && !groupOpen && latestView ? (
+            <span className="truncate text-[11.5px] text-ink">
+              {latestView.label}
+              {tools.length > 1 ? ` · ${tools.length} calls` : ""}
             </span>
-            <span className="text-dim">
-              {runningCount > 0
-                ? `· ${runningCount} running`
-                : errorCount > 0
-                  ? `· ${errorCount} failed`
-                  : "· completed"}
-            </span>
-          </span>
-          <ChevronDown
-            className={cn(
-              "h-3.5 w-3.5 text-dim transition-transform duration-150",
-              !groupOpen && "-rotate-90",
-            )}
-          />
-        </button>
-      )}
+          ) : (
+            <>
+              <span className="font-medium">{summary || `${tools.length} tool calls`}</span>
+              <span className="text-dim">
+                {live
+                  ? runningCount > 0
+                    ? `· ${runningCount} running`
+                    : "· working"
+                  : errorCount > 0
+                    ? `· ${errorCount} failed`
+                    : "· done"}
+              </span>
+            </>
+          )}
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 text-dim transition-transform duration-150 motion-reduce:transition-none",
+            !groupOpen && "-rotate-90",
+          )}
+        />
+      </button>
 
       <AnimatePresence initial={false}>
-        {(groupOpen || tools.length === 1) && (
+        {groupOpen && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
+            initial={reduceMotion ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
+            exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
             className="divide-y divide-line overflow-hidden"
           >
-            {tools.map((tool) => {
-              const view = parseToolView(tool);
+            {tools.map((tool, toolIndex) => {
+              const view = parsedViews[toolIndex] ?? parseToolView(tool);
               const Icon = view.icon;
               const isOpen = expandedId === tool.id;
               const isCopied = copiedId === tool.id;
@@ -277,10 +321,10 @@ export function ToolChips({ tools }: { tools: ToolCallChip[] }) {
                   <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
+                        initial={reduceMotion ? false : { height: 0, opacity: 0 }}
                         animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.15, ease: "easeOut" }}
+                        exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                        transition={reduceMotion ? { duration: 0 } : { duration: 0.15, ease: "easeOut" }}
                         className="overflow-hidden border-t border-line bg-canvas/80"
                       >
                         <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-1.5 text-[10.5px] text-dim">
@@ -324,4 +368,4 @@ export function ToolChips({ tools }: { tools: ToolCallChip[] }) {
       </AnimatePresence>
     </div>
   );
-}
+});

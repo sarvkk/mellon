@@ -1,39 +1,56 @@
 # Releases and update logs
 
-Mellon ships releases from `main`, with the changelog and the Linux installers
-built from that same commit. This document is the operator guide: what a commit
-has to look like, what CI does with it, and how to undo it.
+Mellon builds the changelog and all Linux, macOS, and Windows installers
+from the same commit on `main`.
 
-> **Status: parked.** The workflow runs only on manual `workflow_dispatch`.
-> No local or remote tags exist. The workflow publishes only when it finds a
-> Conventional Commit after the latest tag. Follow [First release](#first-release)
-> to establish the version baseline before you run it.
+> **Manual releases only.** Run the release workflow on `main` in GitHub
+> Actions. The existing baseline is `v0.0.0` and the first release was
+> `v0.1.0`. Leave both tags in place.
 
 ## How it works
 
 ```
-push to main  (manual workflow_dispatch while parked)
+workflow_dispatch on main
    │
-   ├─ pnpm typecheck && pnpm lint && pnpm test
+   ├─ release plan (semantic-release dry run selects version)
+   ├─ build matrix (ubuntu / macos / windows)
+   │    ├─ pnpm typecheck && pnpm lint && pnpm test
+   │    ├─ set package version to the selected release version
+   │    ├─ pnpm build (Next standalone server)
+   │    ├─ electron-builder --linux|--mac|--win --publish never
+   │    └─ upload installers as workflow artifacts
    │
-   ├─ semantic-release
-   │    ├─ reads commits since the last tag
-   │    ├─ picks the next version (semver)
-   │    ├─ writes CHANGELOG.md + bumps package.json
-   │    ├─ runs electron-builder → release/*.AppImage, *.deb
-   │    ├─ publishes the GitHub Release with those files attached
-   │    └─ commits CHANGELOG.md + package.json back to main with [skip ci]
+   ├─ release job (needs build)
+   │    ├─ downloads all artifacts into release/
+   │    ├─ semantic-release reads commits since the last tag
+   │    ├─ verifies the calculated version matches the installers
+   │    ├─ uses prepared notes or generates them and updates package.json
+   │    ├─ MELLON_PREBUILT=1 skips rebuilding in prepare step
+   │    ├─ publishes the GitHub Release with all installers attached
+   │    └─ commits any remaining version and changelog changes with [skip ci]
    │
    └─ done
 ```
 
-Config lives in three files:
+**Release configuration**
 
 | File | Purpose |
 | --- | --- |
-| `.releaserc.json` | Plugin order, changelog format, artifact globs |
-| `.github/workflows/release.yml` | Trigger, gate, permissions, caching |
-| `electron-builder.yml` | What goes in the app, Linux targets, artifact naming |
+| `.releaserc.json` | Plugin order, changelog format, cross-platform artifact globs |
+| `scripts/release-plan.mjs` | Selects the release version before installers are built |
+| `scripts/release-notes.mjs` | Uses a matching prepared `CHANGELOG.md` entry or generates notes from commits |
+| `scripts/release-prepare.mjs` | Prepare hook: local build+package, or skip when `MELLON_PREBUILT=1` |
+| `.github/workflows/release.yml` | Trigger, Linux/macOS/Windows build matrix, artifact handoff, permissions |
+| `electron-builder.yml` | App contents, Linux AppImage/deb, macOS dmg/zip, Windows NSIS targets |
+
+The release matrix requires macOS and Windows signing credentials. Configure
+Apple notarization credentials for notarized macOS builds.
+
+| Secret | Platform | Notes |
+| --- | --- | --- |
+| `MAC_CERTS_P12` / `MAC_CERTS_PASSWORD` | macOS | Base64 Developer ID Application `.p12` + password (`CSC_LINK`/`CSC_KEY_PASSWORD`) |
+| `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` | macOS | Notarization credentials |
+| `WIN_CERTS_PFX` / `WIN_CERTS_PASSWORD` | Windows | Base64 code-signing `.pfx` + password |
 
 The toolchain is pinned to Node 20-compatible majors (semantic-release 24.x and
 its matching `@semantic-release/*` plugins) so the release job runs on the same
@@ -41,36 +58,44 @@ Node version the app supports.
 
 ## Packaging layout
 
-`next.config.ts` sets `output: "standalone"`, so `pnpm build` emits a
-self-contained server at `.next/standalone/server.js` (traced `node_modules`
-plus copied `.next/static`, `public/`, and `CHANGELOG.md` via
-`scripts/postbuild-standalone.mjs`). The Electron shell runs that server in
-production and `next dev` in development. Only `.next/standalone`, `electron/`,
-and `package.json` go into the installer; the repo's full `node_modules` never
-does.
+With `output: "standalone"` in `next.config.ts`, `pnpm build` writes the
+production server to `.next/standalone/server.js`. Next.js traces the
+dependencies the server needs in `node_modules`. Then `scripts/postbuild-standalone.mjs` copies
+`.next/static`, `public/`, `CHANGELOG.md`, `acp.config.json`, the `sql.js-fts5`
+WebAssembly fallback, and the WebSocket bridge (dereferencing `ws` symlinks),
+and bundles `electron-updater` into `.next/standalone/electron-updater.cjs`.
 
-`asar` is deliberately off: Next writes runtime caches next to `.next`, which
-fails inside a read-only archive.
+Electron runs the standalone server in production and `next dev` in
+development. The installer includes only `.next/standalone`, `electron/`, and
+`package.json`. The installer leaves out the rest of the repository's
+`node_modules` directory.
 
-## Commit messages drive everything
+On macOS, `build/entitlements.mac.plist` sets the Hardened Runtime permissions
+for JIT compilation and library validation that Electron and its ACP agents
+need.
 
-Versions come from [Conventional Commits](https://www.conventionalcommits.org/).
-The subject line is the only thing that matters:
+Mellon disables `asar` because Next.js writes caches beside `.next` at runtime.
+Those writes would fail inside a read-only archive.
+
+## How commits determine the version
+
+The release analyzer reads [Conventional Commits](https://www.conventionalcommits.org/).
+It uses the subject line to select the version bump and also recognizes a
+breaking change in the footer.
 
 | Commit | Release | Example |
 | --- | --- | --- |
 | `feat: ...` | minor (`0.1.0` → `0.2.0`) | `feat: add per-track token budgets` |
 | `fix: ...` | patch (`0.2.0` → `0.2.1`) | `fix: keep ACP session alive on retry` |
 | `perf: ...` | patch | `perf: cache binary probes for 60s` |
-| `feat!: ...` or `BREAKING CHANGE:` footer | minor while `0.x`, major after `1.0` | `feat!: drop legacy provider config` |
+| `feat!: ...` or `BREAKING CHANGE:` footer | major | `feat!: drop legacy provider config` |
 | `chore:`, `docs:`, `style:`, `test:`, `refactor:`, `ci:` | **no release** | `chore: bump deps` |
 
-A commit that does not parse as conventional is ignored by the analyzer, so a
-typo means a skipped release rather than a wrong one. The fix is to amend and
-push again.
+The analyzer ignores commits it can't parse. If a typo causes it to skip
+a release, amend the commit and push again.
 
-Scopes are optional but show up in the changelog: `feat(acp): ...` becomes
-`**acp:** ...` in the release notes.
+Optional scopes appear in the changelog. For example, `feat(acp): ...`
+becomes `**acp:** ...` in the release notes.
 
 ## What a release produces
 
@@ -79,31 +104,35 @@ Scopes are optional but show up in the changelog: `feat(acp): ...` becomes
 - GitHub Release `vX.Y.Z` with:
   - `Mellon-X.Y.Z-x86_64.AppImage` (portable Linux build)
   - `Mellon-X.Y.Z-amd64.deb` (Debian/Ubuntu package)
-- A follow-up commit `chore(release): X.Y.Z [skip ci]` that writes the changelog
+  - `Mellon-X.Y.Z-<arch>.dmg` / `-mac.zip` (macOS)
+  - `Mellon-Setup-X.Y.Z-<arch>.exe` (Windows NSIS installer)
+  - `latest-linux.yml`, `latest-mac.yml`, `latest.yml` (electron-updater feeds)
+- If release files changed, a follow-up commit `chore(release): X.Y.Z [skip ci]` that writes the changelog
   and version back to `main`. `[skip ci]` stops it from re-triggering the workflow.
 
-The app reads `CHANGELOG.md` at runtime through `GET /api/release`, so
-**Settings → Tools & Info → About Mellon** shows the installed version and
-release notes without a network call.
+**Settings → System & About → About Mellon** shows the installed version and
+release notes offline. The app reads `CHANGELOG.md` through `GET /api/release`.
 
-## First release
+Shortly after launch, packaged builds use `electron-updater` to check the
+GitHub release feed. Settings offers **Check for update** and **Restart to
+update**. Development builds don't support automatic updates.
 
-The release workflow needs a tag before the first release commit. Without one,
-semantic-release may choose `1.0.0` for the first feature commit. To make the
-first feature release `0.1.0`, use the current `main` commit as a `v0.0.0`
-baseline, then create and push a feature commit:
+## Preparing a release
 
-```bash
-git tag -a v0.0.0 -m "Release baseline"
-git push origin v0.0.0
-# Commit the release changes with a Conventional Commit subject, then:
-git push origin main
-```
+1. Check the commits since the latest tag and run `pnpm release:dry` to confirm
+   the next version.
+2. For a curated release, update `package.json` and add a matching linked
+   version heading to `CHANGELOG.md` before building. Use the same heading
+   format as the previous release. The app bundles this file at build time.
+3. Commit the changes, push to `main`, and wait for CI. Run **release** in
+   GitHub Actions. Let semantic-release create the tag.
+4. Check the installers, update feeds, and release notes on GitHub. Users
+   upgrading from 0.1.0 need to install 0.2.0 manually.
 
-Then run the **release** workflow from the Actions tab on `main`. The first
-`feat:` commit after `v0.0.0` produces `v0.1.0`. Let semantic-release create
-that release tag. Do not create `v0.1.0` yourself before the workflow runs,
-because the workflow would find no unreleased commits.
+`scripts/release-notes.mjs` uses the matching changelog entry for GitHub
+and skips inserting a duplicate. Without a matching entry, semantic-release
+generates notes from commits after packaging. Those generated notes won't
+appear in the already built installers.
 
 ## Local workflow
 
@@ -117,21 +146,22 @@ pnpm release:dry               # semantic-release --dry-run: prints the version 
 `pnpm release:dry` needs `GH_TOKEN` in the environment and a clean checkout on
 `main`. It makes no changes and publishes nothing.
 
-Test the packaged app the same way a user would:
+Run the packaged Linux AppImage locally.
 
 ```bash
 ./release/Mellon-*-x86_64.AppImage --no-sandbox
 ```
 
-On distros that restrict unprivileged user namespaces (Ubuntu 24.04+ with
-AppArmor), Electron's sandbox fails to initialize and the AppImage exits with a
-`chrome-sandbox` error. `--no-sandbox` works around it; the `.deb` installs a
-`chrome-sandbox` helper that does not need the flag.
+On distributions that restrict unprivileged user namespaces, such as Ubuntu
+24.04+ with AppArmor, Electron's sandbox fails to initialize. The AppImage
+exits with a `chrome-sandbox` error. The `--no-sandbox` flag works around the
+error by disabling the sandbox. The `.deb` installs a `chrome-sandbox` helper
+so you can run without that flag.
 
 ## Switching cadence
 
-**Release every commit, even chores.** Add a catch-all rule to the analyzer in
-`.releaserc.json`:
+To release every commit, including chores, add a catch-all rule to the
+analyzer in `.releaserc.json`.
 
 ```json
 ["@semantic-release/commit-analyzer", {
@@ -144,13 +174,13 @@ AppArmor), Electron's sandbox fails to initialize and the AppImage exits with a
 }]
 ```
 
-Every push then bumps a patch at minimum, so `main` always has a matching
-release. Expect a lot of `0.x.y` tags and a noisy releases page.
+With this rule, every push qualifies for at least a patch release. Running
+the workflow on each push gives every revision of `main` a matching release
+and adds frequent `0.x.y` tags to the releases page.
 
-**Release only on tags.** This workflow uses semantic-release to create tags.
-Do not trigger it on the tags it creates. To switch to a manually tagged
-workflow, replace semantic-release with a build-and-publish job that consumes
-the pushed tag.
+To release only on manual tags, replace semantic-release with a job that
+builds and publishes the pushed tag. The current workflow creates its own
+tags. Don't configure those tags to trigger it again.
 
 ## Rolling back a bad release
 
@@ -159,16 +189,15 @@ gh release delete v0.2.1 --yes --cleanup-tag   # drop the release and its tag
 git revert <release-commit>                     # restore the previous version
 ```
 
-Then fix forward with a `fix:` commit. Never move a published tag: anyone who
-already downloaded the artifact keeps it, and the changelog would lie.
+Publish the correction in a `fix:` commit. Never move a published tag.
+People who downloaded the original build would have a different artifact
+under the same version, and the changelog would no longer match it.
 
 ## Known gaps
 
-- **Linux only.** macOS and Windows targets need signing certificates and
-  notarization secrets; add them to `electron-builder.yml` and the workflow when
-  that becomes relevant.
-- **No automatic updates.** The app can check GitHub Releases from Settings, but
-  it does not download or install updates. Add `electron-updater` if you want
-  in-place updates.
-- **No commitlint gate.** Convention is enforced by consequence, not by a hook:
-  a malformed subject silently produces no release.
+- The macOS and Windows jobs require signing certificates. Apple notarization
+  is optional. macOS Gatekeeper and Windows SmartScreen warn users about
+  unsigned installers.
+- There is no commitlint hook. A malformed subject can silently skip a release.
+- React Compiler is experimental. Run `pnpm perf` after dependency or
+  component changes to catch regressions.

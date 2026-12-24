@@ -7,9 +7,15 @@
       "label": "Antigravity (agy acp)",
       "shortLabel": "Antigravity",
       "command": "agy",
-      "args": ["acp"],
+      "args": [
+        "acp"
+      ],
       "transport": "stdio",
-      "modes": ["default", "plan", "accept-edits"],
+      "modes": [
+        "default",
+        "plan",
+        "accept-edits"
+      ],
       "accent": "#2563eb",
       "description": "Google Antigravity CLI over Agent Client Protocol (stdio)."
     },
@@ -20,7 +26,11 @@
       "command": "claude-agent-acp",
       "args": [],
       "transport": "stdio",
-      "modes": ["default", "plan", "accept-edits"],
+      "modes": [
+        "default",
+        "plan",
+        "accept-edits"
+      ],
       "accent": "#d97757",
       "description": "Anthropic Claude Code over the official ACP adapter."
     },
@@ -31,7 +41,11 @@
       "command": "codex-acp",
       "args": [],
       "transport": "stdio",
-      "modes": ["default", "plan", "accept-edits"],
+      "modes": [
+        "default",
+        "plan",
+        "accept-edits"
+      ],
       "accent": "#10a37f",
       "description": "OpenAI Codex CLI over the official ACP adapter."
     },
@@ -40,9 +54,15 @@
       "label": "OpenCode (opencode acp)",
       "shortLabel": "OpenCode",
       "command": "opencode",
-      "args": ["acp"],
+      "args": [
+        "acp"
+      ],
       "transport": "stdio",
-      "modes": ["default", "plan", "accept-edits"],
+      "modes": [
+        "default",
+        "plan",
+        "accept-edits"
+      ],
       "accent": "#0f766e",
       "description": "OpenCode local ACP server with multi-provider models and reasoning effort."
     },
@@ -51,12 +71,37 @@
       "label": "GitHub Copilot (copilot --acp)",
       "shortLabel": "Copilot",
       "command": "copilot",
-      "args": ["--acp"],
+      "args": [
+        "--acp"
+      ],
       "transport": "stdio",
       "tcpPort": 8080,
-      "modes": ["default", "plan", "accept-edits"],
+      "modes": [
+        "default",
+        "plan",
+        "accept-edits"
+      ],
       "accent": "#7c3aed",
       "description": "GitHub Copilot CLI running in ACP mode."
+    },
+    "replay": {
+      "id": "replay",
+      "label": "Replay Agent (dev-only fixtures)",
+      "shortLabel": "Replay",
+      "command": "node",
+      "args": [
+        "scripts/dev-replay-agent.mjs"
+      ],
+      "transport": "stdio",
+      "modes": [
+        "default",
+        "plan"
+      ],
+      "accent": "#64748b",
+      "description": "Deterministic zero-cost ACP fixture agent for UI and streaming development/testing."
     }
-  }
+  },
+  "devAgents": [
+    "replay"
+  ]
 }

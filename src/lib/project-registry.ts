@@ -1,9 +1,12 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { readJsonWithBackupFallback, writeFileAtomicSync } from "./fs-atomic";
+import { versionedJsonString, type SchemaKind } from "./store-schema";
+import { backupFile, getMellonHome } from "./backup";
 
-const REGISTRY_DIR = path.join(os.homedir(), ".mellon");
-const REGISTRY_FILE = path.join(REGISTRY_DIR, "projects.json");
+function registryFile(): string {
+  return path.join(getMellonHome(), "projects.json");
+}
 
 function safeRealpath(dirPath: string): string | null {
   try {
@@ -21,27 +24,68 @@ function isFilesystemRoot(dirPath: string): boolean {
   return dirPath === parsed.root;
 }
 
+const PROJECTS_SCHEMA_VERSION = 1;
+
+function migrateProjectsDocument(raw: unknown): { paths: string[]; migrated: boolean; fromVersion: number } {
+  const record =
+    raw && typeof raw === "object" ? ({ ...(raw as Record<string, unknown>) } as Record<string, unknown>) : {};
+  const rawVersion = record.version;
+  const version =
+    typeof rawVersion === "number" && Number.isFinite(rawVersion) && rawVersion >= 0
+      ? Math.floor(rawVersion)
+      : 0;
+  if (version > PROJECTS_SCHEMA_VERSION) {
+    throw new Error(
+      `Unsupported projects schema version ${version} (this build supports up to v${PROJECTS_SCHEMA_VERSION}).`,
+    );
+  }
+  const paths = Array.isArray(record.paths)
+    ? record.paths.filter((p): p is string => typeof p === "string" && p.length > 0)
+    : [];
+  return { paths, migrated: version < PROJECTS_SCHEMA_VERSION, fromVersion: version };
+}
+
 function readRegisteredPaths(): string[] {
   try {
-    if (!fs.existsSync(REGISTRY_FILE)) return [];
-    const raw = JSON.parse(fs.readFileSync(REGISTRY_FILE, "utf8")) as {
-      paths?: unknown;
-    };
-    if (!Array.isArray(raw.paths)) return [];
-    return raw.paths.filter((p): p is string => typeof p === "string" && p.length > 0);
+    const file = registryFile();
+    const raw = readJsonWithBackupFallback<unknown>(file);
+    if (raw === null || raw === undefined) return [];
+    const migrated = migrateProjectsDocument(raw);
+    if (migrated.migrated) {
+      backupFile(
+        file,
+        migrated.fromVersion === 0 ? "pre-migrate-legacy" : `pre-migrate-v${migrated.fromVersion}`,
+      );
+      writeRegisteredPathsInternal(migrated.paths);
+    }
+    return migrated.paths;
   } catch {
     return [];
   }
 }
 
-function writeRegisteredPaths(paths: string[]): void {
-  fs.mkdirSync(REGISTRY_DIR, { recursive: true });
+function writeRegisteredPathsInternal(paths: string[]): void {
   const unique = Array.from(new Set(paths));
-  fs.writeFileSync(
-    REGISTRY_FILE,
-    `${JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), paths: unique }, null, 2)}\n`,
-    "utf8",
+  const file = registryFile();
+  const kind: SchemaKind = "projects";
+  writeFileAtomicSync(
+    file,
+    versionedJsonString(kind, {
+      updatedAt: new Date().toISOString(),
+      paths: unique,
+    }),
+    { backup: true },
   );
+}
+
+function writeRegisteredPaths(paths: string[]): void {
+  // Refuse to overwrite a store written by a newer build.
+  const file = registryFile();
+  const raw = readJsonWithBackupFallback<unknown>(file);
+  if (raw !== null && raw !== undefined) {
+    migrateProjectsDocument(raw);
+  }
+  writeRegisteredPathsInternal(paths);
 }
 
 /**
@@ -56,10 +100,14 @@ export function registerProjectPath(dirPath: string): string | null {
     try {
       writeRegisteredPaths([...existing, real]);
     } catch {
-      // ignore disk errors if home dir is read-only
+      // ignore disk errors if home dir is read-only or store is from a newer build
     }
   }
   return real;
+}
+
+export function listRegisteredProjectPaths(): string[] {
+  return readRegisteredPaths();
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   type LiveToolEvent,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
+import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 import type { AcpConfigOptionValue, AcpSessionInfo } from "./protocol";
 
 const OPENCODE_PREFERRED_PREFIXES = [
@@ -57,11 +58,14 @@ function normalizeOpenCodeToolEvent(
   return base;
 }
 
-const OPENCODE_HOOKS: AcpProviderHooks = {
+export const OPENCODE_HOOKS: AcpProviderHooks = {
   alwaysSetModel: false,
   normalizeToolEvent: normalizeOpenCodeToolEvent,
+  normalizeSessionInfo: normalizeOpenCodeSessionInfo,
+  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
+    defaultEstimateTurnCostUsd("opencode", model, inputTokens, outputTokens),
 };
 
-export function getOpenCodeRuntime(cwd: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("opencode", cwd, OPENCODE_HOOKS);
+export function getOpenCodeRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
+  return getPersistentAcpRuntime("opencode", cwd, OPENCODE_HOOKS, trackId);
 }

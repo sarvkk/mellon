@@ -12,7 +12,7 @@ export function SpotlightCard({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-lg border border-line bg-panel transition-colors hover:border-line-strong",
+        "relative overflow-hidden rounded-lg border border-line bg-panel transition-colors hover:border-line-strong motion-reduce:transition-none",
         className,
       )}
     >

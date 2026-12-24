@@ -1,19 +1,46 @@
+# Changelog
+
+See [the release guide](docs/releases.md) for versioning and packaging.
+
+## [0.2.0](https://github.com/sarvkk/mellon/compare/v0.1.0...v0.2.0)
+
+### Upgrading from 0.1.0
+
+- Install 0.2.0 manually. The desktop updater ships with this release and can handle future updates on supported installations.
+- Back up your workspace before upgrading. Mellon imports tracks and drafts from browser storage and project history into a local SQLite database. It remembers deletions so old tracks stay deleted after restart.
+
+### Study workspace
+
+- Reconnect to a running turn after a refresh. If the server stopped, reopen the saved output and continue with a new prompt.
+- Transfer a workspace to another machine, restore a database backup, or revert project changes using checkpoints.
+- Review concepts when they're due. Mellon adjusts the interval after each review and looks for evidence that you can apply a concept to a new example before marking it mastered.
+- Added `/crucible` learning mode and skill for day-zero adversarial reinvention (`v0 -> vK` kill traces before canonical terminology).
+- Render workspace and agent-generated local images inline via `/api/media`, and mark them up in the built-in Image Annotator to send back to the composer.
+- Stash and pop draft messages in the composer with `Cmd/Ctrl+S`.
+- Search track titles, prompts, answers, notes, and concepts with `Cmd/Ctrl+K`. SQLite FTS5 indexes changes as you save.
+- Filter tracks with `Cmd/Ctrl+Shift+F`, navigate results with the keyboard, and pin tracks to keep them at the top.
+- Resize the sidebar with the keyboard, use the navigation drawer on small screens, and start a track from a centered composer.
+- Set **Ocean** (light) as the default appearance preset, preview all seven presets, follow the system light or dark setting, and pick installed system fonts or upload custom `.woff2`/`.woff`/`.ttf`/`.otf` reading fonts.
+
+### Agents and tools
+
+- Hand work off between agents, override agent commands in Settings, and run Linux agents through WSL on Windows.
+- Inspect ACP v2 subagent and background shell events and check memory use by runtime.
+- Connect MCP clients to `/api/mcp`. The gateway defaults to read-only plan mode.
+
+### Desktop and maintenance
+
+- Added Linux, macOS, and Windows packaging to the release workflow (with bundled `electron-updater` and prepared release notes support), native desktop notifications, update download progress, and **Restart to update**.
+- Desktop sessions use a per-launch token. Remote clients can pair through a one-time visit to the token URL.
+- Mellon moves saved provider keys out of browser storage into the OS keychain or an AES-256-GCM encrypted file.
+- Copy diagnostics from Settings and inspect rolling logs when troubleshooting.
+- Enabled React Compiler and added Playwright tests, an Electron smoke test, and performance measurements.
+
 ## [0.1.0](https://github.com/sarvkk/mellon/compare/v0.0.0...v0.1.0) (2026-12-22)
 
 ### Features
 
-* add learning profile and knowledge graph ([1c6cb32](https://github.com/sarvkk/mellon/commit/1c6cb32b558cf310e283707d53f93d7f411ea996))
-
-# Changelog
-
-All notable changes to Mellon are documented here. Entries are generated from
-commit messages on `main` by semantic-release; see [docs/releases.md](docs/releases.md)
-for the commit convention and pipeline.
-
-## 0.1.0 (2026-12-22)
-
-### Features
-
+- Added learning profile and knowledge graph ([1c6cb32](https://github.com/sarvkk/mellon/commit/1c6cb32b558cf310e283707d53f93d7f411ea996))
 - Agentic learning workbench with Socratic (`/explain`), roadmap (`/plan`), Feynman teach-back (`/feynman`), active recall (`/quiz`), and runnable code (`/code`) modes
 - ACP v1 runtime support for Antigravity, Claude Code, Codex, OpenCode, and GitHub Copilot, plus local (Ollama, llama.cpp, LM Studio) and hosted HTTP providers (OpenRouter, OpenAI, Anthropic)
 - Guided 4-step first-run onboarding walkthrough with editable Learner Profile and personalized tutoring system prompt (injected into HTTP and ACP sessions)

@@ -8,6 +8,9 @@ import {
   type HttpProviderConfig,
 } from "@/lib/llm/providers";
 import { isAllowedProjectPath } from "@/lib/project-registry";
+import { hydrateProviderConfig } from "@/lib/secrets";
+import { parseJsonBody, parseQuery } from "@/lib/wire-server";
+import { acpModelsPostSchema, acpModelsQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,15 +42,20 @@ function toHttpSessionInfo(
 }
 
 export async function GET(req: NextRequest) {
-  const rawAgent = req.nextUrl.searchParams.get("agentId") as AcpAgentId | null;
+  const parsed = parseQuery(req, acpModelsQuerySchema);
+  if (!parsed.ok) return parsed.response;
+  const rawAgent = parsed.data.agentId as AcpAgentId | undefined;
   const agentId: AcpAgentId = rawAgent && VALID_AGENTS.has(rawAgent) ? rawAgent : "agy";
-  const cwd = req.nextUrl.searchParams.get("cwd") || undefined;
+  const cwd = parsed.data.cwd || undefined;
   if (cwd && !isAllowedProjectPath(cwd)) {
     return NextResponse.json({ error: "Project directory is not registered." }, { status: 403 });
   }
 
   if (isHttpAgentId(agentId)) {
-    const result = await probeHttpProviderModels(agentId, DEFAULT_HTTP_PROVIDERS[agentId]);
+    const result = await probeHttpProviderModels(
+      agentId,
+      hydrateProviderConfig(agentId, DEFAULT_HTTP_PROVIDERS[agentId]),
+    );
     return NextResponse.json({
       agentId,
       session: toHttpSessionInfo(agentId, result.models),
@@ -71,21 +79,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: {
-    agentId?: AcpAgentId;
-    providerConfig?: HttpProviderConfig;
-  };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, acpModelsPostSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   const agentId = body.agentId;
-  if (!agentId || !isHttpAgentId(agentId)) {
+  if (!isHttpAgentId(agentId)) {
     return NextResponse.json({ error: "POST /api/acp/models is only for local/api HTTP providers" }, { status: 400 });
   }
 
-  const config = body.providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId];
+  const config: HttpProviderConfig = hydrateProviderConfig(
+    agentId,
+    body.providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId],
+  );
   const result = await probeHttpProviderModels(agentId, config);
   return NextResponse.json({
     agentId,

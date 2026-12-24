@@ -1,0 +1,424 @@
+"use client";
+
+import * as React from "react";
+import { THEME_CHANGE_EVENT, THEME_PRESETS } from "@/lib/theme-presets";
+
+const STORAGE_KEY = "mellon-theme";
+const LEGACY_STORAGE_KEY = "learnharness-theme";
+const PRESET_STORAGE_KEY = "mellon-preset";
+const CONTRAST_STORAGE_KEY = "mellon-contrast";
+const GLASS_STORAGE_KEY = "mellon-glass";
+const CHAT_WIDTH_STORAGE_KEY = "mellon-chat-width";
+const INTERFACE_SIZE_STORAGE_KEY = "mellon-interface-size";
+const MONO_SIZE_STORAGE_KEY = "mellon-mono-size";
+const WORD_WRAP_STORAGE_KEY = "mellon-word-wrap";
+const RADIUS_STORAGE_KEY = "mellon-radius";
+const DENSITY_STORAGE_KEY = "mellon-density";
+const READING_FONT_STORAGE_KEY = "mellon-reading-font";
+const CUSTOM_READING_FONT_STORAGE_KEY = "mellon-custom-reading-font";
+const SHOW_MINIMAP_STORAGE_KEY = "mellon-show-minimap";
+const REDUCE_MOTION_STORAGE_KEY = "mellon-reduce-motion";
+const CUSTOM_THEMES_STORAGE_KEY = "mellon-custom-themes";
+
+export type ThemeMode = "system" | "dark" | "light";
+export type CornerRadiusOption = "preset" | "sharp" | "balanced" | "rounded";
+export type ReadingDensity = "compact" | "comfortable" | "spacious";
+export type ReadingFont = "sans" | "system" | "serif" | "charter" | "mono" | "custom";
+
+const RADIUS_VALUES: Record<Exclude<CornerRadiusOption, "preset">, string> = {
+  sharp: "0.25rem",
+  balanced: "0.5rem",
+  rounded: "0.85rem",
+};
+
+const READING_FONT_VALUES: Record<Exclude<ReadingFont, "custom">, string> = {
+  sans: "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif",
+  system: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  serif: "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif",
+  charter: "Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif",
+  mono: "var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace",
+};
+
+const GENERIC_FONT_FAMILIES = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-sans-serif",
+  "ui-serif",
+  "ui-monospace",
+  "ui-rounded",
+]);
+
+function quoteFontStack(raw: string): string {
+  return raw
+    .split(",")
+    .map((part) => part.trim().replace(/[;{}]/g, ""))
+    .filter(Boolean)
+    .map((part) => {
+      if (
+        (part.startsWith('"') && part.endsWith('"')) ||
+        (part.startsWith("'") && part.endsWith("'")) ||
+        GENERIC_FONT_FAMILIES.has(part.toLowerCase()) ||
+        part.startsWith("var(")
+      ) {
+        return part;
+      }
+      return `"${part.replace(/"/g, "")}"`;
+    })
+    .join(", ");
+}
+
+export function resolveReadingFontCss(font: ReadingFont, customFont: string): string {
+  if (font === "custom") {
+    const cleaned = quoteFontStack(customFont);
+    if (cleaned) return `${cleaned}, var(--font-geist-sans), system-ui, sans-serif`;
+    return READING_FONT_VALUES.sans;
+  }
+  return READING_FONT_VALUES[font];
+}
+
+function readEnum<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const stored = window.localStorage.getItem(key) as T | null;
+    if (stored && allowed.includes(stored)) return stored;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+export interface CustomTheme {
+  id: string;
+  label: string;
+  canvas: string;
+  surface: string;
+  brand: string;
+  foreground: string;
+  sidebar: string;
+}
+
+function applyTheme(mode: ThemeMode, dark: boolean) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", dark);
+  root.style.colorScheme = dark ? "dark" : "light";
+  try {
+    window.localStorage.setItem(STORAGE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+function readTheme(): ThemeMode {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (stored === "system" || stored === "dark" || stored === "light") return stored;
+  } catch {
+    // ignore
+  }
+  return "light";
+}
+
+function readPreset(): string {
+  try {
+    const stored = window.localStorage.getItem(PRESET_STORAGE_KEY);
+    if (stored && (stored.startsWith("custom:") || THEME_PRESETS.some(t => t.id === stored))) return stored;
+  } catch {
+    // ignore
+  }
+  return "ocean";
+}
+
+function readNumber(key: string, fallback: number) {
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (stored === null || stored.trim() === "") return fallback;
+    const value = Number(stored);
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readBoolean(key: string, fallback: boolean) {
+  try {
+    const stored = window.localStorage.getItem(key);
+    return stored === null ? fallback : stored === "true";
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Extracted from SettingsSheet.tsx: theme mode, preset, custom themes, and typography state management.
+ */
+export function useThemeManagement() {
+  const [themeMode, setThemeMode] = React.useState<ThemeMode>(readTheme);
+  const [themePreset, setThemePreset] = React.useState<string>(readPreset);
+  const [customThemes, setCustomThemes] = React.useState<CustomTheme[]>(() => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY) || "[]");
+      return Array.isArray(parsed) ? (parsed as CustomTheme[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [createThemeOpen, setCreateThemeOpen] = React.useState(false);
+  const [themeName, setThemeName] = React.useState("");
+  const [themeCanvas, setThemeCanvas] = React.useState("#151513");
+  const [themeSurface, setThemeSurface] = React.useState("#1c1c19");
+  const [themeSidebar, setThemeSidebar] = React.useState("#171715");
+  const [themeBrand, setThemeBrand] = React.useState("#c9a86a");
+  const [themeForeground, setThemeForeground] = React.useState("#ebe8de");
+  const [contrast, setContrast] = React.useState(() => readNumber(CONTRAST_STORAGE_KEY, 70));
+  const [glassOpacity, setGlassOpacity] = React.useState(() => readNumber(GLASS_STORAGE_KEY, 59));
+  const [cornerRadius, setCornerRadius] = React.useState<CornerRadiusOption>(() =>
+    readEnum(RADIUS_STORAGE_KEY, ["preset", "sharp", "balanced", "rounded"] as const, "rounded"),
+  );
+  const [density, setDensity] = React.useState<ReadingDensity>(() =>
+    readEnum(DENSITY_STORAGE_KEY, ["compact", "comfortable", "spacious"] as const, "comfortable"),
+  );
+  const [readingFont, setReadingFont] = React.useState<ReadingFont>(() =>
+    readEnum(
+      READING_FONT_STORAGE_KEY,
+      ["sans", "system", "serif", "charter", "mono", "custom"] as const,
+      "system",
+    ),
+  );
+  const [customReadingFont, setCustomReadingFont] = React.useState(() => {
+    try {
+      return window.localStorage.getItem(CUSTOM_READING_FONT_STORAGE_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [showMinimap, setShowMinimap] = React.useState(() => readBoolean(SHOW_MINIMAP_STORAGE_KEY, true));
+  const [reduceMotion, setReduceMotion] = React.useState(() => readBoolean(REDUCE_MOTION_STORAGE_KEY, false));
+  const [chatWidth, setChatWidth] = React.useState(() => {
+    try {
+      const stored = window.localStorage.getItem(CHAT_WIDTH_STORAGE_KEY);
+      // "760" was the old default (before Compact existed); map it to the new default.
+      // "1120" was the old Full cap.
+      if (!stored || stored === "1120") return "full";
+      if (stored === "760") return "900";
+      return stored;
+    } catch {
+      return "full";
+    }
+  });
+  const [interfaceSize, setInterfaceSize] = React.useState(() => readNumber(INTERFACE_SIZE_STORAGE_KEY, 16));
+  const [monoSize, setMonoSize] = React.useState(() => readNumber(MONO_SIZE_STORAGE_KEY, 13));
+  const [wordWrap, setWordWrap] = React.useState(() => readBoolean(WORD_WRAP_STORAGE_KEY, true));
+
+  // Stay in sync with Alt+T quick toggle
+  React.useEffect(() => {
+    const onExternalTheme = (event: Event) => {
+      const mode = (event as CustomEvent<ThemeMode>).detail;
+      if (mode === "dark" || mode === "light" || mode === "system") setThemeMode(mode);
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onExternalTheme);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onExternalTheme);
+  }, []);
+
+  const [systemDark, setSystemDark] = React.useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  React.useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setSystemDark(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const resolvedDark = themeMode === "system" ? systemDark : themeMode === "dark";
+
+  // Apply theme, preset, and typography settings to DOM
+  React.useEffect(() => {
+    applyTheme(themeMode, resolvedDark);
+    const root = document.documentElement;
+    const customTheme = customThemes.find((theme) => theme.id === themePreset);
+    root.dataset.theme = customTheme || THEME_PRESETS.some(t => t.id === themePreset) ? themePreset : "ocean";
+    const overrides = {
+      "--bg": customTheme?.canvas,
+      "--surface": customTheme?.surface,
+      "--fg": customTheme?.foreground,
+      "--brand": customTheme?.brand,
+      "--brand-contrast": customTheme?.canvas,
+      "--sidebar": customTheme?.sidebar,
+    };
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value) root.style.setProperty(key, value);
+      else root.style.removeProperty(key);
+    }
+    root.style.setProperty("--chat-width", chatWidth === "full" ? "100%" : `${chatWidth}px`);
+    root.style.fontSize = `${interfaceSize}px`;
+    root.style.setProperty("--interface-size", `${interfaceSize}px`);
+    root.style.setProperty("--mono-size", `${monoSize}px`);
+    root.style.setProperty("--glass-opacity", `${glassOpacity / 100}`);
+    root.style.setProperty("--contrast-target", contrast < 100 ? "var(--bg)" : "var(--fg)");
+    root.style.setProperty("--contrast-mix", `${Math.abs(contrast - 100)}%`);
+    root.style.setProperty("--code-wrap", wordWrap ? "pre-wrap" : "pre");
+    if (cornerRadius === "preset") {
+      root.style.removeProperty("--radius");
+    } else {
+      root.style.setProperty("--radius", RADIUS_VALUES[cornerRadius]);
+    }
+    root.dataset.density = density;
+    root.style.setProperty("--font-reading", resolveReadingFontCss(readingFont, customReadingFont));
+    if (showMinimap) delete root.dataset.hideMinimap;
+    else root.dataset.hideMinimap = "true";
+    if (reduceMotion) root.dataset.reduceMotion = "true";
+    else delete root.dataset.reduceMotion;
+
+    try {
+      window.localStorage.setItem(PRESET_STORAGE_KEY, themePreset);
+      window.localStorage.setItem(CONTRAST_STORAGE_KEY, String(contrast));
+      window.localStorage.setItem(GLASS_STORAGE_KEY, String(glassOpacity));
+      window.localStorage.setItem(CHAT_WIDTH_STORAGE_KEY, chatWidth);
+      window.localStorage.setItem(INTERFACE_SIZE_STORAGE_KEY, String(interfaceSize));
+      window.localStorage.setItem(MONO_SIZE_STORAGE_KEY, String(monoSize));
+      window.localStorage.setItem(WORD_WRAP_STORAGE_KEY, String(wordWrap));
+      window.localStorage.setItem(RADIUS_STORAGE_KEY, cornerRadius);
+      window.localStorage.setItem(DENSITY_STORAGE_KEY, density);
+      window.localStorage.setItem(READING_FONT_STORAGE_KEY, readingFont);
+      window.localStorage.setItem(CUSTOM_READING_FONT_STORAGE_KEY, customReadingFont);
+      window.localStorage.setItem(SHOW_MINIMAP_STORAGE_KEY, String(showMinimap));
+      window.localStorage.setItem(REDUCE_MOTION_STORAGE_KEY, String(reduceMotion));
+      window.localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, JSON.stringify(customThemes));
+    } catch {
+      // ignore
+    }
+  }, [themeMode, resolvedDark, themePreset, customThemes, contrast, glassOpacity, chatWidth, interfaceSize, monoSize, wordWrap, cornerRadius, density, readingFont, customReadingFont, showMinimap, reduceMotion]);
+
+  const openThemeCreator = React.useCallback(
+    (activePreset: string, presets: Array<{id: string; dark: any; light: any}>) => {
+      const activeCustom = customThemes.find((theme) => theme.id === activePreset);
+      const activeBuiltin = presets.find((preset) => preset.id === activePreset);
+      if (activeCustom) {
+        setThemeName(`${activeCustom.label} copy`);
+        setThemeCanvas(activeCustom.canvas);
+        setThemeSurface(activeCustom.surface);
+        setThemeSidebar(activeCustom.sidebar || activeCustom.surface);
+        setThemeBrand(activeCustom.brand);
+        setThemeForeground(activeCustom.foreground);
+      } else if (activeBuiltin) {
+        const palette = resolvedDark ? activeBuiltin.dark : activeBuiltin.light;
+        setThemeName("");
+        setThemeCanvas(palette.canvas);
+        setThemeSurface(palette.surface);
+        setThemeSidebar(palette.sidebar);
+        setThemeBrand(palette.brand);
+        setThemeForeground(palette.fg);
+      } else {
+        setThemeName("");
+      }
+      setCreateThemeOpen((prev) => !prev);
+    },
+    [customThemes, resolvedDark],
+  );
+
+  const createTheme = React.useCallback(() => {
+    const label = themeName.trim();
+    if (!label) return;
+    const id = `custom:${Date.now().toString(36)}`;
+    const theme: CustomTheme = {
+      id,
+      label,
+      canvas: themeCanvas,
+      surface: themeSurface,
+      brand: themeBrand,
+      foreground: themeForeground,
+      sidebar: themeSidebar,
+    };
+    setCustomThemes((current) => [...current, theme]);
+    setThemePreset(id);
+    setCreateThemeOpen(false);
+  }, [themeName, themeCanvas, themeSurface, themeSidebar, themeBrand, themeForeground]);
+
+  const deleteCustomTheme = React.useCallback(
+    (id: string) => {
+      setCustomThemes((current) => current.filter((theme) => theme.id !== id));
+      if (themePreset === id) setThemePreset("true-dark");
+    },
+    [themePreset],
+  );
+
+  const resetReadingDefaults = React.useCallback(() => {
+    setChatWidth("full");
+    setInterfaceSize(16);
+    setMonoSize(13);
+    setWordWrap(true);
+    setCornerRadius("rounded");
+    setDensity("comfortable");
+    setReadingFont("system");
+    setCustomReadingFont("");
+    setShowMinimap(true);
+    setReduceMotion(false);
+  }, []);
+
+  const readingIsCustom =
+    chatWidth !== "full" ||
+    interfaceSize !== 16 ||
+    monoSize !== 13 ||
+    !wordWrap ||
+    cornerRadius !== "rounded" ||
+    density !== "comfortable" ||
+    readingFont !== "system" ||
+    !showMinimap ||
+    reduceMotion;
+
+  return {
+    themeMode,
+    setThemeMode,
+    themePreset,
+    setThemePreset,
+    customThemes,
+    setCustomThemes,
+    createThemeOpen,
+    setCreateThemeOpen,
+    themeName,
+    setThemeName,
+    themeCanvas,
+    setThemeCanvas,
+    themeSurface,
+    setThemeSurface,
+    themeSidebar,
+    setThemeSidebar,
+    themeBrand,
+    setThemeBrand,
+    themeForeground,
+    setThemeForeground,
+    contrast,
+    setContrast,
+    glassOpacity,
+    setGlassOpacity,
+    cornerRadius,
+    setCornerRadius,
+    density,
+    setDensity,
+    readingFont,
+    setReadingFont,
+    customReadingFont,
+    setCustomReadingFont,
+    showMinimap,
+    setShowMinimap,
+    reduceMotion,
+    setReduceMotion,
+    chatWidth,
+    setChatWidth,
+    interfaceSize,
+    setInterfaceSize,
+    monoSize,
+    setMonoSize,
+    wordWrap,
+    setWordWrap,
+    resolvedDark,
+    openThemeCreator,
+    createTheme,
+    deleteCustomTheme,
+    resetReadingDefaults,
+    readingIsCustom,
+  };
+}

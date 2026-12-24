@@ -1,0 +1,78 @@
+"use client";
+
+import * as React from "react";
+import dynamic from "next/dynamic";
+import {PromptBar} from "@/components/beautiful-ui/PromptBar";
+import {TurnMinimap} from "@/components/harness/TurnMinimap";
+import {EmptyStudyState} from "./EmptyStudyState";
+import {WorkspacePromptBar} from "./WorkspacePromptBar";
+import type {WorkspaceShellContext} from "./workspace-types";
+
+const TurnList = dynamic(() => import("./TurnList").then((m) => m.TurnList), {
+  ssr: false,
+});
+
+export function WorkspaceFeed({
+  ctx,
+  feedScrollRef,
+  isNearBottom,
+  scrollToBottom,
+  scrollToTurn,
+  handleFeedScroll,
+  promptBar,
+}: {
+  ctx: WorkspaceShellContext;
+  feedScrollRef: React.RefObject<HTMLDivElement | null>;
+  isNearBottom: boolean;
+  scrollToBottom: (behavior?: ScrollBehavior) => void;
+  scrollToTurn: (turnId: string) => void;
+  handleFeedScroll: () => void;
+  promptBar: React.ComponentProps<typeof WorkspacePromptBar>["bar"];
+}) {
+  const turns = ctx.turns;
+  const promptDockRef = React.useRef<HTMLDivElement | null>(null);
+  const [promptDockHeight, setPromptDockHeight] = React.useState(0);
+
+  React.useEffect(() => {
+    const el = promptDockRef.current;
+    if (!el) return;
+    const update = () => setPromptDockHeight(Math.ceil(el.getBoundingClientRect().height));
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [turns.length === 0]);
+
+  if (!turns.length) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8">
+        <EmptyStudyState ctx={ctx}><PromptBar {...promptBar} /></EmptyStudyState>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      <TurnMinimap turns={turns} scrollRootRef={feedScrollRef} onJumpToTurn={scrollToTurn} />
+      <div ref={feedScrollRef} onScroll={handleFeedScroll} role="region" aria-label="Conversation" tabIndex={0} className="h-full overflow-y-auto">
+        <div
+          className="w-full px-4 pt-5 sm:px-8 sm:pt-8"
+          style={{
+            paddingBottom: Math.max(160, promptDockHeight + 16),
+          }}
+        >
+          <div className="mx-auto w-full" style={{ maxWidth: "var(--chat-width, 900px)" }}>
+            <TurnList ctx={ctx} />
+          </div>
+        </div>
+      </div>
+      <WorkspacePromptBar
+        bar={promptBar}
+        dockRef={promptDockRef}
+        showJump={!isNearBottom && turns.length > 0}
+        onJumpToLatest={() => scrollToBottom("smooth")}
+      />
+    </div>
+  );
+}
