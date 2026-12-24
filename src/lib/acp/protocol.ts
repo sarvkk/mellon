@@ -14,7 +14,7 @@ export const ACP_CLI_AGENT_IDS: AcpAgentId[] = ["agy", "claude", "codex", "openc
 
 export type AcpSessionMode = "default" | "plan" | "accept-edits";
 
-export type LearningMode = "explain" | "plan" | "feynman" | "quiz" | "code";
+export type LearningMode = "explain" | "plan" | "feynman" | "quiz" | "code" | "crucible";
 
 export interface AcpProviderCapabilities {
   /** Can switch models mid-session without restarting the runtime */

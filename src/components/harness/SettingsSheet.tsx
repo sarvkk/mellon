@@ -8,13 +8,11 @@ import {Button} from "@/components/ui/button";
 
 import {cn} from "@/lib/utils";
 import {ACP_AGENT_IDS} from "@/lib/acp/protocol";
-import {THEME_CHANGE_EVENT} from "./settings/useThemeManagement";
 import type {SettingsSection} from "./settings/settings-types";
 import {NAV_ITEMS} from "./settings/settings-constants";
 import {useSettingsSheetController, type SettingsSheetProps} from "./settings/useSettingsSheetController";
 
 export type {SettingsSection};
-export {THEME_CHANGE_EVENT};
 
 const ProfilePanel = React.lazy(() => import("./settings/ProfilePanel"));
 const AppearancePanel = React.lazy(() => import("./settings/AppearancePanel"));
@@ -38,22 +36,22 @@ export function SettingsSheet(props: SettingsSheetProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex h-[min(700px,86vh)] max-w-[880px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[880px] sm:flex-row"
+        className="flex h-[min(820px,90vh)] max-w-[1040px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1040px] sm:flex-row"
       >
         {/* Left Navigation Rail */}
-        <aside className="flex shrink-0 flex-col border-b border-line bg-sidebar sm:w-[208px] sm:border-r sm:border-b-0">
+        <aside className="flex shrink-0 flex-col border-b border-line bg-sidebar sm:w-[228px] sm:border-r sm:border-b-0">
           <div className="px-4 pt-4 pb-3">
-            <DialogTitle className="text-[14px] font-semibold tracking-tight text-ink">
+            <DialogTitle className="text-[15px] font-semibold tracking-tight text-ink">
               Settings
             </DialogTitle>
-            <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
+            <DialogDescription className="mt-0.5 text-[12px] text-dim">
               Mellon workspace
             </DialogDescription>
           </div>
 
           <nav
             aria-label="Settings sections"
-            className="flex gap-1 overflow-x-auto px-2.5 pb-2.5 sm:flex-1 sm:flex-col sm:overflow-visible sm:px-2.5 sm:pb-3"
+            className="flex gap-1 overflow-x-auto px-2.5 pb-2.5 sm:flex-1 sm:flex-col sm:overflow-visible sm:px-3 sm:pb-3"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -64,9 +62,9 @@ export function SettingsSheet(props: SettingsSheetProps) {
                   type="button"
                   onClick={() => setSection(item.id)}
                   className={cn(
-                    "flex shrink-0 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors",
+                    "flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
                     active
-                      ? "bg-panel-2 font-medium text-ink"
+                      ? "bg-sidebar-accent font-medium text-ink"
                       : "text-dim hover:bg-panel-2/60 hover:text-ink",
                   )}
                 >
@@ -91,7 +89,7 @@ export function SettingsSheet(props: SettingsSheetProps) {
 
           <div className="hidden border-t border-line px-4 py-3 sm:block">
             <div className="flex items-center justify-between text-[11px] text-dim">
-              <span className="font-mono">ACP v1</span>
+              <span>Mellon</span>
               <span className="capitalize">{themeState.themeMode}</span>
             </div>
           </div>
@@ -99,12 +97,12 @@ export function SettingsSheet(props: SettingsSheetProps) {
 
         {/* Right Content Pane */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
-          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4 pr-12">
+          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-7 py-4 pr-12">
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold tracking-tight text-ink">
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">
                 {activeNav.label}
               </h2>
-              <p className="mt-0.5 text-[12px] text-dim">{activeNav.description}</p>
+              <p className="mt-0.5 text-[12.5px] text-dim">{activeNav.description}</p>
             </div>
 
             {section === "agents" && (
@@ -134,7 +132,7 @@ export function SettingsSheet(props: SettingsSheetProps) {
             )}
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
             <React.Suspense
               fallback={
                 <div className="py-10 text-center text-[12px] text-dim">Loading settings…</div>

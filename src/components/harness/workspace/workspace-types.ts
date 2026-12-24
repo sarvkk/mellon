@@ -73,12 +73,15 @@ export interface WorkspaceShellContext {
   turns: HarnessTurn[];
   sessions: RuntimeSession[];
   turnsByTrack: Record<string, HarnessTurn[]>;
+  projects: ProjectSummary[];
   activeProject: ProjectSummary | null;
+  handleAddProject?: (dirPath: string) => Promise<void>;
   activeSessionId: string;
   pendingPermissions: Record<string, RuntimePermissionRequest[]>;
   agentId: AcpAgentId;
   learnerProfile: LearnerProfile;
   learningMode: LearningMode;
+  setLearningMode: (mode: LearningMode) => void;
   statusLoaded: boolean;
   needsAuth: boolean;
   needsInstall: boolean;
@@ -89,6 +92,11 @@ export interface WorkspaceShellContext {
   setSidebarCollapsed: (collapsed: boolean) => void;
   agentSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
   setHandoffOpen: (open: boolean) => void;
+  setModelPickerOpen?: (open: boolean) => void;
+  setUsageOpen?: (open: boolean) => void;
+  setNotesOpen?: (open: boolean) => void;
+  setGraphOpen?: (open: boolean) => void;
+  setGraphScope?: (scope: "track" | "all") => void;
   setSnoozedOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   installedRuntimes: AcpBinaryStatus[];
@@ -96,6 +104,8 @@ export interface WorkspaceShellContext {
   copyCommand: (cmd: string) => void;
   handleAgentChange: (id: AcpAgentId) => void;
   starterItems: StudyStarter[];
+  dueReviewConcepts?: string[];
+  trackUsage?: import("@/lib/acp/protocol").UsageSnapshot;
   runPrompt: (
     promptText: string,
     overrideMode?: LearningMode,

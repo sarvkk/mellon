@@ -44,7 +44,7 @@ function setupAutoUpdater() {
     return;
   }
   try {
-    ({ autoUpdater } = require("electron-updater"));
+    ({ autoUpdater } = require("../.next/standalone/electron-updater.cjs"));
   } catch {
     Object.assign(updaterState, {
       supported: false,

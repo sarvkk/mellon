@@ -38,6 +38,7 @@ import { getWorkerLanes } from "@/lib/acp/worker-lanes";
 import type { StreamRequest } from "@/lib/wire";
 import { getMellonHome } from "@/lib/backup";
 import { createWorkspaceCheckpoint } from "@/lib/checkpoints";
+import { buildNotesSystemInstruction } from "@/lib/notes";
 
 const VALID_AGENTS = new Set<AcpAgentId>(ACP_AGENT_IDS);
 
@@ -58,7 +59,7 @@ function estimateTokens(text: string): number {
 
 /** `/explain` etc. are Mellon commands, not text for the agent's own prompt. */
 export function stripLearningSlashCommand(prompt: string): string {
-  const stripped = prompt.replace(/^\/(?:explain|plan|feynman|quiz|code)\b\s*/i, "").trim();
+  const stripped = prompt.replace(/^\/(?:explain|plan|feynman|quiz|code|crucible)\b\s*/i, "").trim();
   return stripped || prompt.trim();
 }
 
@@ -103,6 +104,7 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
 
   let terminal = false;
   let receivedLiveUsage = false;
+  let lastUsage: Partial<UsageSnapshot> = {};
   let streamedChars = 0;
   let thinkingChars = 0;
   let liveModel = model;
@@ -146,13 +148,17 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
     },
     onUsage: (partial: Partial<UsageSnapshot>) => {
       receivedLiveUsage = true;
-      const inputTokens = partial.inputTokens ?? 0;
-      const outputTokens = partial.outputTokens ?? 0;
-      const reasoningTokens = partial.reasoningTokens ?? 0;
-      const cachedReadTokens = partial.cachedReadTokens ?? 0;
-      const totalTokens = partial.totalTokens ?? inputTokens + outputTokens + reasoningTokens;
-      const contextLimit = partial.contextLimit ?? contextLimitForModel(agentId, liveModel);
-      const contextUsed = partial.contextUsed ?? totalTokens;
+      lastUsage = {
+        ...lastUsage,
+        ...partial,
+      };
+      const inputTokens = lastUsage.inputTokens ?? 0;
+      const outputTokens = lastUsage.outputTokens ?? 0;
+      const reasoningTokens = lastUsage.reasoningTokens ?? 0;
+      const cachedReadTokens = lastUsage.cachedReadTokens ?? 0;
+      const totalTokens = lastUsage.totalTokens ?? inputTokens + outputTokens + reasoningTokens;
+      const contextLimit = lastUsage.contextLimit ?? contextLimitForModel(agentId, liveModel);
+      const contextUsed = lastUsage.contextUsed ?? totalTokens;
       const snapshot: UsageSnapshot = {
         inputTokens,
         outputTokens,
@@ -162,8 +168,9 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
         contextUsed,
         contextLimit,
         costUsd:
-          partial.costUsd ?? estimateTurnCostUsdForAgent(agentId, liveModel, inputTokens, outputTokens),
-        currency: partial.currency ?? "USD",
+          lastUsage.costUsd ??
+          estimateTurnCostUsdForAgent(agentId, liveModel, inputTokens, outputTokens),
+        currency: lastUsage.currency ?? "USD",
         estimated: false,
       };
       appendTurnEvent(turnId, "usage", snapshot);
@@ -355,7 +362,7 @@ export async function openAcpTurn(
     typeof body.learnerPrompt === "string" && body.learnerPrompt.trim()
       ? body.learnerPrompt.trim().slice(0, 4000)
       : undefined;
-  const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION]
+  const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION, buildNotesSystemInstruction(cwd)]
     .filter(Boolean)
     .join("\n\n");
   if (cwd && !isAllowedProjectPath(cwd)) {

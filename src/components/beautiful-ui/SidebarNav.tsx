@@ -1,23 +1,30 @@
 "use client";
 
 import * as React from "react";
-import { PanelLeftClose, Search, Settings, Gauge, Network, SquarePen, X } from "lucide-react";
+import { FolderPlus, ListFilter, PanelLeftClose, Search, Settings, Gauge, Network, SquarePen, X } from "lucide-react";
+import { formatCombo, getEffectiveCombo, type KeybindConfig, type BuiltinShortcutAction } from "@/lib/keybinds";
 import { cn } from "@/lib/utils";
 import { ACP_AGENTS, type AcpAgentId, type UsageSnapshot } from "@/lib/acp/protocol";
 import type { ProjectSummary } from "@/lib/projects";
-import { formatTokens } from "@/components/harness/UsageDialog";
+import { formatTokens } from "@/lib/acp/usage-analytics";
+import { AddProjectDialog } from "@/components/harness/sidebar/AddProjectDialog";
 import { ProjectSwitcher } from "@/components/harness/sidebar/ProjectSwitcher";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { TrackSearchFilter } from "@/components/harness/sidebar/TrackSearchFilter";
 import { TrackTree } from "@/components/harness/sidebar/TrackTree";
 import { RenameDialog, SnoozeDialog } from "@/components/harness/sidebar/SidebarDialogs";
 import { StoredTracksSections } from "@/components/harness/sidebar/StoredTracksSections";
 import { useSidebarState } from "@/components/harness/sidebar/useSidebarState";
 
+// Platform is stable for the lifetime of a window. Hydrate with the server label.
+const subscribePlatform = () => () => {};
+
 export interface StudySessionSummary {
   id: string;
   title: string;
   agentId: AcpAgentId;
   updatedAt: string;
+  pinned?: boolean;
   archived?: boolean;
   settled?: boolean;
   snoozedUntil?: string;
@@ -32,6 +39,8 @@ export interface UnsavedDraft {
 }
 
 export function SidebarNav({
+  keybinds, filterOpen, setFilterOpen,
+  onTogglePin,
   sessions,
   activeSessionId,
   projects = [],
@@ -62,6 +71,10 @@ export function SidebarNav({
   collapsed: controlledCollapsed,
   onCollapsedChange,
 }: {
+  keybinds: KeybindConfig;
+  filterOpen: boolean;
+  setFilterOpen: (open: boolean) => void;
+  onTogglePin: (id: string) => void;
   sessions: StudySessionSummary[];
   activeSessionId: string;
   projects?: ProjectSummary[];
@@ -103,10 +116,13 @@ export function SidebarNav({
     [collapsed, controlledCollapsed, onCollapsedChange],
   );
 
-  const sidebarState = useSidebarState();
+  const sidebarState = useSidebarState({
+    onCollapse: () => setCollapsed(true),
+  });
   const {
     sidebarWidth,
     isResizing,
+    willCollapse,
     trackQuery,
     setTrackQuery,
     archivedOpen,
@@ -133,6 +149,31 @@ export function SidebarNav({
     startCustomSnooze,
     resolvedSnoozeDate,
   } = sidebarState;
+  const mac = React.useSyncExternalStore(
+    subscribePlatform, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false,
+  );
+  const shortcut = (id: BuiltinShortcutAction) => {
+    const combo = getEffectiveCombo(keybinds, id);
+    if (!combo) return "";
+    return formatCombo(combo).replace("⌘/Ctrl", mac ? "⌘" : "Ctrl").replace("Alt", mac ? "⌥" : "Alt").replaceAll(" + ", " ");
+  };
+  const [cursor, setCursor] = React.useState(0);
+  const [addProjectOpen, setAddProjectOpen] = React.useState(false);
+  const filterToggle = React.useRef<HTMLButtonElement>(null);
+  const closeFilter = () => {
+    setFilterOpen(false);
+    setTrackQuery("");
+    setCursor(0);
+    filterToggle.current?.focus();
+  };
+  const createTrack = () => {
+    if (filterOpen) closeFilter();
+    onNewSession();
+  };
+  const selectTrack = (id: string) => {
+    if (filterOpen) closeFilter();
+    onSelectSession(id);
+  };
   const activeTracks = sessions.filter((s) => !s.archived && !s.settled && !s.snoozedUntil);
   const archivedTracks = sessions.filter((s) => s.archived);
   const settledTracks = sessions.filter((s) => s.settled && !s.archived);
@@ -162,7 +203,8 @@ export function SidebarNav({
         style={{ width: `${sidebarWidth}px` }}
         className={cn(
           "relative flex h-dvh shrink-0 flex-col border-r border-line bg-[var(--sidebar)]",
-          !isResizing && "transition-[width] duration-150",
+          !isResizing && "transition-[width,opacity] duration-150",
+          willCollapse && "opacity-55",
         )}
       >
         <div
@@ -174,19 +216,19 @@ export function SidebarNav({
           aria-valuemin={sidebarState.minimumWidth}
           aria-valuemax={sidebarState.maximumWidth}
           onKeyDown={sidebarState.resizeWithKeyboard}
-          title="Drag to resize sidebar (double-click to reset)"
+          title="Drag to resize or pull left to collapse (double-click to reset)"
           onPointerDown={(e) => sidebarState.startResize(e)}
           onDoubleClick={sidebarState.resetSidebarWidth}
           className={cn(
             "absolute top-0 -right-[3px] bottom-0 z-20 w-[6px] cursor-col-resize transition-colors",
-            isResizing ? "bg-brand/60" : "hover:bg-brand/35",
+            willCollapse ? "bg-danger/70" : isResizing ? "bg-brand/60" : "hover:bg-brand/35",
           )}
         />
         {/* Workspace header */}
         <div className={cn("flex h-12 shrink-0 items-center", "justify-between px-3")}>
           <button
             type="button"
-            onClick={onNewSession}
+            onClick={createTrack}
             className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-panel-2"
             title="Open a new track"
           >
@@ -199,40 +241,72 @@ export function SidebarNav({
               onClick={() => setCollapsed((c) => !c)}
               className="rounded-md p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
               aria-label="Collapse sidebar"
-              title="Collapse sidebar (⌘B)"
+              title={`Collapse sidebar ${shortcut("toggleSidebar")}`}
             >
               <PanelLeftClose className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Primary actions */}
-        <div className="mx-2 mb-2 space-y-0.5 border-b border-line pb-2">
-          <button
-            type="button"
-            onClick={onNewSession}
-            className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-panel-2"
-          >
-            <SquarePen className="size-4 text-dim" /> New track
-          </button>
+        {/* Compact primary actions: Search + Filter + New track */}
+        <div className="mx-2 mb-2 flex h-10 shrink-0 items-center gap-0.5 border-b border-line pb-2">
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-keyshortcuts="Control+k Meta+k"
-            className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-[13px] text-ink hover:bg-panel-2"
+            title={`Search (${shortcut("commandPalette")})`}
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
           >
-            <Search className="size-4 text-dim" /> Search
-            <kbd
-              aria-hidden
-              className="ml-auto rounded border border-line bg-canvas px-1.5 font-mono text-[11px] text-dim"
-            >
-              ⌘ / Ctrl K
-            </kbd>
+            <Search className="size-4 shrink-0" />
+            <span className="truncate">Search</span>
+          </button>
+          <button
+            type="button"
+            ref={filterToggle}
+            aria-label="Filter tracks"
+            aria-expanded={filterOpen}
+            title={`Filter tracks by title, project, agent or draft (${shortcut("filterTracks")})`}
+            onClick={() => (filterOpen ? closeFilter() : setFilterOpen(true))}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink aria-expanded:bg-brand-soft aria-expanded:text-brand"
+          >
+            <ListFilter className="size-4" />
+          </button>
+          {onAddProject && (
+            <TooltipProvider delay={250}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={() => setAddProjectOpen(true)}
+                      aria-label="Link local project folder"
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                    >
+                      <FolderPlus className="size-4" />
+                    </button>
+                  }
+                />
+                <TooltipContent side="bottom" align="end" className="max-w-[230px] flex-col items-start gap-0.5 py-2 leading-snug">
+                  <span className="font-medium">Link a local folder</span>
+                  <span className="text-[11px] opacity-80">
+                    Auto-loads AGENTS.md, CLAUDE.md, and .agents/skills into study tracks.
+                  </span>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          <button
+            type="button"
+            onClick={createTrack}
+            aria-label="New track"
+            title={`New track (${shortcut("newTrack")})`}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+          >
+            <SquarePen className="size-4" />
           </button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
           {drafts.length > 0 && (
-            <div className="mb-3 space-y-1.5">
+            <div className="mb-3 max-h-[24%] shrink-0 space-y-1.5 overflow-y-auto">
               {drafts.map((draft) => {
                 const isActiveDraft = activeDraftId === draft.id && !activeSessionId;
                 return (
@@ -278,16 +352,18 @@ export function SidebarNav({
               })}
             </div>
           )}
-          <div className="mb-2 shrink-0">
-            <ProjectSwitcher
-              projects={projects}
-              activeProjectId={activeProjectId}
-              activeTracks={activeTracks}
-              onSelectProject={onSelectProject}
-              onAddProject={onAddProject}
-              onRemoveProject={onRemoveProject}
-            />
-          </div>
+          {projects.length > 0 && (
+            <div className="mb-2 max-h-[32%] shrink-0 overflow-y-auto">
+              <ProjectSwitcher
+                projects={projects}
+                activeProjectId={activeProjectId}
+                activeTracks={activeTracks}
+                onSelectProject={onSelectProject}
+                onOpenAddProject={onAddProject ? () => setAddProjectOpen(true) : undefined}
+                onRemoveProject={onRemoveProject}
+              />
+            </div>
+          )}
 
           {(() => {
             const activeProjObj = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -295,44 +371,41 @@ export function SidebarNav({
               ? activeTracks.filter((t) => t.projectId === activeProjObj.id)
               : activeTracks;
             const q = trackQuery.trim().toLowerCase();
-            const visibleTracks = q
-              ? baseTracks.filter((t) => {
-                  const projName = projects.find((p) => p.id === t.projectId)?.name ?? "";
-                  return (
-                    t.title.toLowerCase().includes(q) ||
-                    ACP_AGENTS[t.agentId].shortLabel.toLowerCase().includes(q) ||
-                    projName.toLowerCase().includes(q)
-                  );
-                })
-              : baseTracks;
+            const terms = q.split(/\s+/);
+            const names = new Map(projects.map(p => [p.id, p.name]));
+            const visibleTracks = baseTracks.filter(t => {
+              if (!q) return true;
+              const fields = [t.title, ACP_AGENTS[t.agentId]?.shortLabel, names.get(t.projectId ?? ""),
+                draftsByTrack[t.id], t.pinned ? "pinned" : ""].join(" ").toLowerCase();
+              return terms.every(term => fields.includes(term));
+            });
+            const index = Math.min(cursor, visibleTracks.length - 1);
             return (
-              <div className="mt-1 flex min-h-0 flex-1 flex-col">
-                <div className="flex items-center justify-between px-2 pb-1.5">
-                  <p className="truncate text-[11px] font-medium text-dim">
-                    {activeProjObj ? `${activeProjObj.name} · Tracks` : "Tracks"}
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex h-7 shrink-0 items-center gap-1 px-1">
+                  <p className="mr-auto truncate pl-1 text-xs font-medium text-dim">
+                    {activeProjObj ? activeProjObj.name : "Tracks"}
                   </p>
                   {activeProjObj && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectProject?.(null)}
-                      className="shrink-0 text-[10.5px] text-dim transition-colors hover:text-ink"
-                    >
-                      Show all
-                    </button>
+                    <button type="button" onClick={() => onSelectProject?.(null)}
+                      className="shrink-0 text-[11px] text-dim hover:text-ink">Show all</button>
                   )}
                 </div>
-                {(baseTracks.length > 0 || trackQuery) && (
-                  <div className="mb-1.5 px-1">
-                    <TrackSearchFilter
-                      value={trackQuery}
-                      onChange={setTrackQuery}
-                      resultCount={visibleTracks.length}
-                      totalCount={baseTracks.length}
-                    />
-                  </div>
+                {filterOpen && (
+                  <TrackSearchFilter value={trackQuery} resultCount={visibleTracks.length}
+                    onClose={closeFilter}
+                    onChange={value => { setTrackQuery(value); setCursor(0); }}
+                    onStep={step => {
+                      const count = visibleTracks.length;
+                      if (count) setCursor((index + step + count) % count);
+                    }}
+                    onPick={() => { if (visibleTracks[index]) selectTrack(visibleTracks[index].id); }}
+                  />
                 )}
                 <TrackTree
                   tracks={visibleTracks}
+                  highlightedIndex={filterOpen ? index : -1}
+                  onTogglePin={onTogglePin}
                   activeSessionId={activeSessionId}
                   projects={projects}
                   draftsByTrack={draftsByTrack}
@@ -344,7 +417,7 @@ export function SidebarNav({
                         ? "No tracks in this project yet"
                         : "No tracks yet"
                   }
-                  onSelectSession={onSelectSession}
+                  onSelectSession={selectTrack}
                   onStartRename={startRename}
                   onStartCustomSnooze={startCustomSnooze}
                   onArchiveSession={onArchiveSession}
@@ -374,7 +447,7 @@ export function SidebarNav({
           startCustomSnooze={startCustomSnooze}
         />
 
-        {/* Compact utility rail — secondary tools live behind Cmd/Ctrl+K */}
+        {/* Compact utility rail */}
         <div className="border-t border-line p-1.5">
           <div className="flex items-center justify-center gap-1">
             {onOpenKnowledgeGraph && (
@@ -383,7 +456,7 @@ export function SidebarNav({
                 onClick={onOpenKnowledgeGraph}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                 aria-label="Open knowledge graph"
-                title={`Knowledge Graph${knowledgeNodeCount > 0 ? ` · ${knowledgeNodeCount} concepts` : ""} (⌘/Ctrl+K)`}
+                title={`Knowledge Graph${knowledgeNodeCount > 0 ? ` · ${knowledgeNodeCount} concepts` : ""}`}
               >
                 <Network className="h-4 w-4 text-brand" />
                 {knowledgeNodeCount > 0 && (
@@ -398,7 +471,7 @@ export function SidebarNav({
               onClick={onOpenUsage}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
               aria-label="Open token usage"
-              title={`Usage · ${formatTokens(trackUsage.totalTokens)} tokens (⌘/Ctrl+K)`}
+              title={`Usage · ${formatTokens(trackUsage.totalTokens)} tokens${shortcut("openUsage") ? ` (${shortcut("openUsage")})` : ""}`}
             >
               <Gauge className="h-4 w-4" />
             </button>
@@ -407,7 +480,7 @@ export function SidebarNav({
               onClick={onOpenSettings}
               className="order-first mr-auto inline-flex h-8 items-center gap-2 px-2 text-[13px] rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
               aria-label="Open settings"
-              title="Settings (⌘/Ctrl+,)"
+              title={shortcut("openSettings") ? `Settings (${shortcut("openSettings")})` : "Settings"}
             >
               <Settings className="h-4 w-4" /> Settings
             </button>
@@ -439,6 +512,12 @@ export function SidebarNav({
         resolvedSnoozeDate={resolvedSnoozeDate}
         onClose={() => setSnoozingSession(null)}
         onSubmit={submitCustomSnooze}
+      />
+
+      <AddProjectDialog
+        open={addProjectOpen}
+        onOpenChange={setAddProjectOpen}
+        onAddProject={onAddProject ?? (async () => undefined)}
       />
     </>
   );

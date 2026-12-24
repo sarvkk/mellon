@@ -1,12 +1,16 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {PromptBar} from "@/components/beautiful-ui/PromptBar";
 import {TurnMinimap} from "@/components/harness/TurnMinimap";
 import {EmptyStudyState} from "./EmptyStudyState";
-import {TurnList} from "./TurnList";
 import {WorkspacePromptBar} from "./WorkspacePromptBar";
 import type {WorkspaceShellContext} from "./workspace-types";
+
+const TurnList = dynamic(() => import("./TurnList").then((m) => m.TurnList), {
+  ssr: false,
+});
 
 export function WorkspaceFeed({
   ctx,

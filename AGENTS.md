@@ -6,12 +6,13 @@ This repository is an **Agentic Learning Harness** built with **Next.js 15 (App 
 
 Core thesis: **friction during learning is not what makes studying hard — it is what makes you understand something properly and apply it elsewhere.**
 
-When the user is studying, exploring a concept, or using the harness's learning modes (`/explain`, `/plan`, `/feynman`, `/quiz`, `/code`), load and follow the relevant skill in `.agents/skills/`:
+When the user is studying, exploring a concept, or using the harness's learning modes (`/explain`, `/plan`, `/feynman`, `/quiz`, `/code`, `/crucible`), load and follow the relevant skill in `.agents/skills/`:
 
 - `.agents/skills/socratic-tutor/SKILL.md` — productive-friction Socratic tutoring with a 4-level hint ladder and transfer checks.
 - `.agents/skills/feynman-teachback/SKILL.md` — plain-language teach-back auditing for jargon, causal gaps, and edge cases.
 - `.agents/skills/active-recall-drill/SKILL.md` — 4-tier retrieval and near/far transfer drills with confidence calibration.
 - `.agents/skills/first-principles-study/SKILL.md` — dependency-ordered study roadmaps with active gates at every milestone.
+- `.agents/skills/crucible/SKILL.md` — day-zero adversarial reinvention (blind or zero-black-box) that breaks `v0 -> vK` designs with load-bearing kill traces before unmasking canonical terminology.
 
 ## UI Stack (`react-ui-stack` conventions)
 
@@ -53,7 +54,7 @@ Never add an AI tool, coding agent, or automated assistant as a commit author or
 
 1. Use **pnpm** only (`pnpm-lock.yaml`; no npm lockfile). Before handing off a code change, run `pnpm test`, `pnpm typecheck`, `pnpm lint`, and `pnpm build`.
 2. Desktop app: `pnpm app:dev` (dev + Electron) or `pnpm app` (production build + Electron). Scripts already unset `ELECTRON_RUN_AS_NODE` for Electron launch on this machine.
-3. **Slate (T3) is the default theme** (`data-theme="slate"`); theme mode and presets live in **Settings → Appearance** (plus `Alt+T` quick toggle). Other presets include True Dark (OLED `#000000` canvas, `data-theme="true-dark"`), T3 Chat, Grove, Ocean, Ember, and Iris. Always scope light preset overrides to `:root:not(.dark)[data-theme="..."]` so light variables never leak into dark mode. Use semantic tokens in `src/app/globals.css` (`canvas`, `panel`, `panel-2`, `line`, `ink`, `dim`, `brand`, `brand-soft`, `ok`, `danger`). Never use `text-muted` (collides with shadcn's `--muted`); use `text-dim`.
+3. **Ocean (light) is the default theme** (`data-theme="ocean"`); theme mode and presets live in **Settings → Appearance** (plus `Alt+T` quick toggle). Other presets include Slate (`data-theme="slate"`), True Dark (OLED `#000000` canvas, `data-theme="true-dark"`), T3 Chat, Grove, Ember, and Iris. Always scope light preset overrides to `:root:not(.dark)[data-theme="..."]` so light variables never leak into dark mode. Use semantic tokens in `src/app/globals.css` (`canvas`, `panel`, `panel-2`, `line`, `ink`, `dim`, `brand`, `brand-soft`, `ok`, `danger`). Never use `text-muted` (collides with shadcn's `--muted`); use `text-dim`.
 4. **Keep client/server boundaries clean:** `src/lib/llm/providers.ts` is imported by client code, so never import `node:fs`/`node:os`/`node:path` there. Inject server-only tools (`src/lib/llm/tools.ts`) from API routes (`src/app/api/acp/stream/route.ts`).
 5. **Typing performance:** Keep keystroke state isolated inside `PromptBar` with debounced callbacks and store drafts separately (`mellon-drafts:v1`), never inside the `turnsByTrack` `localStorage` payload.
 6. **Projects:** Directory browsing, creation, and instruction/skill scanning live under `/api/projects/{browse,mkdir,inspect,notes,tracks}` and `src/lib/projects-server.ts`. Every `cwd` / `projectPath` the client sends is validated against the server-side registry in `src/lib/project-registry.ts` (`~/.mellon/projects.json`; opening a project in `/api/projects/inspect` registers it). Pass the active project's path as `effectiveCwd` to ACP routes and HTTP tool executors.

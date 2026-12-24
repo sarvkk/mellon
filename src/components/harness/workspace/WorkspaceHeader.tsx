@@ -1,29 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { ACP_AGENTS } from "@/lib/acp/protocol";
-import { PanelLeftOpen } from "lucide-react";
+import { formatTokens } from "@/lib/acp/usage-analytics";
+import { BookOpen, PanelLeftOpen } from "lucide-react";
 import type { WorkspaceShellContext } from "./workspace-types";
 
-export function WorkspaceHeader({ ctx }: { ctx: WorkspaceShellContext }) {
+export const WorkspaceHeader = React.memo(function WorkspaceHeader({
+  ctx,
+}: {
+  ctx: WorkspaceShellContext;
+}) {
   const {
     activeProject,
     activeSessionId,
-    activeStatus,
-    agentId,
-    isStreaming,
     learnerProfile,
     learningMode,
-    needsAuth,
-    needsInstall,
-    probingAgent,
-    rechecking,
     sessions,
-    setHandoffOpen,
+    setNotesOpen,
     setSidebarCollapsed,
     setSnoozedOpen,
+    setUsageOpen,
     sidebarCollapsed,
-    statusLoaded,
+    trackUsage,
     turns,
   } = ctx;
 
@@ -42,93 +40,90 @@ export function WorkspaceHeader({ ctx }: { ctx: WorkspaceShellContext }) {
     .filter(Boolean)
     .join(" · ");
 
+  const snoozedCount = React.useMemo(() => {
+    const now = Date.now();
+    let count = 0;
+    for (const s of sessions) {
+      if (s.snoozedUntil && Date.parse(s.snoozedUntil) > now && !s.archived && !s.settled) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [sessions]);
+
+  const contextPct =
+    trackUsage && trackUsage.contextLimit > 0 && trackUsage.contextUsed > 0
+      ? Math.min(100, Math.round((trackUsage.contextUsed / trackUsage.contextLimit) * 100))
+      : 0;
+
   return (
-    <>
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          {sidebarCollapsed && (
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(false)}
-              aria-label="Show sidebar"
-              title="Show sidebar (⌘B)"
-              className="-ml-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-            >
-              <PanelLeftOpen className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <div className="min-w-0">
-            <h1 className="truncate text-[13px] font-medium text-ink">{title}</h1>
-            <p className="truncate text-[11px] text-dim">{subtitle}</p>
-          </div>
+    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 sm:px-5">
+      <div className="flex min-w-0 items-center gap-2">
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            aria-label="Show sidebar"
+            title="Show sidebar (⌘B)"
+            className="-ml-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+          >
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <div className="min-w-0">
+          <h1 className="truncate text-[13px] font-medium text-ink">{title}</h1>
+          <p className="truncate text-[11px] text-dim">{subtitle}</p>
         </div>
+      </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {turns.length > 0 && (
-            <button
-              type="button"
-              disabled={isStreaming}
-              onClick={() => setHandoffOpen(true)}
-              title="Hand off this track to another agent"
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-dim transition-colors motion-reduce:transition-none hover:bg-panel-2 hover:text-ink disabled:opacity-40"
-            >
-              <span>Handoff</span>
-            </button>
-          )}
-          {sessions.some(
-            (s) => s.snoozedUntil && Date.parse(s.snoozedUntil) > Date.now() && !s.archived && !s.settled,
-          ) && (
-            <button
-              type="button"
-              onClick={() => setSnoozedOpen(true)}
-              title="View snoozed tracks"
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-            >
-              <span>Snoozed</span>
-              <span className="font-mono tabular-nums text-ink">
-                {
-                  sessions.filter(
-                    (s) =>
-                      s.snoozedUntil && Date.parse(s.snoozedUntil) > Date.now() && !s.archived && !s.settled,
-                  ).length
-                }
-              </span>
-            </button>
-          )}
-
-          {(() => {
-            const isChecking = !statusLoaded || rechecking || probingAgent === agentId;
-            const isConnected = !isChecking && Boolean(activeStatus?.installed) && !needsAuth;
-            const statusLabel = isChecking
-              ? `Checking ${ACP_AGENTS[agentId].shortLabel}…`
-              : needsInstall
-                ? `${ACP_AGENTS[agentId].shortLabel} not installed`
-                : needsAuth
-                  ? `${ACP_AGENTS[agentId].shortLabel} needs sign-in`
-                  : `${ACP_AGENTS[agentId].shortLabel} connected`;
-            return (
+      <div className="flex shrink-0 items-center gap-2">
+        {hasTurns && trackUsage && contextPct > 0 && (
+          <button
+            type="button"
+            onClick={() => setUsageOpen?.(true)}
+            title={`Context window: ${formatTokens(trackUsage.contextUsed)} / ${formatTokens(trackUsage.contextLimit)} (${contextPct}%)`}
+            className="hidden items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink md:inline-flex"
+          >
+            <span className="h-1.5 w-8 overflow-hidden rounded-full bg-panel-2" aria-hidden>
               <span
-                role="status"
-                aria-label={statusLabel}
-                title={activeStatus?.path ? `${statusLabel} (${activeStatus.path})` : statusLabel}
-                className="inline-flex shrink-0 items-center gap-2 text-xs text-dim"
-              >
-                <span
-                  aria-hidden
-                  className={
-                    isChecking
-                      ? "h-2 w-2 rounded-full bg-brand animate-pulse"
-                      : isConnected
-                        ? "h-2 w-2 rounded-full bg-ok"
-                        : "h-2 w-2 rounded-full bg-danger"
-                  }
-                />
-                <span className="hidden sm:inline">{statusLabel}</span>
-              </span>
-            );
-          })()}
-        </div>
-      </header>
-    </>
+                className={
+                  contextPct >= 80
+                    ? "block h-full rounded-full bg-danger"
+                    : contextPct >= 55
+                      ? "block h-full rounded-full bg-brand"
+                      : "block h-full rounded-full bg-ok"
+                }
+                style={{ width: `${Math.max(6, contextPct)}%` }}
+              />
+            </span>
+            <span className="font-mono tabular-nums">{contextPct}%</span>
+          </button>
+        )}
+
+        {hasTurns && setNotesOpen && (
+          <button
+            type="button"
+            onClick={() => setNotesOpen(true)}
+            aria-label="Open study notes"
+            title="Study notes"
+            className="hidden h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-dim transition-colors hover:bg-panel-2 hover:text-ink sm:inline-flex"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {snoozedCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setSnoozedOpen(true)}
+            title="View snoozed tracks"
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+          >
+            <span>Snoozed</span>
+            <span className="font-mono tabular-nums text-ink">{snoozedCount}</span>
+          </button>
+        )}
+      </div>
+    </header>
   );
-}
+});

@@ -198,12 +198,13 @@ export class ClientRuntime {
     if (!this.state.serverHydrated || this.disposed) return;
     const streaming = this.isAnyStreaming();
     if (streaming) {
-      // Throttle during streaming instead of resetting on every token.
+      // TurnJournal already durably records streaming output on disk; keep SQLite
+      // snapshots throttled so streaming never stalls on full-workspace saves.
       if (this.saveTimer !== null) return;
       this.saveTimer = setTimeout(() => {
         this.saveTimer = null;
         void this.flushWorkspaceSave();
-      }, 1200);
+      }, 2500);
       return;
     }
     if (this.saveTimer !== null) clearTimeout(this.saveTimer);
@@ -524,6 +525,43 @@ export class ClientRuntime {
     return { done, error: Boolean(errorMessage) };
   }
 
+  private flushFrameBatch(
+    ctx: TurnExecutionContext,
+    frames: Array<{ event: string; data: unknown; seq?: number }>,
+  ): { done: boolean; errorMessage?: string; lastData?: unknown } {
+    let done = false;
+    let errorMessage: string | undefined;
+    let lastData: unknown;
+    this.updateTrackTurns(ctx.trackId, (prev) => {
+      const idx = prev.findIndex((t) => t.id === ctx.turnId);
+      if (idx < 0) return prev;
+      let current = prev[idx];
+      let mutated = false;
+      for (const frame of frames) {
+        const result = reduceTurnEvent(current, frame.event, frame.data, ctx.agentForTurn);
+        if (result.errorMessage) errorMessage = result.errorMessage;
+        if (result.done) {
+          done = true;
+          lastData = frame.data;
+        }
+        if (result.turn !== current) {
+          mutated = true;
+          current =
+            (result.done || result.errorMessage) &&
+            frame.seq &&
+            !(frame.data as { storageFailed?: boolean })?.storageFailed
+              ? { ...result.turn, streamEndSeq: frame.seq }
+              : result.turn;
+        }
+      }
+      if (!mutated) return prev;
+      const next = prev.slice();
+      next[idx] = current;
+      return next;
+    });
+    return { done, errorMessage, lastData };
+  }
+
   private async consumeHandle(
     handle: TurnStreamHandle,
     ctx: TurnExecutionContext,
@@ -538,6 +576,33 @@ export class ClientRuntime {
     const answerAcc = { text: answer ?? "" };
     let receivedDone = false;
     let receivedError = false;
+    let sawFirstDelta = answerAcc.text.length > 0;
+    const canCoalesce = typeof requestAnimationFrame === "function";
+    let pendingFrames: Array<{ event: string; data: unknown; seq?: number }> = [];
+    let rafId: number | null = null;
+
+    const flushPending = () => {
+      if (rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (pendingFrames.length === 0) return;
+      const batch = pendingFrames;
+      pendingFrames = [];
+      this.flushFrameBatch(ctx, batch);
+    };
+
+    const scheduleFlush = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (pendingFrames.length === 0) return;
+        const batch = pendingFrames;
+        pendingFrames = [];
+        this.flushFrameBatch(ctx, batch);
+      });
+    };
+
     try {
       for await (const frame of handle.frames) {
         if (entry.cancelled) break;
@@ -545,6 +610,28 @@ export class ClientRuntime {
           if (frame.seq <= entry.lastSeq) continue;
           entry.lastSeq = frame.seq;
         }
+
+        const isCoalesceable =
+          canCoalesce &&
+          (frame.event === "delta" || frame.event === "thinking" || frame.event === "wire");
+
+        if (isCoalesceable) {
+          if (frame.event === "delta" && typeof (frame.data as { text?: unknown })?.text === "string") {
+            answerAcc.text += (frame.data as { text: string }).text;
+          }
+          pendingFrames.push(frame);
+          // Flush the very first text delta immediately for zero added TTFT,
+          // then coalesce subsequent rapid tokens to one React update per frame.
+          if (frame.event === "delta" && !sawFirstDelta) {
+            sawFirstDelta = true;
+            flushPending();
+          } else {
+            scheduleFlush();
+          }
+          continue;
+        }
+
+        flushPending();
         const result = this.applyTurnFrame(ctx, frame, answerAcc, entry);
         if (result.done) receivedDone = true;
         if (result.error) receivedError = true;
@@ -553,7 +640,9 @@ export class ClientRuntime {
           break;
         }
       }
+      flushPending();
     } catch (err) {
+      flushPending();
       if (entry.cancelled) {
         return { receivedDone, receivedError };
       }

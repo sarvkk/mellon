@@ -2,6 +2,7 @@ import type { LearningMode } from "@/lib/acp/protocol";
 
 export type BuiltinShortcutAction =
   | "commandPalette"
+  | "filterTracks"
   | "newTrack"
   | "toggleSidebar"
   | "focusPrompt"
@@ -14,7 +15,8 @@ export type BuiltinShortcutAction =
   | "openSetup"
   | "cycleLearningMode"
   | "toggleTheme"
-  | "stopGeneration";
+  | "stopGeneration"
+  | "stashMessage";
 
 export interface BuiltinShortcutDef {
   id: BuiltinShortcutAction;
@@ -43,11 +45,13 @@ export const KEYBINDS_STORAGE_KEY = "mellon-keybinds:v1";
 
 export const BUILTIN_SHORTCUTS: BuiltinShortcutDef[] = [
   { id: "commandPalette", label: "Open command palette", category: "Navigation", defaultCombo: "Mod+K" },
+  { id: "filterTracks", label: "Filter sidebar tracks", category: "Navigation", defaultCombo: "Mod+Shift+F" },
   { id: "newTrack", label: "New track / stash draft", category: "Navigation", defaultCombo: "Alt+N" },
   { id: "toggleSidebar", label: "Toggle sidebar", category: "Navigation", defaultCombo: "Mod+B" },
   { id: "prevTrack", label: "Previous track", category: "Navigation", defaultCombo: "Alt+ArrowUp" },
   { id: "nextTrack", label: "Next track", category: "Navigation", defaultCombo: "Alt+ArrowDown" },
   { id: "focusPrompt", label: "Focus prompt box", category: "Composer", defaultCombo: "Mod+/" },
+  { id: "stashMessage", label: "Stash / pop draft message", category: "Composer", defaultCombo: "Mod+S" },
   { id: "modelPicker", label: "Open model picker", category: "Composer", defaultCombo: "Mod+M" },
   { id: "stopGeneration", label: "Stop active generation", category: "Composer", defaultCombo: "Escape" },
   { id: "cycleLearningMode", label: "Cycle learning mode (/explain, /plan, …)", category: "Study", defaultCombo: "Alt+M" },
@@ -181,4 +185,11 @@ export function saveKeybindConfig(config: KeybindConfig): void {
   }
 }
 
-export const LEARNING_MODES_ORDER: LearningMode[] = ["explain", "plan", "feynman", "quiz", "code"];
+export const LEARNING_MODES_ORDER: LearningMode[] = [
+  "explain",
+  "plan",
+  "feynman",
+  "quiz",
+  "code",
+  "crucible",
+];

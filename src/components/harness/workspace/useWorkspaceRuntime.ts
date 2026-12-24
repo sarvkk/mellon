@@ -97,7 +97,7 @@ export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
     setProbeErrors,
     setAgentStatuses,
   });
-  const {probingAgent, probeHttpProvider, clearProbeCache} = agentProbing;
+  const {probingAgent, probeAgent, probeHttpProvider, clearProbeCache} = agentProbing;
   clearProbeCacheRef.current = clearProbeCache;
 
   const {refreshAgentStatuses} = useAgentStatus({
@@ -229,6 +229,7 @@ export function useWorkspaceRuntime({runtime, ui}: UseWorkspaceRuntimeParams) {
     agentSessions,
     setAgentSessions,
     probingAgent,
+    probeAgent,
     probeHttpProvider,
     clearProbeCache,
     refreshAgentStatuses,

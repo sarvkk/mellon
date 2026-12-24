@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import {PromptBar} from "@/components/beautiful-ui/PromptBar";
+import { ArrowDown } from "lucide-react";
+import { PromptBar } from "@/components/beautiful-ui/PromptBar";
 
 export interface WorkspacePromptBarProps {
   bar: React.ComponentProps<typeof PromptBar>;
@@ -13,7 +14,7 @@ export interface WorkspacePromptBarProps {
 /**
  * Extracted from page.tsx: floating prompt dock with the jump-to-latest pill.
  */
-export function WorkspacePromptBar({
+export const WorkspacePromptBar = React.memo(function WorkspacePromptBar({
   bar,
   showJump,
   onJumpToLatest,
@@ -30,18 +31,19 @@ export function WorkspacePromptBar({
           <button
             type="button"
             onClick={onJumpToLatest}
-            className="inline-flex items-center rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] font-medium text-ink shadow-md transition-colors hover:border-line-strong hover:bg-panel-2"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel/95 px-3 py-1 text-[11.5px] font-medium text-ink shadow-md backdrop-blur-sm transition-colors hover:border-line-strong hover:bg-panel-2"
           >
+            <ArrowDown className="h-3 w-3 text-brand" aria-hidden />
             <span>Jump to latest</span>
           </button>
         </div>
       )}
       <div
         className="pointer-events-auto mx-auto w-full"
-        style={{maxWidth: "var(--chat-width, 900px)"}}
+        style={{ maxWidth: "var(--chat-width, 900px)" }}
       >
         <PromptBar {...bar} />
       </div>
     </div>
   );
-}
+});

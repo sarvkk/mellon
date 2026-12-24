@@ -13,7 +13,8 @@ import {
   type HarnessTurn,
   type LearningMode,
 } from "@/lib/acp/protocol";
-import {aggregateTrackUsage} from "@/components/harness/UsageDialog";
+import {aggregateTrackUsage} from "@/lib/acp/usage-analytics";
+import {getDueConcepts, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import {buildProjectStarters, type StudyStarter} from "@/lib/study-starters";
 import type {LearnerProfile} from "@/lib/learner-profile";
 import type {ProjectSummary} from "@/lib/projects";
@@ -55,11 +56,15 @@ interface UseWorkspaceDerivedParams {
   selectedEfforts: Partial<Record<AcpAgentId, string>>;
   activeProject: ProjectSummary | null;
   learnerProfile: LearnerProfile;
+  knowledgeGraph: KnowledgeGraphData;
+  inspectorOpen: boolean;
   agentStatuses: AcpBinaryStatus[];
   statusLoaded: boolean;
   statusError: boolean;
   probeErrors: Partial<Record<AcpAgentId, string>>;
 }
+
+const EMPTY_WIRE_EVENTS: HarnessTurn["rawWireEvents"] = [];
 
 /**
  * Extracted from page.tsx: turn/model/effort derivations and runtime header status.
@@ -74,6 +79,8 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     selectedEfforts,
     activeProject,
     learnerProfile,
+    knowledgeGraph,
+    inspectorOpen,
     agentStatuses,
     statusLoaded,
     statusError,
@@ -110,7 +117,17 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     [activeSessionId, turnsByTrack],
   );
   const isStreaming = turns.some((t) => t.isStreaming);
-  const allWireEvents = React.useMemo(() => turns.flatMap((t) => t.rawWireEvents), [turns]);
+  const allWireEvents = React.useMemo(
+    () => (inspectorOpen ? turns.flatMap((t) => t.rawWireEvents) : EMPTY_WIRE_EVENTS),
+    [inspectorOpen, turns],
+  );
+  const dueReviewConcepts = React.useMemo(
+    () =>
+      getDueConcepts(knowledgeGraph)
+        .filter((node) => !activeProject || node.projectIds.includes(activeProject.id))
+        .map(({ label }) => label),
+    [knowledgeGraph, activeProject],
+  );
 
   const activeModelConfig = modelConfigFor(agentSessions[agentId]);
   const liveModels: AcpConfigOptionValue[] = activeModelConfig?.options ?? [];
@@ -150,6 +167,7 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     turns,
     isStreaming,
     allWireEvents,
+    dueReviewConcepts,
     activeModelConfig,
     liveModels,
     activeModels,

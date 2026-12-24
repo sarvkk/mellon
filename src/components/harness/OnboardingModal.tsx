@@ -4,17 +4,21 @@ import * as React from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
-  Compass,
-  Network,
-  Sparkles,
+  Copy,
+  Cpu,
+  GitBranch,
+  Plus,
+  RotateCcw,
+  Target,
+  Terminal,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -47,6 +51,33 @@ interface OnboardingModalProps {
   onOpenRuntimeSettings?: () => void;
 }
 
+const STEPS = [
+  {
+    id: 0,
+    nav: "Overview",
+    title: "Welcome to Mellon",
+    description: "How Mellon turns AI sessions into lasting understanding.",
+  },
+  {
+    id: 1,
+    nav: "Profile",
+    title: "Learning profile",
+    description: "Set your background, analogy domain, and focus topics.",
+  },
+  {
+    id: 2,
+    nav: "Tutoring",
+    title: "Tutoring style",
+    description: "Dial in productive friction, default slash mode, and response depth.",
+  },
+  {
+    id: 3,
+    nav: "Prompt",
+    title: "System prompt",
+    description: "Review or customize the tutoring prompt injected into every study track.",
+  },
+] as const;
+
 const LEVEL_OPTIONS: Array<{ id: LearnerLevel; label: string; hint: string }> = [
   { id: "beginner", label: "Beginner", hint: "Define jargon first, build intuition step by step" },
   { id: "practitioner", label: "Practitioner", hint: "Working code fluency, invariants, and tradeoffs" },
@@ -65,6 +96,7 @@ const MODE_OPTIONS: Array<{ id: LearningMode; label: string; hint: string }> = [
   { id: "feynman", label: "/feynman", hint: "Plain-language teach-back" },
   { id: "quiz", label: "/quiz", hint: "Active recall & transfer" },
   { id: "code", label: "/code", hint: "Minimal runnable snippets" },
+  { id: "crucible", label: "/crucible", hint: "Adversarial reinvention" },
 ];
 
 const STYLE_OPTIONS: Array<{ id: ResponseStyle; label: string; hint: string }> = [
@@ -81,21 +113,18 @@ export function OnboardingModal({
   onComplete,
   onOpenRuntimeSettings,
 }: OnboardingModalProps) {
-  const [step, setStep] = React.useState(0);
+  // Returning learners land directly on Profile instead of re-reading the tour.
+  const [step, setStep] = React.useState<number>(() => (profile.onboardingCompleted ? 1 : 0));
   const [draft, setDraft] = React.useState<LearnerProfile>(profile);
   const [customTopic, setCustomTopic] = React.useState("");
-
-  React.useEffect(() => {
-    if (open) {
-      setStep(0);
-      setDraft(profile);
-      setCustomTopic("");
-    }
-  }, [open, profile]);
+  const [copiedPrompt, setCopiedPrompt] = React.useState(false);
 
   const installedCount = agentStatuses.filter((a) => a.installed).length;
   const activeInstalled = agentStatuses.some((a) => a.id === agentId && a.installed);
   const compiledPreview = React.useMemo(() => compileLearnerSystemPrompt(draft), [draft]);
+  const isCustomPrompt = Boolean(draft.customSystemPrompt?.trim());
+  const effectivePrompt = isCustomPrompt ? (draft.customSystemPrompt ?? "") : compiledPreview;
+  const currentStep = STEPS[step] ?? STEPS[0];
 
   const toggleTopic = (topic: string) => {
     setDraft((prev) => {
@@ -104,7 +133,7 @@ export function OnboardingModal({
         ...prev,
         focusTopics: exists
           ? prev.focusTopics.filter((t) => t !== topic)
-          : [...prev.focusTopics, topic].slice(0, 8),
+          : [...prev.focusTopics, topic].slice(0, 10),
       };
     });
   };
@@ -112,13 +141,24 @@ export function OnboardingModal({
   const addCustomTopic = () => {
     const cleaned = customTopic.trim();
     if (!cleaned) return;
-    if (!draft.focusTopics.includes(cleaned)) {
+    if (!draft.focusTopics.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
       setDraft((prev) => ({
         ...prev,
-        focusTopics: [...prev.focusTopics, cleaned].slice(0, 8),
+        focusTopics: [...prev.focusTopics, cleaned].slice(0, 10),
       }));
     }
     setCustomTopic("");
+  };
+
+  const copyPrompt = () => {
+    navigator.clipboard?.writeText(effectivePrompt).then(
+      () => {
+        setCopiedPrompt(true);
+        toast.success("Tutoring prompt copied.");
+        window.setTimeout(() => setCopiedPrompt(false), 1400);
+      },
+      () => toast.error("Could not copy prompt."),
+    );
   };
 
   const finish = () => {
@@ -146,66 +186,85 @@ export function OnboardingModal({
     >
       <DialogContent
         showCloseButton
-        className="max-w-[660px] gap-0 rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[660px]"
+        className="flex max-h-[min(780px,90vh)] w-[calc(100vw-2rem)] max-w-[780px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[780px]"
       >
-        <DialogHeader className="border-b border-line px-5 py-4">
-          <div className="flex items-center justify-between pr-7">
-            <DialogTitle className="text-[15px] font-semibold">
-              {step === 0
-                ? "Welcome to Mellon"
-                : step === 1
-                  ? "What are you here to learn?"
-                  : step === 2
-                    ? "How should Mellon tutor you?"
-                    : "Your personalized tutoring prompt"}
+        {/* Header + Clickable Section Tabs */}
+        <DialogHeader className="shrink-0 gap-3 border-b border-line bg-panel-2/35 px-6 pt-5 pb-3.5">
+          <div className="pr-8">
+            <DialogTitle className="text-[16px] font-semibold tracking-tight text-ink">
+              {currentStep.title}
             </DialogTitle>
-            <span className="font-mono text-[10.5px] text-dim">{step + 1} / 4</span>
+            <DialogDescription className="mt-1 text-[12.5px] text-dim">
+              {currentStep.description}
+            </DialogDescription>
           </div>
-          <DialogDescription className="text-[12.5px] text-dim">
-            {step === 0
-              ? "A 30-second tour of how Mellon turns AI sessions into lasting understanding."
-              : step === 1
-                ? "Set your priorities and background — you can edit these anytime in Settings."
-                : step === 2
-                  ? "Dial in productive friction and your preferred starting mode."
-                  : "Review or tweak the system prompt injected into every study track."}
-          </DialogDescription>
+
+          <nav aria-label="Learning profile steps" className="flex flex-wrap items-center gap-1.5">
+            {STEPS.map((s) => {
+              const active = step === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStep(s.id)}
+                  aria-current={active ? "step" : undefined}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] transition-colors",
+                    active
+                      ? "border-brand/50 bg-brand-soft font-medium text-ink"
+                      : "border-transparent bg-transparent text-dim hover:bg-panel-2 hover:text-ink",
+                  )}
+                >
+                  <span className="font-mono text-[10.5px] text-dim">{s.id + 1}</span>
+                  <span>{s.nav}</span>
+                </button>
+              );
+            })}
+          </nav>
         </DialogHeader>
 
-        <div className="min-h-[340px] px-5 py-5">
+        {/* Scrollable Body */}
+        <div className="min-h-[360px] flex-1 overflow-y-auto px-6 py-5">
           {step === 0 && (
             <div className="space-y-4">
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                <div className="rounded-lg border border-line bg-canvas/70 p-3.5">
-                  <Sparkles className="h-4 w-4 text-brand" />
-                  <h3 className="mt-2 text-[13px] font-medium text-ink">Productive friction</h3>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-dim">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                  <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
+                    <Target className="h-3.5 w-3.5" />
+                  </div>
+                  <h3 className="mt-3 text-[13.5px] font-medium text-ink">Productive friction</h3>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-dim">
                     Instead of dumping full answers, Mellon asks you to predict, explain, or test an
                     invariant first so ideas actually stick.
                   </p>
                 </div>
-                <div className="rounded-lg border border-line bg-canvas/70 p-3.5">
-                  <Compass className="h-4 w-4 text-brand" />
-                  <h3 className="mt-2 text-[13px] font-medium text-ink">5 study modes</h3>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-dim">
+                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                  <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
+                    <Terminal className="h-3.5 w-3.5" />
+                  </div>
+                  <h3 className="mt-3 text-[13.5px] font-medium text-ink">6 study modes</h3>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-dim">
                     Use <code className="font-mono text-ink">/explain</code>,{" "}
                     <code className="font-mono text-ink">/plan</code>,{" "}
                     <code className="font-mono text-ink">/feynman</code>,{" "}
-                    <code className="font-mono text-ink">/quiz</code>, or{" "}
-                    <code className="font-mono text-ink">/code</code> to shape every turn.
+                    <code className="font-mono text-ink">/quiz</code>,{" "}
+                    <code className="font-mono text-ink">/code</code>, or{" "}
+                    <code className="font-mono text-ink">/crucible</code> to shape every turn.
                   </p>
                 </div>
-                <div className="rounded-lg border border-line bg-canvas/70 p-3.5">
-                  <Network className="h-4 w-4 text-brand" />
-                  <h3 className="mt-2 text-[13px] font-medium text-ink">Knowledge Graph</h3>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-dim">
+                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                  <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
+                    <GitBranch className="h-3.5 w-3.5" />
+                  </div>
+                  <h3 className="mt-3 text-[13.5px] font-medium text-ink">Knowledge Graph</h3>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-dim">
                     Concepts you explore, practice, and prove in quizzes build a 2D/3D graph per
                     track and across everything you&apos;ve studied.
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-lg border border-line bg-panel-2/50 px-3.5 py-3 text-[12px] text-dim">
+              <div className="rounded-lg border border-line bg-panel-2/45 px-4 py-3 text-[12.5px] leading-relaxed text-dim">
                 <span className="font-medium text-ink">Learning first, plumbing later:</span>{" "}
                 New tracks open straight into your topic — runtime, model, and effort controls stay
                 tucked away until you&apos;re inside a conversation (or in Settings).
@@ -214,85 +273,92 @@ export function OnboardingModal({
           )}
 
           {step === 1 && (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-5">
+              <div className="grid gap-3.5 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-[11.5px] font-medium text-dim">
+                  <label className="text-[12px] font-medium text-dim">
                     Your name (optional)
                   </label>
                   <Input
                     value={draft.name}
                     onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
                     placeholder="e.g. Alex"
-                    className="h-8 border-line bg-canvas text-xs text-ink"
+                    className="h-9 border-line bg-canvas text-[13px] text-ink"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[11.5px] font-medium text-dim">
+                  <label className="text-[12px] font-medium text-dim">
                     Preferred analogy domain
                   </label>
                   <Input
                     value={draft.analogyDomain}
                     onChange={(e) => setDraft((p) => ({ ...p, analogyDomain: e.target.value }))}
                     placeholder="e.g. distributed systems, physics, TypeScript"
-                    className="h-8 border-line bg-canvas text-xs text-ink"
+                    className="h-9 border-line bg-canvas text-[13px] text-ink"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-medium text-dim">
+              <div className="space-y-2">
+                <label className="text-[12px] font-medium text-dim">
                   Current depth / background
                 </label>
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-2.5 sm:grid-cols-3">
                   {LEVEL_OPTIONS.map((opt) => {
                     const active = draft.level === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setDraft((p) => ({ ...p, level: opt.id }))}
                         className={cn(
-                          "rounded-lg border px-3 py-2 text-left transition-colors",
+                          "rounded-lg border px-3.5 py-2.5 text-left transition-colors",
                           active
                             ? "border-brand bg-brand-soft"
                             : "border-line bg-canvas hover:border-line-strong hover:bg-panel-2",
                         )}
                       >
-                        <div className="text-[12.5px] font-medium text-ink">{opt.label}</div>
-                        <div className="mt-0.5 text-[11px] text-dim">{opt.hint}</div>
+                        <div className="text-[13px] font-medium text-ink">{opt.label}</div>
+                        <div className="mt-0.5 text-[11.5px] leading-snug text-dim">{opt.hint}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-medium text-dim">
-                  Topics you want to prioritize
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {FOCUS_TOPIC_PRESETS.map((topic) => {
-                    const active = draft.focusTopics.includes(topic);
-                    return (
-                      <button
-                        key={topic}
-                        type="button"
-                        onClick={() => toggleTopic(topic)}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors",
-                          active
-                            ? "border-brand bg-brand-soft font-medium text-ink"
-                            : "border-line bg-canvas text-dim hover:border-line-strong hover:text-ink",
-                        )}
-                      >
-                        {active && <Check className="h-3 w-3 text-brand" />}
-                        {topic}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <label className="text-[12px] font-medium text-dim">
+                    Focus topics
+                  </label>
+                  <span className="font-mono text-[11px] tabular-nums text-dim">
+                    {draft.focusTopics.length}/10
+                  </span>
                 </div>
-                <div className="mt-2 flex gap-2">
+
+                {draft.focusTopics.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {draft.focusTopics.map((topic) => (
+                      <span
+                        key={topic}
+                        className="inline-flex items-center gap-1 rounded-full border border-brand/45 bg-brand-soft px-2.5 py-1 text-[12px] font-medium text-ink"
+                      >
+                        <span>{topic}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleTopic(topic)}
+                          aria-label={`Remove ${topic}`}
+                          className="rounded-full p-0.5 text-dim transition-colors hover:bg-panel hover:text-ink"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex gap-2">
                   <Input
                     value={customTopic}
                     onChange={(e) => setCustomTopic(e.target.value)}
@@ -302,90 +368,117 @@ export function OnboardingModal({
                         addCustomTopic();
                       }
                     }}
-                    placeholder="Add a custom focus topic (e.g. Rust async, Linear Algebra)…"
-                    className="h-8 border-line bg-canvas text-xs text-ink"
+                    placeholder="Add a custom focus topic (e.g. AI inference engines, Rust async)…"
+                    className="h-9 border-line bg-canvas text-[12.5px] text-ink"
                   />
-                  <Button type="button" size="sm" variant="outline" onClick={addCustomTopic}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={addCustomTopic}
+                    disabled={!customTopic.trim()}
+                    className="h-9 px-3"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
                     Add
                   </Button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {FOCUS_TOPIC_PRESETS.filter((t) => !draft.focusTopics.includes(t)).map((topic) => (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => toggleTopic(topic)}
+                      className="inline-flex items-center gap-1 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11.5px] text-dim transition-colors hover:border-line-strong hover:text-ink"
+                    >
+                      <Plus className="h-2.5 w-2.5" aria-hidden />
+                      {topic}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
           )}
 
           {step === 2 && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-medium text-dim">
+            <div className="space-y-5">
+              <div className="space-y-2">
+                <label className="text-[12px] font-medium text-dim">
                   Productive friction level
                 </label>
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-2.5 sm:grid-cols-3">
                   {FRICTION_OPTIONS.map((opt) => {
                     const active = draft.frictionLevel === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setDraft((p) => ({ ...p, frictionLevel: opt.id }))}
                         className={cn(
-                          "rounded-lg border px-3 py-2 text-left transition-colors",
+                          "rounded-lg border px-3.5 py-2.5 text-left transition-colors",
                           active
                             ? "border-brand bg-brand-soft"
                             : "border-line bg-canvas hover:border-line-strong hover:bg-panel-2",
                         )}
                       >
-                        <div className="text-[12.5px] font-medium text-ink">{opt.label}</div>
-                        <div className="mt-0.5 text-[11px] text-dim">{opt.hint}</div>
+                        <div className="text-[13px] font-medium text-ink">{opt.label}</div>
+                        <div className="mt-0.5 text-[11.5px] leading-snug text-dim">{opt.hint}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-medium text-dim">Default learning mode</label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="space-y-2">
+                <label className="text-[12px] font-medium text-dim">Default learning mode</label>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {MODE_OPTIONS.map((opt) => {
                     const active = draft.defaultMode === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setDraft((p) => ({ ...p, defaultMode: opt.id }))}
                         className={cn(
-                          "rounded-lg border px-2.5 py-2 text-left transition-colors",
+                          "rounded-lg border px-3 py-2.5 text-left transition-colors",
                           active
                             ? "border-brand bg-brand-soft"
                             : "border-line bg-canvas hover:border-line-strong hover:bg-panel-2",
                         )}
                       >
-                        <div className="font-mono text-[12px] font-medium text-brand">{opt.label}</div>
-                        <div className="mt-0.5 text-[10.5px] text-dim">{opt.hint}</div>
+                        <div className="font-mono text-[12.5px] font-medium text-brand">
+                          {opt.label}
+                        </div>
+                        <div className="mt-0.5 text-[11.5px] text-dim">{opt.hint}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-medium text-dim">Response style</label>
-                <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-[12px] font-medium text-dim">Response style</label>
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {STYLE_OPTIONS.map((opt) => {
                     const active = draft.responseStyle === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setDraft((p) => ({ ...p, responseStyle: opt.id }))}
                         className={cn(
-                          "rounded-lg border px-3 py-2 text-left transition-colors",
+                          "rounded-lg border px-3.5 py-2.5 text-left transition-colors",
                           active
                             ? "border-brand bg-brand-soft"
                             : "border-line bg-canvas hover:border-line-strong hover:bg-panel-2",
                         )}
                       >
-                        <div className="text-[12.5px] font-medium text-ink">{opt.label}</div>
-                        <div className="mt-0.5 text-[11px] text-dim">{opt.hint}</div>
+                        <div className="text-[13px] font-medium text-ink">{opt.label}</div>
+                        <div className="mt-0.5 text-[11.5px] text-dim">{opt.hint}</div>
                       </button>
                     );
                   })}
@@ -395,43 +488,66 @@ export function OnboardingModal({
           )}
 
           {step === 3 && (
-            <div className="space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[11.5px] font-medium text-dim">
-                  Personal system prompt (editable anytime in Settings → Learner Profile)
-                </label>
-                {draft.customSystemPrompt && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <label className="text-[12px] font-medium text-dim">
+                    Personal tutoring system prompt
+                  </label>
+                  <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10.5px] text-dim">
+                    {isCustomPrompt ? "Custom override" : "Auto-generated"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setDraft((p) => ({ ...p, customSystemPrompt: "" }))}
-                    className="text-[11px] text-brand hover:underline"
+                    onClick={copyPrompt}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                   >
-                    Reset to generated
+                    {copiedPrompt ? (
+                      <Check className="h-3 w-3 text-ok" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedPrompt ? "Copied" : "Copy"}</span>
                   </button>
-                )}
+                  {isCustomPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, customSystemPrompt: "" }))}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-brand transition-colors hover:bg-brand-soft"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
               <Textarea
-                rows={7}
-                value={draft.customSystemPrompt?.trim() ? draft.customSystemPrompt : compiledPreview}
+                rows={8}
+                value={effectivePrompt}
                 onChange={(e) =>
                   setDraft((p) => ({ ...p, customSystemPrompt: e.target.value }))
                 }
                 className="border-line bg-canvas font-mono text-[12px] leading-relaxed text-ink"
               />
 
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas/70 px-3 py-2.5 text-[11.5px]">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas/70 px-3.5 py-2.5 text-[12px]">
                 <div className="flex items-center gap-2 text-dim">
-                  <BookOpen className="h-3.5 w-3.5 text-brand" />
+                  <Cpu className="h-3.5 w-3.5 shrink-0 text-brand" />
                   {activeInstalled || installedCount > 0 ? (
                     <span>
-                      Auto-ready with{" "}
+                      Ready with{" "}
                       <span className="font-medium text-ink">
                         {ACP_AGENTS[agentId].shortLabel}
                       </span>{" "}
                       ({installedCount} runtime{installedCount === 1 ? "" : "s"} detected)
                     </span>
                   ) : (
-                    <span>No local ACP CLI detected yet — you can connect Ollama or an API key in Settings.</span>
+                    <span>
+                      No local ACP CLI detected yet — connect Ollama or an API key in Settings.
+                    </span>
                   )}
                 </div>
                 {onOpenRuntimeSettings && (
@@ -441,7 +557,7 @@ export function OnboardingModal({
                       finish();
                       onOpenRuntimeSettings();
                     }}
-                    className="shrink-0 text-brand hover:underline"
+                    className="shrink-0 font-medium text-brand hover:underline"
                   >
                     Configure
                   </button>
@@ -451,7 +567,8 @@ export function OnboardingModal({
           )}
         </div>
 
-        <DialogFooter className="flex-row items-center justify-between border-t border-line bg-panel-2/40 px-5 py-3 sm:justify-between">
+        {/* Flush Footer (no negative margin bleed) */}
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line bg-panel-2/40 px-6 py-3.5">
           <Button
             type="button"
             variant="ghost"
@@ -470,6 +587,11 @@ export function OnboardingModal({
           </Button>
 
           <div className="flex items-center gap-2">
+            {profile.onboardingCompleted && step < 3 && (
+              <Button type="button" size="sm" variant="outline" onClick={finish}>
+                Save changes
+              </Button>
+            )}
             {step < 3 ? (
               <Button type="button" size="sm" variant="accent" onClick={() => setStep((s) => s + 1)}>
                 Next
@@ -477,12 +599,12 @@ export function OnboardingModal({
               </Button>
             ) : (
               <Button type="button" size="sm" variant="accent" onClick={finish}>
-                Start learning
+                {profile.onboardingCompleted ? "Save profile" : "Start learning"}
                 <Check className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
-        </DialogFooter>
+        </footer>
       </DialogContent>
     </Dialog>
   );

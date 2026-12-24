@@ -58,4 +58,9 @@ test("workspace accessibility", async ({ page, request }) => {
   await prompt.press("Enter");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
   await audit();
+  // Leave no unfinished journal entry for the next browser workspace to recover.
+  await expect.poll(async () => {
+    const { workspace } = await (await request.get("/api/workspace")).json();
+    return workspace.turnsByTrack[workspace.activeSessionId]?.at(-1)?.streamEndSeq;
+  }).toBeGreaterThan(0);
 });

@@ -91,6 +91,7 @@ export interface ModelPickerDialogProps {
   selectedEfforts?: Partial<Record<AcpAgentId, string>>;
   probeErrors?: Partial<Record<AcpAgentId, string>>;
   probingAgent?: AcpAgentId | null;
+  onProbeAgent?: (agentId: AcpAgentId) => void;
   onRecheck?: () => void;
   onCopyCommand?: (command: string) => void;
   onOpenSettings?: () => void;
@@ -114,6 +115,7 @@ export function ModelPickerDialog({
   selectedEfforts = {},
   probeErrors = {},
   probingAgent = null,
+  onProbeAgent,
   onRecheck,
   onCopyCommand,
   onOpenSettings,
@@ -165,6 +167,13 @@ export function ModelPickerDialog({
 
   const activeMeta = getRuntimeMeta(browsedId);
   const activeAgentCfg = ACP_AGENTS[browsedId];
+
+  // Auto-probe the browsed runtime when it is installed and still showing presets.
+  React.useEffect(() => {
+    if (!open || !onProbeAgent) return;
+    if (!activeMeta.isInstalled || activeMeta.isLive || activeMeta.isProbing) return;
+    onProbeAgent(browsedId);
+  }, [open, browsedId, activeMeta.isInstalled, activeMeta.isLive, activeMeta.isProbing, onProbeAgent]);
   const currentModelValue =
     selectedModels[browsedId] ||
     (browsedId === agentId ? model : undefined) ||
@@ -443,7 +452,7 @@ export function ModelPickerDialog({
                     value={search}
                     onValueChange={setSearch}
                     placeholder={`Search ${activeAgentCfg.shortLabel} models…`}
-                    className="h-8 w-full bg-transparent text-[12.5px] text-ink outline-none placeholder:text-dim"
+                    className="h-8 w-full bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-dim"
                   />
                   {search && (
                     <button

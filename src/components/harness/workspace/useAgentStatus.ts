@@ -22,7 +22,7 @@ export function useAgentStatus(params: {
     (autoPickInstalled = false) => {
       setRechecking(true);
       setStatusError(false);
-      fetch("/api/acp/status")
+      fetch(autoPickInstalled ? "/api/acp/status" : "/api/acp/status?refresh=1")
         .then(async (r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();

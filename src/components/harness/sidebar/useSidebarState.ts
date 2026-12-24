@@ -9,6 +9,8 @@ function formatLocalDateTimeInput(date: Date) {
 }
 
 const MIN_SIDEBAR_WIDTH = 200;
+const COLLAPSE_DRAG_THRESHOLD = 135;
+const COLLAPSE_SNAP_IMMEDIATE = 96;
 const DEFAULT_SIDEBAR_WIDTH = 264;
 const MAX_SIDEBAR_WIDTH = 1100;
 
@@ -24,9 +26,13 @@ function clampSidebarWidth(width: number) {
 /**
  * Extracted from SidebarNav.tsx: state for rename, snooze, collapsed sections, and sidebar width.
  */
-export function useSidebarState() {
+export function useSidebarState(options?: { onCollapse?: () => void }) {
+  const onCollapseRef = React.useRef(options?.onCollapse);
+  onCollapseRef.current = options?.onCollapse;
   const [sidebarWidth, setSidebarWidth] = React.useState(DEFAULT_SIDEBAR_WIDTH);
+  const [maximumWidth, setMaximumWidth] = React.useState(480);
   const [isResizing, setIsResizing] = React.useState(false);
+  const [willCollapse, setWillCollapse] = React.useState(false);
   const sidebarWidthRef = React.useRef(DEFAULT_SIDEBAR_WIDTH);
   const [trackQuery, setTrackQuery] = React.useState("");
   const [archivedOpen, setArchivedOpen] = React.useState(false);
@@ -52,12 +58,14 @@ export function useSidebarState() {
       // ignore
     }
     const onResize = () => {
+      setMaximumWidth(maxSidebarWidth());
       const clamped = clampSidebarWidth(sidebarWidthRef.current);
       if (clamped !== sidebarWidthRef.current) {
         sidebarWidthRef.current = clamped;
         setSidebarWidth(clamped);
       }
     };
+    onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -66,23 +74,48 @@ export function useSidebarState() {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = sidebarWidthRef.current;
+    let shouldCollapse = false;
     setIsResizing(true);
+    setWillCollapse(false);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
 
-    const onMove = (moveEvent: PointerEvent) => {
-      const next = clampSidebarWidth(startWidth + (moveEvent.clientX - startX));
-      sidebarWidthRef.current = next;
-      setSidebarWidth(next);
-    };
-
-    const onUp = () => {
+    const cleanup = () => {
       setIsResizing(false);
+      setWillCollapse(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+    };
+
+    const collapseNow = () => {
+      cleanup();
+      sidebarWidthRef.current = startWidth;
+      setSidebarWidth(startWidth);
+      onCollapseRef.current?.();
+    };
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const rawWidth = startWidth + (moveEvent.clientX - startX);
+      if (onCollapseRef.current && rawWidth <= COLLAPSE_SNAP_IMMEDIATE) {
+        collapseNow();
+        return;
+      }
+      shouldCollapse = Boolean(onCollapseRef.current) && rawWidth < COLLAPSE_DRAG_THRESHOLD;
+      setWillCollapse(shouldCollapse);
+      const next = clampSidebarWidth(rawWidth);
+      sidebarWidthRef.current = next;
+      setSidebarWidth(next);
+    };
+
+    const onUp = () => {
+      if (shouldCollapse && onCollapseRef.current) {
+        collapseNow();
+        return;
+      }
+      cleanup();
       try {
         window.localStorage.setItem("mellon-sidebar-width:v1", String(sidebarWidthRef.current));
       } catch {
@@ -96,10 +129,11 @@ export function useSidebarState() {
   };
 
   const resetSidebarWidth = () => {
-    sidebarWidthRef.current = DEFAULT_SIDEBAR_WIDTH;
-    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    const width = clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    sidebarWidthRef.current = width;
+    setSidebarWidth(width);
     try {
-      window.localStorage.setItem("mellon-sidebar-width:v1", String(DEFAULT_SIDEBAR_WIDTH));
+      window.localStorage.setItem("mellon-sidebar-width:v1", String(width));
     } catch {
       // ignore
     }
@@ -141,8 +175,9 @@ export function useSidebarState() {
     sidebarWidth,
     setSidebarWidth,
     isResizing,
+    willCollapse,
     minimumWidth: MIN_SIDEBAR_WIDTH,
-    maximumWidth: maxSidebarWidth(),
+    maximumWidth,
     resizeWithKeyboard(event: React.KeyboardEvent) {
       if (event.key === "Enter") return resetSidebarWidth();
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;

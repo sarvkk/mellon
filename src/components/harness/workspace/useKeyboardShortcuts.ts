@@ -4,11 +4,12 @@ import * as React from "react";
 import {toast} from "sonner";
 import {ACP_AGENT_IDS, type AcpAgentId, type LearningMode} from "@/lib/acp/protocol";
 import {LEARNING_MODES_ORDER, getEffectiveCombo, matchesCombo, type KeybindConfig} from "@/lib/keybinds";
-import {THEME_CHANGE_EVENT} from "@/components/harness/SettingsSheet";
+import {THEME_CHANGE_EVENT} from "@/lib/theme-presets";
 import type {RuntimeSession} from "@/lib/client-runtime/types";
 
 interface UseKeyboardShortcutsParams {
   keybinds: KeybindConfig;
+  openTrackFilter: () => void;
   sessions: RuntimeSession[];
   activeSessionId: string;
   isStreaming: boolean;
@@ -33,6 +34,7 @@ interface UseKeyboardShortcutsParams {
   handleAgentChange: (id: AcpAgentId) => void;
   handleSelectSession: (id: string) => void;
   openNewDraft: () => void;
+  onStashOrPopMessage?: () => void;
   stopActiveTurn: () => void;
   runPrompt: (promptText: string, overrideMode?: LearningMode) => Promise<void>;
   handlePromptInputChange: (next: string) => void;
@@ -69,6 +71,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     handleAgentChange,
     handleSelectSession,
     openNewDraft,
+    onStashOrPopMessage,
     stopActiveTurn,
     runPrompt,
     handlePromptInputChange,
@@ -119,6 +122,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       return;
     }
     if (anyOverlayOpen) return;
+    if (matchesCombo(e, getEffectiveCombo(keybinds, "filterTracks"))) {
+      e.preventDefault();
+      params.openTrackFilter();
+      return;
+    }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "toggleSidebar"))) {
       e.preventDefault();
       setSidebarCollapsed((c) => !c);
@@ -148,6 +156,13 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     if (matchesCombo(e, getEffectiveCombo(keybinds, "modelPicker"))) {
       e.preventDefault();
       setModelPickerOpen((o) => !o);
+      return;
+    }
+    if (matchesCombo(e, getEffectiveCombo(keybinds, "stashMessage"))) {
+      if (anyOverlayOpen) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      onStashOrPopMessage?.();
       return;
     }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "openSetup"))) {

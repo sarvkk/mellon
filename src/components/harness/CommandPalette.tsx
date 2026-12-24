@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowRightLeft,
   Terminal,
   BookOpen,
   RefreshCw,
@@ -44,6 +45,7 @@ export function CommandPalette({
   onExportTrack,
   onOpenNotes,
   onOpenKnowledgeGraph,
+  onOpenHandoff,
   onSelectAgent,
   onRunTemplate,
   dueReviewConcepts = [],
@@ -66,6 +68,7 @@ export function CommandPalette({
   onExportTrack?: () => void;
   onOpenNotes?: () => void;
   onOpenKnowledgeGraph?: () => void;
+  onOpenHandoff?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
   dueReviewConcepts?: readonly string[];
   onRunTemplate: (mode: LearningMode, prompt: string) => void;
@@ -151,7 +154,7 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       title="Commands"
       description="Search tracks, switch runtime, start a study drill, or export notes."
-      className="max-w-lg border-line bg-panel text-ink"
+      className="top-[16%] border-line bg-panel text-ink shadow-2xl sm:max-w-2xl"
     >
       <Command className="bg-transparent text-ink">
         <CommandInput
@@ -160,7 +163,7 @@ export function CommandPalette({
           placeholder="Search commands, tracks, notes, and turns…"
           className="text-ink placeholder:text-dim"
         />
-        <CommandList className="max-h-80">
+        <CommandList className="max-h-[min(460px,60vh)]">
           <CommandEmpty>No matching command or track.</CommandEmpty>
 
           {remoteHits.length > 0 && (
@@ -273,6 +276,20 @@ export function CommandPalette({
               <BookOpen className="h-3.5 w-3.5 text-dim" />
               <span>Teach-back: Attention and KV cache</span>
             </CommandItem>
+            <CommandItem
+              value="drill-crucible-consensus"
+              onSelect={() =>
+                runAndClose(() =>
+                  onRunTemplate(
+                    "crucible",
+                    "/crucible Run a blind crucible for consensus across unreliable nodes: stage day zero and break my v0",
+                  ),
+                )
+              }
+            >
+              <BookOpen className="h-3.5 w-3.5 text-dim" />
+              <span>Crucible: Reinvent consensus from day zero</span>
+            </CommandItem>
           </CommandGroup>
 
           <CommandGroup heading="Harness">
@@ -291,6 +308,12 @@ export function CommandPalette({
               <CommandItem value="control-study-notes" onSelect={() => runAndClose(onOpenNotes)}>
                 <BookOpen className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Open study notes</span>
+              </CommandItem>
+            )}
+            {onOpenHandoff && hasActiveTurns && (
+              <CommandItem value="control-handoff-track" onSelect={() => runAndClose(onOpenHandoff)}>
+                <ArrowRightLeft className="h-3.5 w-3.5 text-dim" />
+                <span className="flex-1">Hand off track to another agent…</span>
               </CommandItem>
             )}
             {onExportTrack && hasActiveTurns && (

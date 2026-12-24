@@ -7,8 +7,17 @@ type JournalHeader = Omit<TurnSummary, "status" | "lastSeq" | "finishedAtMs"> & 
   version: 1;
 };
 
+interface OpenJournalHandle {
+  fd: number;
+  lastSyncMs: number;
+}
+
+const PERIODIC_FSYNC_MS = 2000;
+
 export class TurnJournal {
   private readonly dir: string;
+  private readonly pathCache = new Map<string, string>();
+  private readonly openHandles = new Map<string, OpenJournalHandle>();
 
   constructor(home: string) {
     this.dir = path.join(home, "turn-journal");
@@ -16,18 +25,23 @@ export class TurnJournal {
   }
 
   private file(turnId: string): string {
-    const key = createHash("sha256").update(turnId).digest("hex");
-    return path.join(this.dir, `${key}.ndjson`);
+    let cached = this.pathCache.get(turnId);
+    if (!cached) {
+      const key = createHash("sha256").update(turnId).digest("hex");
+      cached = path.join(this.dir, `${key}.ndjson`);
+      if (this.pathCache.size >= 512) this.pathCache.clear();
+      this.pathCache.set(turnId, cached);
+    }
+    return cached;
   }
 
-  private write(file: string, flags: "a" | "wx", record: unknown): void {
-    const fd = fs.openSync(file, flags, 0o600);
-    try {
-      fs.writeFileSync(fd, JSON.stringify(record) + "\n");
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
+  private ensureHandle(turnId: string): OpenJournalHandle {
+    const existing = this.openHandles.get(turnId);
+    if (existing) return existing;
+    const fd = fs.openSync(this.file(turnId), "a", 0o600);
+    const handle: OpenJournalHandle = { fd, lastSyncMs: Date.now() };
+    this.openHandles.set(turnId, handle);
+    return handle;
   }
 
   create(turn: TurnSummary): void {
@@ -35,7 +49,16 @@ export class TurnJournal {
     const header: JournalHeader = {
       version: 1, turnId, trackId, agentId, prompt, model, sessionMode, learningMode, projectId, createdAt,
     };
-    this.write(this.file(turnId), "wx", header);
+    const filePath = this.file(turnId);
+    const fd = fs.openSync(filePath, "wx", 0o600);
+    try {
+      fs.writeSync(fd, JSON.stringify(header) + "\n");
+      fs.fsyncSync(fd);
+    } catch (err) {
+      fs.closeSync(fd);
+      throw err;
+    }
+    this.openHandles.set(turnId, { fd, lastSyncMs: Date.now() });
   }
 
   append(turnId: string, event: TurnEvent): void {
@@ -44,7 +67,42 @@ export class TurnJournal {
     const record = event.event === "permission" || event.event === "wire"
       ? { seq: event.seq, event: "cursor", data: null }
       : event;
-    this.write(this.file(turnId), "a", record);
+    const line = JSON.stringify(record) + "\n";
+    const handle = this.ensureHandle(turnId);
+    // Synchronous write into the OS kernel page cache survives SIGKILL of the
+    // Node process without paying an fsync stall on every single token.
+    fs.writeSync(handle.fd, line);
+    const now = Date.now();
+    const isTerminal = event.event === "done" || event.event === "error";
+    if (isTerminal || now - handle.lastSyncMs >= PERIODIC_FSYNC_MS) {
+      fs.fsyncSync(handle.fd);
+      handle.lastSyncMs = now;
+    }
+    if (isTerminal) {
+      this.close(turnId);
+    }
+  }
+
+  close(turnId: string): void {
+    const handle = this.openHandles.get(turnId);
+    if (!handle) return;
+    this.openHandles.delete(turnId);
+    try {
+      fs.closeSync(handle.fd);
+    } catch {
+      // ignore already-closed fd
+    }
+  }
+
+  closeAll(): void {
+    for (const handle of this.openHandles.values()) {
+      try {
+        fs.closeSync(handle.fd);
+      } catch {
+        // ignore
+      }
+    }
+    this.openHandles.clear();
   }
 
   private read(file: string, repairTail = false): { header: JournalHeader; events: TurnEvent[] } | null {

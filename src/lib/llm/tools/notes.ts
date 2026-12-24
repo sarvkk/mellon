@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { writeFileAtomicSync } from "@/lib/fs-atomic";
+import { notesDirFor } from "@/lib/notes";
 import type { HttpToolContext, HttpToolResult } from "./types";
 
 function slugify(input: string): string {
@@ -12,12 +12,6 @@ function slugify(input: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 64) || `note-${Date.now()}`
   );
-}
-
-function notesDirFor(cwd?: string): string {
-  return cwd
-    ? path.join(path.resolve(cwd), ".mellon", "notes")
-    : path.join(os.homedir(), ".mellon", "notes");
 }
 
 export async function handleNotesTool(

@@ -173,8 +173,9 @@ const MASTERY_RANK: Record<MasteryLevel, number> = {
 
 /**
  * Productive-friction mastery cap: reading an explanation (/explain, /plan)
- * caps automatic mastery at "introduced"; /feynman or /code can reach "practiced";
- * "mastered" requires quiz evidence of transfer. Any mode may flag a "gap".
+ * caps automatic mastery at "introduced"; /feynman, /code, or /crucible can
+ * reach "practiced"; "mastered" requires quiz evidence of transfer. Any mode
+ * may flag a "gap".
  */
 function capMasteryForMode(
   requested: MasteryLevel | undefined,
@@ -185,7 +186,7 @@ function capMasteryForMode(
   const maxForMode: MasteryLevel =
     outcome === "transferred"
       ? "mastered"
-      : outcome === "recalled" || mode === "feynman" || mode === "code"
+      : outcome === "recalled" || mode === "feynman" || mode === "code" || mode === "crucible"
         ? "practiced"
         : "introduced";
 

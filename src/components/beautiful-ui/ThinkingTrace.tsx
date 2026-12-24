@@ -5,7 +5,7 @@ import { ChevronDown, Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ThinkingStep } from "@/lib/acp/protocol";
 
-export function ThinkingTrace({
+export const ThinkingTrace = React.memo(function ThinkingTrace({
   steps,
   elapsedSeconds,
   isStreaming,
@@ -37,7 +37,7 @@ export function ThinkingTrace({
             <Loader2 className="h-3 w-3 animate-spin text-brand motion-reduce:animate-none" />
           )}
           <span>{isStreaming ? "Thinking" : `Thought for ${elapsedSeconds.toFixed(1)}s`}</span>
-          <span className="font-mono text-[10.5px] tabular-nums opacity-70">
+          <span className="font-mono text-[10.5px] tabular-nums">
             {steps.length} {steps.length === 1 ? "step" : "steps"}
           </span>
           <ChevronDown
@@ -73,4 +73,4 @@ export function ThinkingTrace({
       )}
     </div>
   );
-}
+});

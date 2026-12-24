@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedProjectPath } from "@/lib/project-registry";
+import { notesDirFor } from "@/lib/notes";
 import { parseQuery } from "@/lib/wire-server";
 import { projectNotesQuerySchema } from "@/lib/wire";
 
@@ -14,12 +14,6 @@ export interface StudyNoteItem {
   title: string;
   updatedAt: string;
   content: string;
-}
-
-function notesDirFor(projectPath?: string): string {
-  return projectPath
-    ? path.join(path.resolve(projectPath), ".mellon", "notes")
-    : path.join(os.homedir(), ".mellon", "notes");
 }
 
 function extractNoteTitle(fileName: string, content: string): string {

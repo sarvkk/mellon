@@ -100,31 +100,54 @@ const DB_MIGRATIONS: Record<number, string[]> = {
 
 async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDriver | null> {
   try {
+    type PreparedStmt = {
+      run(...params: SqlParam[]): unknown;
+      all(...params: SqlParam[]): unknown[];
+      get(...params: SqlParam[]): unknown;
+    };
     const mod = (await import("node:sqlite")) as unknown as {
       DatabaseSync?: new (location: string) => {
         exec(sql: string): void;
-        prepare(sql: string): {
-          run(...params: SqlParam[]): unknown;
-          all(...params: SqlParam[]): unknown[];
-          get(...params: SqlParam[]): unknown;
-        };
+        prepare(sql: string): PreparedStmt;
         close(): void;
       };
     };
     if (!mod?.DatabaseSync) return null;
     const db = new mod.DatabaseSync(inMemory ? ":memory:" : dbPath);
+    if (!inMemory) {
+      try {
+        db.exec("PRAGMA journal_mode = WAL");
+        db.exec("PRAGMA synchronous = NORMAL");
+        db.exec("PRAGMA temp_store = MEMORY");
+        db.exec("PRAGMA cache_size = -16000");
+        db.exec("PRAGMA busy_timeout = 5000");
+      } catch {
+        // Best-effort tuning; keep driver functional on restricted filesystems.
+      }
+    }
+    const stmtCache = new Map<string, PreparedStmt>();
+    const getStmt = (sql: string): PreparedStmt => {
+      let stmt = stmtCache.get(sql);
+      if (!stmt) {
+        if (stmtCache.size >= 256) stmtCache.clear();
+        stmt = db.prepare(sql);
+        stmtCache.set(sql, stmt);
+      }
+      return stmt;
+    };
     return {
       kind: "node:sqlite",
       exec(sql) {
         db.exec(sql);
       },
       run(sql, params) {
-        db.prepare(sql).run(...params);
+        getStmt(sql).run(...params);
       },
       all<T>(sql: string, params: SqlParam[]) {
-        return db.prepare(sql).all(...params) as T[];
+        return getStmt(sql).all(...params) as T[];
       },
       close() {
+        stmtCache.clear();
         try {
           db.close();
         } catch {
@@ -135,6 +158,33 @@ async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDri
   } catch {
     return null;
   }
+}
+
+const GLOBAL_SQLJS_KEY = "__mellon_sqljs_module_v1__";
+
+function getSqlJsModule(): ReturnType<typeof initSqlJs> {
+  const g = globalThis as Record<string, unknown>;
+  const cached = g[GLOBAL_SQLJS_KEY] as ReturnType<typeof initSqlJs> | undefined;
+  if (cached) return cached;
+  const wasmPath = resolveSqlJsWasm();
+  if (!wasmPath) {
+    return Promise.reject(
+      new Error(
+        "Could not locate sql.js wasm binary (node_modules/sql.js-fts5/dist/sql-wasm.wasm).",
+      ),
+    );
+  }
+  const wasmFile = fs.readFileSync(wasmPath);
+  const wasmBinary = wasmFile.buffer.slice(
+    wasmFile.byteOffset,
+    wasmFile.byteOffset + wasmFile.byteLength,
+  ) as ArrayBuffer;
+  const ready = initSqlJs({ wasmBinary }).catch((err: unknown) => {
+    if (g[GLOBAL_SQLJS_KEY] === ready) delete g[GLOBAL_SQLJS_KEY];
+    throw err;
+  });
+  g[GLOBAL_SQLJS_KEY] = ready;
+  return ready;
 }
 
 function resolveSqlJsWasm(): string | null {
@@ -151,18 +201,7 @@ async function openSqlJs(
   inMemory: boolean,
   existingBytes: Uint8Array | null,
 ): Promise<RawDriver> {
-  const wasmPath = resolveSqlJsWasm();
-  if (!wasmPath) {
-    throw new Error(
-      "Could not locate sql.js wasm binary (node_modules/sql.js-fts5/dist/sql-wasm.wasm).",
-    );
-  }
-  const wasmFile = fs.readFileSync(wasmPath);
-  const wasmBinary = wasmFile.buffer.slice(
-    wasmFile.byteOffset,
-    wasmFile.byteOffset + wasmFile.byteLength,
-  ) as ArrayBuffer;
-  const SQL = await initSqlJs({ wasmBinary });
+  const SQL = await getSqlJsModule();
   let database = existingBytes ? new SQL.Database(existingBytes) : new SQL.Database();
   void dbPath;
   void inMemory;
@@ -272,9 +311,10 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
   if (!inMemory) fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
   const fileExists = !inMemory && fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
-  const existingBytes = fileExists ? new Uint8Array(fs.readFileSync(dbPath)) : null;
+  const nodeDriver = await openNodeSqlite(dbPath, inMemory);
+  const existingBytes = !nodeDriver && fileExists ? new Uint8Array(fs.readFileSync(dbPath)) : null;
 
-  const driver = (await openNodeSqlite(dbPath, inMemory)) ?? (await openSqlJs(dbPath, inMemory, existingBytes));
+  const driver = nodeDriver ?? (await openSqlJs(dbPath, inMemory, existingBytes));
   let durableBytes: Uint8Array | null = existingBytes;
 
   let transactionDepth = 0;
@@ -344,8 +384,16 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     if (foundVersion > DB_SCHEMA_VERSION) {
       throw new UnsupportedDbSchemaError(foundVersion);
     }
-    if (fileExists && existingBytes && foundVersion === DB_SCHEMA_VERSION) {
-      writeFileAtomicSync(`${dbPath}.bak`, existingBytes, { backup: false });
+    if (fileExists && foundVersion === DB_SCHEMA_VERSION) {
+      if (existingBytes) {
+        writeFileAtomicSync(`${dbPath}.bak`, existingBytes, { backup: false });
+      } else {
+        try {
+          fs.copyFileSync(dbPath, `${dbPath}.bak`);
+        } catch {
+          // Best-effort backup snapshot for native node:sqlite
+        }
+      }
     }
     if (foundVersion < DB_SCHEMA_VERSION) {
       if (fileExists) {
