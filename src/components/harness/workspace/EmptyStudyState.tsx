@@ -170,15 +170,14 @@ export function EmptyStudyState({
 
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 py-6 sm:py-[clamp(32px,12dvh,150px)]">
-      <div data-learning-mode={learningMode} className="flex items-start gap-3">
-        <img src="/brand/app-icon.png" alt="" className="mt-0.5 size-9 shrink-0 rounded-[10px] sm:size-10" />
+      <div data-learning-mode={learningMode} className="text-center">
         <div className="min-w-0 flex-1">
-          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xl font-semibold tracking-tight text-ink sm:text-[26px]">
+          <h2 className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-xl font-semibold tracking-tight text-ink sm:text-[24px]">
             <span>I want to</span>
             <Popover.Root open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
               <Popover.Trigger
                 aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.id})`}
-                className="group inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[18px] font-semibold leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong sm:text-[23px]"
+                className="group inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[18px] font-semibold leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong sm:text-[22px]"
                 style={{
                   color: "var(--mode-accent)",
                   backgroundColor: "color-mix(in srgb, var(--mode-accent) 12%, transparent)",
@@ -273,7 +272,7 @@ export function EmptyStudyState({
                 </Popover.Positioner>
               </Popover.Portal>
             </Popover.Root>
-            <span>{activeProject ? `in ${activeProject.name}` : activeIntent.object}</span>
+            <span className="min-w-0 break-words">{activeProject ? `in ${activeProject.name}` : activeIntent.object}</span>
           </h2>
           {activeProject ? (
             <p className="mt-1 truncate font-mono text-xs text-dim" title={activeProject.path}>

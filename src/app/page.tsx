@@ -23,7 +23,7 @@ export default function MellonPage() {
 
   return (
     <ErrorBoundary>
-      <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
+      <div className="app-shell flex overflow-hidden bg-canvas text-ink">
         <WorkspaceSidebar ctx={ws.sidebarProps} narrow={ws.narrow} />
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">

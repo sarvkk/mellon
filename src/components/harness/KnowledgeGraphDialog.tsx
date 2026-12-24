@@ -29,7 +29,7 @@ import dynamic from "next/dynamic";
 import NumberFlow from "@number-flow/react";
 import {
   FSRS_RATING_OPTIONS,
-  MASTERY_COLORS,
+  MASTERY_COLOR_VARS,
   ensureNodeFsrs,
   getDueConcepts,
   getGraphTriagePlan,
@@ -484,7 +484,7 @@ export function KnowledgeGraphDialog({
                 return (
                   <div
                     key={lvl}
-                    style={{ width: `${pct}%`, backgroundColor: MASTERY_COLORS[lvl] }}
+                    style={{ width: `${pct}%`, backgroundColor: MASTERY_COLOR_VARS[lvl] }}
                     title={`${MASTERY_LABELS[lvl]}: ${counts[lvl]}`}
                   />
                 );
@@ -521,7 +521,7 @@ export function KnowledgeGraphDialog({
                         <span
                           aria-hidden
                           className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: MASTERY_COLORS[level] }}
+                          style={{ backgroundColor: MASTERY_COLOR_VARS[level] }}
                         />
                       ) : null}
                       <span>
@@ -732,7 +732,7 @@ export function KnowledgeGraphDialog({
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className="h-2 w-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                              style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
                             />
                             <span className="truncate text-[13px] font-medium text-ink">
                               {node.label}
@@ -832,7 +832,7 @@ export function KnowledgeGraphDialog({
                       <span className="inline-flex items-center gap-1.5">
                         <span
                           className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: MASTERY_COLORS[selectedNode.mastery] }}
+                          style={{ backgroundColor: MASTERY_COLOR_VARS[selectedNode.mastery] }}
                         />
                         <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
                       </span>
@@ -936,7 +936,7 @@ export function KnowledgeGraphDialog({
                       >
                         <span
                           className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: MASTERY_COLORS[lvl] }}
+                          style={{ backgroundColor: MASTERY_COLOR_VARS[lvl] }}
                         />
                         {MASTERY_LABELS[lvl]}
                       </button>
@@ -1071,7 +1071,7 @@ export function KnowledgeGraphDialog({
                           <span className="flex min-w-0 items-center gap-1.5">
                             <span
                               className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                              style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
                             />
                             <span className="truncate">{node.label}</span>
                           </span>
@@ -1090,7 +1090,7 @@ export function KnowledgeGraphDialog({
                           <span className="flex min-w-0 items-center gap-1.5">
                             <span
                               className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                              style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
                             />
                             <span className="truncate">{node.label}</span>
                           </span>

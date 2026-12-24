@@ -19,6 +19,7 @@ import {
   DesktopWindowControls,
   handleTitlebarDoubleClick,
   useDesktopPlatform,
+  useMacTrafficLightInset,
 } from "./DesktopWindowControls";
 import type { WorkspaceShellContext } from "./workspace-types";
 
@@ -84,7 +85,8 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
       : 0;
   const dueTargetCount = triagePlan?.targets.length ?? 0;
 
-  const { isDesktop, isMacDesktop } = useDesktopPlatform();
+  const { isDesktop } = useDesktopPlatform();
+  const reserveTrafficLights = useMacTrafficLightInset();
   const hasTrailingActions =
     (hasTurns && Boolean(trackUsage) && contextPct > 0) ||
     (hasTurns && Boolean(setNotesOpen)) ||
@@ -98,7 +100,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
       className={cn(
         "flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 sm:px-5",
         isDesktop && "app-drag-region",
-        isMacDesktop && sidebarCollapsed && "pl-[76px] sm:pl-[76px]",
+        reserveTrafficLights && sidebarCollapsed && "pl-[92px] sm:pl-[92px]",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -108,9 +110,12 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             onClick={() => setSidebarCollapsed(false)}
             aria-label="Show sidebar"
             title="Show sidebar (⌘B)"
-            className="-ml-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            className={cn(
+              "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink",
+              !reserveTrafficLights && "-ml-2",
+            )}
           >
-            <PanelLeftOpen className="h-3.5 w-3.5" />
+            <PanelLeftOpen className="size-4" />
           </button>
         )}
         <div className="min-w-0">

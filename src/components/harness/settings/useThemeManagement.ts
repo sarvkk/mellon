@@ -128,7 +128,7 @@ function readPreset(): string {
   } catch {
     // ignore
   }
-  return "ocean";
+  return "mellon";
 }
 
 function readNumber(key: string, fallback: number) {
@@ -239,7 +239,7 @@ export function useThemeManagement() {
     applyTheme(themeMode, resolvedDark);
     const root = document.documentElement;
     const customTheme = customThemes.find((theme) => theme.id === themePreset);
-    root.dataset.theme = customTheme || THEME_PRESETS.some(t => t.id === themePreset) ? themePreset : "ocean";
+    root.dataset.theme = customTheme || THEME_PRESETS.some(t => t.id === themePreset) ? themePreset : "mellon";
     const overrides = {
       "--bg": customTheme?.canvas,
       "--surface": customTheme?.surface,
