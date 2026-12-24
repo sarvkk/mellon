@@ -162,7 +162,20 @@ let mainWindow = null;
 let currentUrl = null;
 let currentOrigin = null;
 let currentZoomFactor = 1.0;
+let currentBackgroundColor = "#f3f1eb";
 let quitting = false;
+
+function normalizeHexColor(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
+  const rgbMatch = trimmed.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/);
+  if (rgbMatch) {
+    const [r, g, b] = rgbMatch.slice(1, 4).map((n) => Math.max(0, Math.min(255, Number(n))));
+    return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  }
+  return null;
+}
 
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 1.6;
@@ -190,9 +203,18 @@ function loadWindowState() {
         typeof raw.zoomFactor === "number" && Number.isFinite(raw.zoomFactor)
           ? clampZoom(raw.zoomFactor)
           : 1.0,
+      backgroundColor: normalizeHexColor(raw.backgroundColor) ?? "#f3f1eb",
     };
   } catch {
-    return { width: 1480, height: 940, x: undefined, y: undefined, maximized: false, zoomFactor: 1.0 };
+    return {
+      width: 1480,
+      height: 940,
+      x: undefined,
+      y: undefined,
+      maximized: false,
+      zoomFactor: 1.0,
+      backgroundColor: "#f3f1eb",
+    };
   }
 }
 
@@ -203,7 +225,16 @@ function saveWindowState(win) {
     const bounds = maximized ? win.getNormalBounds() : win.getBounds();
     fs.writeFileSync(
       windowStatePath(),
-      JSON.stringify({ ...bounds, maximized, zoomFactor: currentZoomFactor }, null, 2),
+      JSON.stringify(
+        {
+          ...bounds,
+          maximized,
+          zoomFactor: currentZoomFactor,
+          backgroundColor: currentBackgroundColor,
+        },
+        null,
+        2,
+      ),
       "utf8",
     );
   } catch {
@@ -393,11 +424,44 @@ function registerDesktopIpc() {
   ipcMain.handle("mellon:updater-status", () => ({ ...updaterState }));
   ipcMain.handle("mellon:updater-check", () => checkForDesktopUpdate());
   ipcMain.handle("mellon:updater-install", () => installDesktopUpdate());
+  ipcMain.handle("mellon:window-minimize", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+  ipcMain.handle("mellon:window-toggle-maximize", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+    return mainWindow.isMaximized();
+  });
+  ipcMain.handle("mellon:window-close", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+  ipcMain.handle("mellon:window-is-maximized", () => {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
+  });
+  ipcMain.handle("mellon:window-set-theme", (_event, payload) => {
+    const hex = normalizeHexColor(payload?.backgroundColor);
+    if (!hex) return;
+    currentBackgroundColor = hex;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.setBackgroundColor(hex);
+      } catch {
+        // ignore unsupported platform error
+      }
+      saveWindowState(mainWindow);
+    }
+  });
 }
 
 function createWindow(url) {
   const appIcon = nativeImage.createFromPath(iconPath);
   const state = loadWindowState();
+  currentBackgroundColor = state.backgroundColor;
+  const isMac = process.platform === "darwin";
   mainWindow = new BrowserWindow({
     width: state.width,
     height: state.height,
@@ -405,9 +469,12 @@ function createWindow(url) {
     y: state.y,
     minWidth: 1080,
     minHeight: 700,
-    backgroundColor: "#12151a",
+    backgroundColor: state.backgroundColor,
     title: "Mellon",
     icon: appIcon.isEmpty() ? iconPath : appIcon,
+    ...(isMac
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 16 } }
+      : { frame: false }),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -422,6 +489,14 @@ function createWindow(url) {
     mainWindow.maximize();
   }
   currentZoomFactor = state.zoomFactor;
+
+  const notifyMaximized = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("mellon:window-maximized-changed", mainWindow.isMaximized());
+    }
+  };
+  mainWindow.on("maximize", notifyMaximized);
+  mainWindow.on("unmaximize", notifyMaximized);
 
   mainWindow.webContents.on("dom-ready", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -585,11 +660,16 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
-    // Deny Chromium permissions (camera, mic, geolocation, notifications, etc.) by default.
-    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
-      callback(false);
+    // Deny Chromium permissions (camera, mic, geolocation, notifications, etc.) by default,
+    // while allowing clipboard writes from our own local origin so Copy buttons work.
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+      const sameOrigin = Boolean(currentOrigin && wc.getURL().startsWith(currentOrigin));
+      callback(sameOrigin && permission === "clipboard-sanitized-write");
     });
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      const sameOrigin = Boolean(currentOrigin && requestingOrigin === currentOrigin);
+      return sameOrigin && permission === "clipboard-sanitized-write";
+    });
 
     buildMenu();
     registerDesktopIpc();

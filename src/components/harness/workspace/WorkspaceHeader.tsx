@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import { formatTokens } from "@/lib/acp/usage-analytics";
+import { cn } from "@/lib/utils";
 import { BookOpen, PanelLeftOpen } from "lucide-react";
+import {
+  DesktopWindowControls,
+  handleTitlebarDoubleClick,
+  useDesktopPlatform,
+} from "./DesktopWindowControls";
 import type { WorkspaceShellContext } from "./workspace-types";
 
 export const WorkspaceHeader = React.memo(function WorkspaceHeader({
@@ -56,8 +62,21 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
       ? Math.min(100, Math.round((trackUsage.contextUsed / trackUsage.contextLimit) * 100))
       : 0;
 
+  const { isDesktop, isMacDesktop } = useDesktopPlatform();
+  const hasTrailingActions =
+    (hasTurns && Boolean(trackUsage) && contextPct > 0) ||
+    (hasTurns && Boolean(setNotesOpen)) ||
+    snoozedCount > 0;
+
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 sm:px-5">
+    <header
+      onDoubleClick={handleTitlebarDoubleClick}
+      className={cn(
+        "flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 sm:px-5",
+        isDesktop && "app-drag-region",
+        isMacDesktop && sidebarCollapsed && "pl-[76px] sm:pl-[76px]",
+      )}
+    >
       <div className="flex min-w-0 items-center gap-2">
         {sidebarCollapsed && (
           <button
@@ -123,6 +142,8 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             <span className="font-mono tabular-nums text-ink">{snoozedCount}</span>
           </button>
         )}
+
+        <DesktopWindowControls hasLeadingActions={hasTrailingActions} />
       </div>
     </header>
   );

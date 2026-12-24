@@ -21,12 +21,19 @@ export interface DesktopUpdaterState {
 export interface MellonDesktopBridge {
   isDesktop: boolean;
   platform: string;
+  customTitlebar?: boolean;
   notify: (payload: { title: string; body: string }) => Promise<boolean>;
   getVersion: () => Promise<string>;
   updaterStatus?: () => Promise<DesktopUpdaterState>;
   checkForUpdater?: () => Promise<DesktopUpdaterState>;
   installUpdater?: () => Promise<DesktopUpdaterState>;
   onUpdaterState?: (handler: (state: DesktopUpdaterState) => void) => () => void;
+  minimizeWindow?: () => Promise<void>;
+  toggleMaximizeWindow?: () => Promise<boolean>;
+  closeWindow?: () => Promise<void>;
+  isWindowMaximized?: () => Promise<boolean>;
+  onWindowMaximizedChange?: (handler: (maximized: boolean) => void) => () => void;
+  setWindowTheme?: (payload: { backgroundColor: string; dark: boolean }) => Promise<void>;
 }
 
 declare global {
