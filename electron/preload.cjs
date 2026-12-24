@@ -25,6 +25,13 @@ contextBridge.exposeInMainWorld("mellonDesktop", {
     ipcRenderer.on("mellon:window-maximized-changed", listener);
     return () => ipcRenderer.removeListener("mellon:window-maximized-changed", listener);
   },
+  isWindowFullScreen: () => ipcRenderer.invoke("mellon:window-is-fullscreen"),
+  onWindowFullScreenChange: (handler) => {
+    if (typeof handler !== "function") return () => {};
+    const listener = (_event, fullScreen) => handler(Boolean(fullScreen));
+    ipcRenderer.on("mellon:window-fullscreen-changed", listener);
+    return () => ipcRenderer.removeListener("mellon:window-fullscreen-changed", listener);
+  },
   setWindowTheme: (payload) => ipcRenderer.invoke("mellon:window-set-theme", payload),
   openMicroDrill: (payload) => ipcRenderer.invoke("mellon:open-micro-drill", payload),
   focusMainWindow: (prompt) =>

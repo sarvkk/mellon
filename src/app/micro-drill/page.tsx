@@ -9,7 +9,7 @@ function MicroDrillInner() {
   const tab = params.get("tab") === "capture" ? "capture" : "drill";
   const clip = params.get("clip") ?? "";
   return (
-    <main data-micro-drill-window className="h-screen w-screen overflow-hidden bg-panel">
+    <main data-micro-drill-window className="app-shell w-screen overflow-hidden bg-panel">
       <MicroDrillSurface initialTab={tab} initialClip={clip} compact />
     </main>
   );
@@ -19,7 +19,7 @@ export default function MicroDrillPage() {
   return (
     <React.Suspense
       fallback={
-        <main className="flex h-screen w-screen items-center justify-center bg-panel text-xs text-dim">
+        <main className="app-shell flex w-screen items-center justify-center bg-panel text-xs text-dim">
           Loading micro-drill…
         </main>
       }
