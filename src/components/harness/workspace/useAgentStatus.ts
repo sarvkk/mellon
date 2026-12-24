@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type {AcpAgentId, AcpBinaryStatus} from "@/lib/acp/protocol";
+import type {AcpAgentId, AcpBinaryStatus, AcpSessionInfo} from "@/lib/acp/protocol";
 import type {RuntimeSession} from "@/lib/client-runtime/types";
 
 /**
@@ -15,8 +15,20 @@ export function useAgentStatus(params: {
   setCwd: (value: string) => void;
   setAgentId: (value: AcpAgentId | ((prev: AcpAgentId) => AcpAgentId)) => void;
   setSessions: (value: RuntimeSession[] | ((prev: RuntimeSession[]) => RuntimeSession[])) => void;
+  onWarmSessions?: (warmSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>, serverCwd?: string) => void;
 }) {
-  const {setAgentStatuses, setStatusLoaded, setStatusError, setRechecking, setCwd, setAgentId, setSessions} = params;
+  const {
+    setAgentStatuses,
+    setStatusLoaded,
+    setStatusError,
+    setRechecking,
+    setCwd,
+    setAgentId,
+    setSessions,
+    onWarmSessions,
+  } = params;
+  const onWarmSessionsRef = React.useRef(onWarmSessions);
+  onWarmSessionsRef.current = onWarmSessions;
 
   const refreshAgentStatuses = React.useCallback(
     (autoPickInstalled = false) => {
@@ -28,6 +40,12 @@ export function useAgentStatus(params: {
           return r.json();
         })
         .then((data) => {
+          if (data.warmSessions && typeof data.warmSessions === "object") {
+            onWarmSessionsRef.current?.(
+              data.warmSessions as Partial<Record<AcpAgentId, AcpSessionInfo>>,
+              typeof data.cwd === "string" ? data.cwd : undefined,
+            );
+          }
           if (Array.isArray(data.agents)) {
             const list = data.agents as AcpBinaryStatus[];
             setAgentStatuses(list);

@@ -47,6 +47,8 @@ export class PersistentAcpRuntime {
   private canLoadSession = false;
   private mcpServers: ReturnType<typeof configuredMcpServers> = [];
   private initPromise: Promise<void> | null = null;
+  private probeSessionPromise: Promise<void> | null = null;
+  private handshakeWireLog: Array<{ direction: "out" | "in"; payload: unknown }> = [];
   private activeTracks = new Set<string>();
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
 
@@ -70,6 +72,20 @@ export class PersistentAcpRuntime {
     });
   }
 
+  canBeAdopted(): boolean {
+    return this.activeTracks.size === 0 && !this.sessions.hasNonProbeSessions();
+  }
+
+  hasWarmSessionInfo(): boolean {
+    return this.sessions.getLastKnownSessionInfo() !== null && this.transport.isAlive();
+  }
+
+  getWarmSessionInfo(): AcpSessionInfo | null {
+    if (!this.transport.isAlive()) return null;
+    const lastKnown = this.sessions.getLastKnownSessionInfo();
+    return lastKnown ? this.normalizeInfo(lastKnown) : null;
+  }
+
   private readonly sendRequest: SessionRequest = (method, params, timeoutMs) =>
     this.transport.request(method, params, timeoutMs);
 
@@ -82,6 +98,12 @@ export class PersistentAcpRuntime {
     const inspected = message?.method === "session/new" && message.params?.mcpServers
       ? { ...message, params: { ...message.params, mcpServers: "[omitted]" } }
       : payload;
+    if (this.wireListeners.size === 0) {
+      if (this.handshakeWireLog.length < 16) {
+        this.handshakeWireLog.push({ direction, payload: inspected });
+      }
+      return;
+    }
     for (const listener of this.wireListeners) {
       try {
         listener(direction, inspected);
@@ -243,6 +265,8 @@ export class PersistentAcpRuntime {
     }
     this.sessions.resetAll();
     this.initPromise = null;
+    this.probeSessionPromise = null;
+    this.handshakeWireLog = [];
     if (reason) this.transport.rejectAllPending(reason);
   }
 
@@ -305,10 +329,15 @@ export class PersistentAcpRuntime {
     }
   }
 
-  private async ensureSession(trackId: string) {
+  private async ensureSession(trackId: string, onWire?: (dir: "out" | "in", payload: unknown) => void) {
     await this.ensureStarted();
     const existing = this.sessions.getSessionForTrack(trackId);
     if (existing) return existing;
+
+    // Wait for an in-flight probe session/new so the first track adopts it cleanly.
+    if (trackId !== "__probe__" && this.probeSessionPromise) {
+      await this.probeSessionPromise.catch(() => {});
+    }
 
     const mcpServers = this.mcpServers;
     const db = this.canLoadSession && trackId !== "__probe__" ? await getLocalDatabase() : null;
@@ -321,24 +350,72 @@ export class PersistentAcpRuntime {
         mcpServers,
       });
       if (!restored.error) {
+        this.handshakeWireLog = [];
         const result = (restored.result ?? {}) as Record<string, unknown>;
         return this.sessions.registerSession(trackId, { ...result, sessionId: saved.value });
       }
     }
 
-    const sessionRes = await this.transport.request("session/new", { cwd: this.cwd, mcpServers });
-    if (sessionRes.error) {
-      throw new AcpRpcError("session/new", sessionRes.error.message || "ACP session creation failed");
+    if (trackId !== "__probe__") {
+      const adopted = this.sessions.adoptProbeSession(trackId);
+      if (adopted) {
+        if (onWire && this.handshakeWireLog.length > 0) {
+          const buffered = this.handshakeWireLog.splice(0);
+          for (const frame of buffered) {
+            try {
+              onWire(frame.direction, frame.payload);
+            } catch {
+              // ignore
+            }
+          }
+        } else {
+          this.handshakeWireLog = [];
+        }
+        db?.run(
+          `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+          [key, adopted.sessionId, new Date().toISOString()],
+        );
+        return adopted;
+      }
     }
-    const result = (sessionRes.result ?? {}) as Record<string, unknown>;
-    const sessionId = result.sessionId ?? result.session_id;
-    if (typeof sessionId !== "string" || !sessionId) throw new Error("ACP agent returned no session ID.");
-    db?.run(
-      `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [key, sessionId, new Date().toISOString()],
-    );
-    return this.sessions.registerSession(trackId, result);
+
+    const createSession = async () => {
+      const sessionRes = await this.transport.request("session/new", { cwd: this.cwd, mcpServers });
+      if (sessionRes.error) {
+        throw new AcpRpcError("session/new", sessionRes.error.message || "ACP session creation failed");
+      }
+      const result = (sessionRes.result ?? {}) as Record<string, unknown>;
+      const sessionId = result.sessionId ?? result.session_id;
+      if (typeof sessionId !== "string" || !sessionId) throw new Error("ACP agent returned no session ID.");
+      db?.run(
+        `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [key, sessionId, new Date().toISOString()],
+      );
+      return this.sessions.registerSession(trackId, result);
+    };
+
+    if (trackId === "__probe__") {
+      if (this.probeSessionPromise) {
+        await this.probeSessionPromise;
+        const created = this.sessions.getSessionForTrack("__probe__");
+        if (created) return created;
+      }
+      let createdEntry!: Awaited<ReturnType<typeof createSession>>;
+      const p = createSession().then((entry) => {
+        createdEntry = entry;
+      });
+      this.probeSessionPromise = p;
+      try {
+        await p;
+        return createdEntry;
+      } finally {
+        if (this.probeSessionPromise === p) this.probeSessionPromise = null;
+      }
+    }
+
+    return createSession();
   }
 
   async probeSessionInfo(trackId = "__probe__"): Promise<AcpSessionInfo> {
@@ -351,7 +428,10 @@ export class PersistentAcpRuntime {
     if (!entry.info.configOptions.some((c) => c.id === "model" || c.category === "model")) {
       await new Promise((r) => setTimeout(r, 350));
     }
-    const info = this.sessions.getSessionForTrack(trackId)?.info ?? entry.info;
+    const info =
+      this.sessions.getSessionForTrack(trackId)?.info ??
+      this.sessions.getLastKnownSessionInfo() ??
+      entry.info;
     return this.normalizeInfo(info);
   }
 
@@ -386,7 +466,7 @@ export class PersistentAcpRuntime {
     const usedSessionIds = new Set<string>();
     try {
       const executeOnce = async () => {
-        const entry = await this.ensureSession(trackId);
+        const entry = await this.ensureSession(trackId, wireListener);
         const sessionId = entry.sessionId;
         usedSessionIds.add(sessionId);
         const normalizedCallbacks: LiveAcpCallbacks = {
@@ -513,6 +593,8 @@ export class PersistentAcpRuntime {
     for (const sid of sessionIds) cancelPendingPermissionsForSession(sid);
     this.sessions.resetAll();
     this.initPromise = null;
+    this.probeSessionPromise = null;
+    this.handshakeWireLog = [];
     this.transport.dispose("ACP runtime disposed");
   }
 
@@ -549,6 +631,26 @@ export function getPersistentAcpRuntime(
   const pool = getPool();
   const key = JSON.stringify([agentId, cwd, trackId]);
   let runtime = pool.get(key);
+  if (!runtime && trackId !== undefined) {
+    // Adopt an already-warmed, idle probe runtime for the first real track so
+    // the first prompt skips a second process spawn + initialize + session/new.
+    const probeKey = JSON.stringify([agentId, cwd, undefined]);
+    const probeRuntime = pool.get(probeKey);
+    if (probeRuntime && probeRuntime.canBeAdopted()) {
+      pool.delete(probeKey);
+      pool.set(key, probeRuntime);
+      return probeRuntime;
+    }
+  }
+  if (!runtime && trackId === undefined) {
+    // When re-probing models after a track already adopted the probe runtime,
+    // reuse any live runtime for (agentId, cwd) that already cached session info.
+    for (const existing of pool.values()) {
+      if (existing.agentId === agentId && existing.cwd === cwd && existing.hasWarmSessionInfo()) {
+        return existing;
+      }
+    }
+  }
   if (!runtime) {
     runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
     pool.set(key, runtime);

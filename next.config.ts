@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["lucide-react", "motion"],
     reactCompiler: true,
+    // Load App Router route bundles on first request instead of synchronously
+    // requiring every API route during cold standalone startup.
+    preloadEntriesOnStart: false,
     // Packaged macOS apps are code-signed bundles. Keep ISR/route cache in
     // memory instead of promoting seed files into .next/server/route-cache on
     // first request, which mutates the app bundle and invalidates its seal.

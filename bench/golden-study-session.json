@@ -1,0 +1,1593 @@
+{
+  "schemaVersion": 1,
+  "probeSession": {
+    "configOptions": [
+      {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "currentValue": "replay-deterministic-v1",
+        "options": [
+          {
+            "value": "replay-deterministic-v1",
+            "name": "Replay Deterministic v1"
+          }
+        ]
+      }
+    ],
+    "currentModeId": "plan",
+    "availableModes": [
+      {
+        "id": "default",
+        "name": "Default"
+      },
+      {
+        "id": "plan",
+        "name": "Plan"
+      },
+      {
+        "id": "accept-edits",
+        "name": "Accept Edits"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "id": "turn-explain",
+      "learningMode": "explain",
+      "sessionMode": "plan",
+      "transitions": [
+        "session",
+        "thinking",
+        "tool",
+        "tool",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "usage",
+        "done"
+      ],
+      "wireFrames": [
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+              "protocolVersion": 1,
+              "clientCapabilities": {
+                "fs": {
+                  "readTextFile": true,
+                  "writeTextFile": false
+                },
+                "terminal": false
+              },
+              "clientInfo": {
+                "name": "Mellon",
+                "version": "0.2.0"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "mellon-replay-agent",
+                "version": "0.1.0"
+              },
+              "agentCapabilities": {
+                "loadSession": false
+              }
+            }
+          }
+        },
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "session/new",
+            "params": {
+              "cwd": "<CWD>",
+              "mcpServers": "[omitted]"
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+              "sessionId": "replay-session-1",
+              "modes": {
+                "currentModeId": "plan",
+                "availableModes": [
+                  {
+                    "id": "default",
+                    "name": "Default"
+                  },
+                  {
+                    "id": "plan",
+                    "name": "Plan"
+                  },
+                  {
+                    "id": "accept-edits",
+                    "name": "Accept Edits"
+                  }
+                ]
+              },
+              "configOptions": [
+                {
+                  "id": "model",
+                  "name": "Model",
+                  "category": "model",
+                  "currentValue": "replay-deterministic-v1",
+                  "options": [
+                    {
+                      "value": "replay-deterministic-v1",
+                      "name": "Replay Deterministic v1"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "session/prompt",
+            "params": {
+              "sessionId": "replay-session-1",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused. Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.\n\nAt the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):\n<mellon-concepts>{\"concepts\":[{\"label\":\"Concept Name\",\"summary\":\"One-line invariant\",\"mastery\":\"introduced|practiced|mastered|gap\",\"outcome\":\"recalled|transferred|gap\",\"evidence\":\"What the learner demonstrated\",\"prompt\":\"Crisp 1-sentence recall question to test this later\"}],\"edges\":[{\"from\":\"Concept A\",\"to\":\"Concept B\",\"relation\":\"prerequisite|relates_to|part_of|contrasts_with\"}]}</mellon-concepts>\nGround explanations in any project files actually inspected, using file and line references when available.\nInclude outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.\nRules: include 1–4 key concepts max; use \"introduced\" when explaining/planning, \"practiced\" after a teach-back or code exercise, \"mastered\" ONLY after the learner passes a quiz/transfer check, and \"gap\" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.\n\nStudy notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into <CWD>/.mellon/notes (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.\n\n[Learner Prompt]\nHow do hash tables resolve collisions?"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Loading deterministic replay fixture..."
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "in_progress"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "completed"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "### Replay Agent Response\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Received prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Here is an inline equation \\(E = mc^2\\) and a display equation:\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+              "stopReason": "end_turn",
+              "usage": {
+                "inputTokens": 120,
+                "outputTokens": 85,
+                "totalTokens": 205
+              }
+            }
+          }
+        }
+      ],
+      "sessionInfo": {
+        "sessionId": "replay-session-1",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "currentValue": "replay-deterministic-v1",
+            "options": [
+              {
+                "value": "replay-deterministic-v1",
+                "name": "Replay Deterministic v1"
+              }
+            ]
+          }
+        ],
+        "currentModeId": "plan",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept Edits"
+          }
+        ]
+      },
+      "thinking": [
+        {
+          "id": "live-thinking-agy",
+          "category": "reasoning",
+          "label": "Loading deterministic replay fixture...",
+          "status": "running"
+        }
+      ],
+      "tools": [
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "running"
+        },
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "done"
+        }
+      ],
+      "markdown": "### Replay Agent Response\n\nReceived prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\nHere is an inline equation \\(E = mc^2\\) and a display equation:\n\n\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 85,
+        "reasoningTokens": 0,
+        "cachedReadTokens": 0,
+        "totalTokens": 205,
+        "contextUsed": 205,
+        "contextLimit": 1000000,
+        "costUsd": 0,
+        "currency": "USD",
+        "estimated": false
+      },
+      "donePayload": {
+        "mode": "live"
+      }
+    },
+    {
+      "id": "turn-plan",
+      "learningMode": "plan",
+      "sessionMode": "plan",
+      "transitions": [
+        "session",
+        "thinking",
+        "tool",
+        "tool",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "usage",
+        "done"
+      ],
+      "wireFrames": [
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "session/prompt",
+            "params": {
+              "sessionId": "replay-session-1",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused. Build a dependency-ordered 3–6 milestone roadmap where each milestone names the core invariant, one active friction task, a gate (definition of done), and a transfer hook.\n\nAt the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):\n<mellon-concepts>{\"concepts\":[{\"label\":\"Concept Name\",\"summary\":\"One-line invariant\",\"mastery\":\"introduced|practiced|mastered|gap\",\"outcome\":\"recalled|transferred|gap\",\"evidence\":\"What the learner demonstrated\",\"prompt\":\"Crisp 1-sentence recall question to test this later\"}],\"edges\":[{\"from\":\"Concept A\",\"to\":\"Concept B\",\"relation\":\"prerequisite|relates_to|part_of|contrasts_with\"}]}</mellon-concepts>\nGround explanations in any project files actually inspected, using file and line references when available.\nInclude outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.\nRules: include 1–4 key concepts max; use \"introduced\" when explaining/planning, \"practiced\" after a teach-back or code exercise, \"mastered\" ONLY after the learner passes a quiz/transfer check, and \"gap\" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.\n\nStudy notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into <CWD>/.mellon/notes (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.\n\n[Learner Prompt]\nBuild a first-principles roadmap for Raft consensus"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Loading deterministic replay fixture..."
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "in_progress"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "completed"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "### Replay Agent Response\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Received prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Here is an inline equation \\(E = mc^2\\) and a display equation:\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "result": {
+              "stopReason": "end_turn",
+              "usage": {
+                "inputTokens": 120,
+                "outputTokens": 85,
+                "totalTokens": 205
+              }
+            }
+          }
+        }
+      ],
+      "sessionInfo": {
+        "sessionId": "replay-session-1",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "currentValue": "replay-deterministic-v1",
+            "options": [
+              {
+                "value": "replay-deterministic-v1",
+                "name": "Replay Deterministic v1"
+              }
+            ]
+          }
+        ],
+        "currentModeId": "plan",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept Edits"
+          }
+        ]
+      },
+      "thinking": [
+        {
+          "id": "live-thinking-agy",
+          "category": "reasoning",
+          "label": "Loading deterministic replay fixture...",
+          "status": "running"
+        }
+      ],
+      "tools": [
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "running"
+        },
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "done"
+        }
+      ],
+      "markdown": "### Replay Agent Response\n\nReceived prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\nHere is an inline equation \\(E = mc^2\\) and a display equation:\n\n\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 85,
+        "reasoningTokens": 0,
+        "cachedReadTokens": 0,
+        "totalTokens": 205,
+        "contextUsed": 205,
+        "contextLimit": 1000000,
+        "costUsd": 0,
+        "currency": "USD",
+        "estimated": false
+      },
+      "donePayload": {
+        "mode": "live"
+      }
+    },
+    {
+      "id": "turn-feynman",
+      "learningMode": "feynman",
+      "sessionMode": "default",
+      "transitions": [
+        "session",
+        "thinking",
+        "tool",
+        "tool",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "usage",
+        "done"
+      ],
+      "wireFrames": [
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "session/set_mode",
+            "params": {
+              "sessionId": "replay-session-1",
+              "modeId": "default"
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "result": {}
+          }
+        },
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "session/prompt",
+            "params": {
+              "sessionId": "replay-session-1",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused. Run a Feynman teach-back: ask the learner to explain in plain words, then probe jargon masking, causal gaps, and boundary failures one seam at a time instead of rewriting their explanation.\n\nAt the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):\n<mellon-concepts>{\"concepts\":[{\"label\":\"Concept Name\",\"summary\":\"One-line invariant\",\"mastery\":\"introduced|practiced|mastered|gap\",\"outcome\":\"recalled|transferred|gap\",\"evidence\":\"What the learner demonstrated\",\"prompt\":\"Crisp 1-sentence recall question to test this later\"}],\"edges\":[{\"from\":\"Concept A\",\"to\":\"Concept B\",\"relation\":\"prerequisite|relates_to|part_of|contrasts_with\"}]}</mellon-concepts>\nGround explanations in any project files actually inspected, using file and line references when available.\nInclude outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.\nRules: include 1–4 key concepts max; use \"introduced\" when explaining/planning, \"practiced\" after a teach-back or code exercise, \"mastered\" ONLY after the learner passes a quiz/transfer check, and \"gap\" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.\n\nStudy notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into <CWD>/.mellon/notes (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.\n\n[Learner Prompt]\nVirtual memory maps virtual pages to physical frames via page tables"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Loading deterministic replay fixture..."
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "in_progress"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "completed"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "### Replay Agent Response\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Received prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Here is an inline equation \\(E = mc^2\\) and a display equation:\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 6,
+            "result": {
+              "stopReason": "end_turn",
+              "usage": {
+                "inputTokens": 120,
+                "outputTokens": 85,
+                "totalTokens": 205
+              }
+            }
+          }
+        }
+      ],
+      "sessionInfo": {
+        "sessionId": "replay-session-1",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "currentValue": "replay-deterministic-v1",
+            "options": [
+              {
+                "value": "replay-deterministic-v1",
+                "name": "Replay Deterministic v1"
+              }
+            ]
+          }
+        ],
+        "currentModeId": "plan",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept Edits"
+          }
+        ]
+      },
+      "thinking": [
+        {
+          "id": "live-thinking-agy",
+          "category": "reasoning",
+          "label": "Loading deterministic replay fixture...",
+          "status": "running"
+        }
+      ],
+      "tools": [
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "running"
+        },
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "done"
+        }
+      ],
+      "markdown": "### Replay Agent Response\n\nReceived prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\nHere is an inline equation \\(E = mc^2\\) and a display equation:\n\n\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 85,
+        "reasoningTokens": 0,
+        "cachedReadTokens": 0,
+        "totalTokens": 205,
+        "contextUsed": 205,
+        "contextLimit": 1000000,
+        "costUsd": 0,
+        "currency": "USD",
+        "estimated": false
+      },
+      "donePayload": {
+        "mode": "live"
+      }
+    },
+    {
+      "id": "turn-quiz",
+      "learningMode": "quiz",
+      "sessionMode": "plan",
+      "transitions": [
+        "session",
+        "thinking",
+        "tool",
+        "tool",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "usage",
+        "done"
+      ],
+      "wireFrames": [
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "session/set_mode",
+            "params": {
+              "sessionId": "replay-session-1",
+              "modeId": "plan"
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "result": {}
+          }
+        },
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "session/prompt",
+            "params": {
+              "sessionId": "replay-session-1",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused. Run an active-recall & transfer drill one question at a time across four tiers: Predict & Explain, Spot the Flaw, Near Transfer, and Far Transfer. Ask for confidence calibration occasionally and verify reasoning.\n\nAt the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):\n<mellon-concepts>{\"concepts\":[{\"label\":\"Concept Name\",\"summary\":\"One-line invariant\",\"mastery\":\"introduced|practiced|mastered|gap\",\"outcome\":\"recalled|transferred|gap\",\"evidence\":\"What the learner demonstrated\",\"prompt\":\"Crisp 1-sentence recall question to test this later\"}],\"edges\":[{\"from\":\"Concept A\",\"to\":\"Concept B\",\"relation\":\"prerequisite|relates_to|part_of|contrasts_with\"}]}</mellon-concepts>\nGround explanations in any project files actually inspected, using file and line references when available.\nInclude outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.\nRules: include 1–4 key concepts max; use \"introduced\" when explaining/planning, \"practiced\" after a teach-back or code exercise, \"mastered\" ONLY after the learner passes a quiz/transfer check, and \"gap\" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.\n\nStudy notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into <CWD>/.mellon/notes (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.\n\n[Learner Prompt]\nTest me on atomic file writes"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Loading deterministic replay fixture..."
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "in_progress"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "completed"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "### Quick Active-Recall Check\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Before checking the hint, explain in your own words why **atomic rename** (`write temp` -> `rename`) prevents half-written JSON files on POSIX filesystems.\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "$$P(\\text{torn write}) \\approx 0 \\quad \\text{when } \\texttt{rename()} \\text{ is same-filesystem}$$\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```concepts\n{\"concepts\":[{\"name\":\"Atomic File Writes\",\"mastery\":\"practiced\"}]}\n```"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "result": {
+              "stopReason": "end_turn",
+              "usage": {
+                "inputTokens": 120,
+                "outputTokens": 85,
+                "totalTokens": 205
+              }
+            }
+          }
+        }
+      ],
+      "sessionInfo": {
+        "sessionId": "replay-session-1",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "currentValue": "replay-deterministic-v1",
+            "options": [
+              {
+                "value": "replay-deterministic-v1",
+                "name": "Replay Deterministic v1"
+              }
+            ]
+          }
+        ],
+        "currentModeId": "default",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept Edits"
+          }
+        ]
+      },
+      "thinking": [
+        {
+          "id": "live-thinking-agy",
+          "category": "reasoning",
+          "label": "Loading deterministic replay fixture...",
+          "status": "running"
+        }
+      ],
+      "tools": [
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "running"
+        },
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "done"
+        }
+      ],
+      "markdown": "### Quick Active-Recall Check\n\nBefore checking the hint, explain in your own words why **atomic rename** (`write temp` -> `rename`) prevents half-written JSON files on POSIX filesystems.\n\n$$P(\\text{torn write}) \\approx 0 \\quad \\text{when } \\texttt{rename()} \\text{ is same-filesystem}$$\n\n```concepts\n{\"concepts\":[{\"name\":\"Atomic File Writes\",\"mastery\":\"practiced\"}]}\n```",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 85,
+        "reasoningTokens": 0,
+        "cachedReadTokens": 0,
+        "totalTokens": 205,
+        "contextUsed": 205,
+        "contextLimit": 1000000,
+        "costUsd": 0,
+        "currency": "USD",
+        "estimated": false
+      },
+      "donePayload": {
+        "mode": "live"
+      }
+    },
+    {
+      "id": "turn-code",
+      "learningMode": "code",
+      "sessionMode": "accept-edits",
+      "transitions": [
+        "session",
+        "thinking",
+        "tool",
+        "tool",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "delta",
+        "usage",
+        "done"
+      ],
+      "wireFrames": [
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "session/set_mode",
+            "params": {
+              "sessionId": "replay-session-1",
+              "modeId": "accept-edits"
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "result": {}
+          }
+        },
+        {
+          "direction": "out",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "session/prompt",
+            "params": {
+              "sessionId": "replay-session-1",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor built on productive friction: friction during learning is not what makes studying hard—it is what makes you understand something properly and apply it elsewhere. Keep conceptual friction (prediction, invariants, plain-language explanation, transfer) while removing incidental setup/syntax friction. Keep turns concise and focused. Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant using a `// TODO(human): <hint>` marker (Mellon renders these as inline editable fill-in blocks) before showing the full fix.\n\nAt the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):\n<mellon-concepts>{\"concepts\":[{\"label\":\"Concept Name\",\"summary\":\"One-line invariant\",\"mastery\":\"introduced|practiced|mastered|gap\",\"outcome\":\"recalled|transferred|gap\",\"evidence\":\"What the learner demonstrated\",\"prompt\":\"Crisp 1-sentence recall question to test this later\"}],\"edges\":[{\"from\":\"Concept A\",\"to\":\"Concept B\",\"relation\":\"prerequisite|relates_to|part_of|contrasts_with\"}]}</mellon-concepts>\nGround explanations in any project files actually inspected, using file and line references when available.\nInclude outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.\nRules: include 1–4 key concepts max; use \"introduced\" when explaining/planning, \"practiced\" after a teach-back or code exercise, \"mastered\" ONLY after the learner passes a quiz/transfer check, and \"gap\" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.\n\nStudy notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into <CWD>/.mellon/notes (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.\n\n[Learner Prompt]\nShow a minimal ring buffer with a TODO invariant"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Loading deterministic replay fixture..."
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "in_progress"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "replay-tool-1",
+                "title": "Read replay fixture",
+                "kind": "read",
+                "status": "completed"
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "### Replay Agent Response\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Received prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "Here is an inline equation \\(E = mc^2\\) and a display equation:\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+              "sessionId": "replay-session-1",
+              "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                  "type": "text",
+                  "text": "```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```"
+                }
+              }
+            }
+          }
+        },
+        {
+          "direction": "in",
+          "payload": {
+            "jsonrpc": "2.0",
+            "id": 10,
+            "result": {
+              "stopReason": "end_turn",
+              "usage": {
+                "inputTokens": 120,
+                "outputTokens": 85,
+                "totalTokens": 205
+              }
+            }
+          }
+        }
+      ],
+      "sessionInfo": {
+        "sessionId": "replay-session-1",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "currentValue": "replay-deterministic-v1",
+            "options": [
+              {
+                "value": "replay-deterministic-v1",
+                "name": "Replay Deterministic v1"
+              }
+            ]
+          }
+        ],
+        "currentModeId": "plan",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept Edits"
+          }
+        ]
+      },
+      "thinking": [
+        {
+          "id": "live-thinking-agy",
+          "category": "reasoning",
+          "label": "Loading deterministic replay fixture...",
+          "status": "running"
+        }
+      ],
+      "tools": [
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "running"
+        },
+        {
+          "id": "replay-tool-1",
+          "tool": "read",
+          "title": "Read replay fixture",
+          "status": "done"
+        }
+      ],
+      "markdown": "### Replay Agent Response\n\nReceived prompt: `[Mellon Learner Profile & Tutoring Instructions]\nYou are Mellon, a study tutor b`\n\nHere is an inline equation \\(E = mc^2\\) and a display equation:\n\n\\[\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}\\]\n\n```ts\nexport function replayCheck(): string {\n  return \"ok\";\n}\n```\n\n```concepts\n{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}\n```",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 85,
+        "reasoningTokens": 0,
+        "cachedReadTokens": 0,
+        "totalTokens": 205,
+        "contextUsed": 205,
+        "contextLimit": 1000000,
+        "costUsd": 0,
+        "currency": "USD",
+        "estimated": false
+      },
+      "donePayload": {
+        "mode": "live"
+      }
+    }
+  ],
+  "renderedDom": [
+    {
+      "id": "turn-turn-explain",
+      "headings": [
+        "Replay Agent Response"
+      ],
+      "katexCount": 2,
+      "codeBlocks": [
+        "export function replayCheck(): string {\n  return \"ok\";\n}",
+        "{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}"
+      ],
+      "hasConceptsFenceVisible": false
+    },
+    {
+      "id": "turn-turn-plan",
+      "headings": [
+        "Replay Agent Response"
+      ],
+      "katexCount": 2,
+      "codeBlocks": [
+        "export function replayCheck(): string {\n  return \"ok\";\n}",
+        "{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}"
+      ],
+      "hasConceptsFenceVisible": false
+    },
+    {
+      "id": "turn-turn-feynman",
+      "headings": [
+        "Replay Agent Response"
+      ],
+      "katexCount": 2,
+      "codeBlocks": [
+        "export function replayCheck(): string {\n  return \"ok\";\n}",
+        "{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}"
+      ],
+      "hasConceptsFenceVisible": false
+    },
+    {
+      "id": "turn-turn-quiz",
+      "headings": [
+        "Quick Active-Recall Check"
+      ],
+      "katexCount": 1,
+      "codeBlocks": [
+        "{\"concepts\":[{\"name\":\"Atomic File Writes\",\"mastery\":\"practiced\"}]}"
+      ],
+      "hasConceptsFenceVisible": false
+    },
+    {
+      "id": "turn-turn-code",
+      "headings": [
+        "Replay Agent Response"
+      ],
+      "katexCount": 2,
+      "codeBlocks": [
+        "export function replayCheck(): string {\n  return \"ok\";\n}",
+        "{\"concepts\":[{\"name\":\"ACP Replay Testing\",\"mastery\":\"introduced\"}]}"
+      ],
+      "hasConceptsFenceVisible": false
+    }
+  ]
+}

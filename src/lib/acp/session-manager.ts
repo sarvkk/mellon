@@ -114,6 +114,27 @@ export class AcpSessionManager {
     return this.lastKnownSessionInfo;
   }
 
+  hasNonProbeSessions(): boolean {
+    for (const trackId of this.sessionsByTrack.keys()) {
+      if (trackId !== "__probe__") return true;
+    }
+    return false;
+  }
+
+  /**
+   * Rebinds an untouched `__probe__` session to a real track so the first turn
+   * reuses the already-created ACP session instead of paying another `session/new`.
+   */
+  adoptProbeSession(trackId: string): TrackSessionEntry | undefined {
+    if (trackId === "__probe__") return undefined;
+    const probe = this.sessionsByTrack.get("__probe__");
+    if (!probe || this.primedContextBySession.has(probe.sessionId)) return undefined;
+    this.sessionsByTrack.delete("__probe__");
+    this.sessionsByTrack.set(trackId, probe);
+    this.trackBySessionId.set(probe.sessionId, trackId);
+    return probe;
+  }
+
   registerSession(trackId: string, result: Record<string, unknown>): TrackSessionEntry {
     const sessionId = String(result.sessionId || result.session_id || `session-${Date.now()}`);
     const configOptions = (

@@ -299,24 +299,72 @@ async function getPreferredPort(preferred) {
   }
 }
 
-async function waitForServer(url, timeoutMs = 90000) {
+function canConnectLoopback(port, host = "127.0.0.1") {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ port, host });
+    const done = (ok) => {
+      socket.removeAllListeners();
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(250);
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.once("timeout", () => done(false));
+  });
+}
+
+async function waitForServer(url, timeoutMs = 90000, readySignal = null) {
   const started = Date.now();
   let lastError = "";
+  let signalFired = false;
+  let signalError = null;
+  if (readySignal) {
+    readySignal.then(
+      () => {
+        signalFired = true;
+      },
+      (err) => {
+        signalError = err;
+      },
+    );
+  }
+  const parsed = new URL(url);
+  const port = Number(parsed.port) || (parsed.protocol === "https:" ? 443 : 80);
+  const host = parsed.hostname === "localhost" ? "127.0.0.1" : parsed.hostname;
+
   while (Date.now() - started < timeoutMs) {
+    if (signalError) throw signalError;
     if (nextProcess && nextProcess.exitCode !== null) {
       throw new Error(`Next.js exited early with code ${nextProcess.exitCode}. ${lastError}`);
     }
-    try {
-      const res = await fetch(url, { method: "GET" });
-      if (res.ok) return;
-      lastError = `HTTP ${res.status}`;
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
+    if (readySignal) {
+      // For our managed Next.js standalone child, `Ready in` is emitted only
+      // after Next's server is listening and prepare() has finished; verify the
+      // loopback socket accepts connections so we skip a redundant full GET /.
+      if (signalFired && (await canConnectLoopback(port, host))) return;
+    } else {
+      try {
+        const res = await fetch(url, { method: "GET" });
+        if (res.ok) return;
+        lastError = `HTTP ${res.status}`;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
     }
-    await new Promise((r) => setTimeout(r, 350));
+    if (readySignal && !signalFired) {
+      await Promise.race([
+        readySignal.catch(() => {}),
+        new Promise((r) => setTimeout(r, 25)),
+      ]);
+    } else {
+      await new Promise((r) => setTimeout(r, 25));
+    }
   }
   throw new Error(`Timed out waiting for ${url}: ${lastError}`);
 }
+
+let nextServerReadyPromise = null;
 
 function startNextServer(port) {
   const nextBin = path.join(appDir, "node_modules", "next", "dist", "bin", "next");
@@ -350,13 +398,29 @@ function startNextServer(port) {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+  let resolveReady;
+  let rejectReady;
+  nextServerReadyPromise = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  // Prevent unhandled rejection if Next exits before app.whenReady() awaits it.
+  nextServerReadyPromise.catch(() => {});
+
   const log = (chunk) => {
     const text = chunk.toString("utf8").trimEnd();
     if (text) console.log(`[next] ${text}`);
+    if (text.includes("Ready in")) resolveReady();
   };
   nextProcess.stdout.on("data", log);
   nextProcess.stderr.on("data", log);
-  nextProcess.on("error", (err) => console.error("[next] spawn error:", err));
+  nextProcess.on("error", (err) => {
+    console.error("[next] spawn error:", err);
+    rejectReady(err);
+  });
+  nextProcess.once("exit", (code) => {
+    rejectReady(new Error(`Next.js exited early with code ${code}.`));
+  });
 
   return nextProcess;
 }
@@ -848,7 +912,9 @@ function createWindow(url) {
     });
   }
 
-  mainWindow.loadURL(url);
+  if (url) {
+    mainWindow.loadURL(url);
+  }
 }
 
 function buildMenu() {
@@ -912,6 +978,24 @@ if (!gotLock) {
     }
   });
 
+  // Start allocating the loopback port and spawning the Next.js server right
+  // away so server boot overlaps with Electron/Chromium initialization.
+  let earlyBoot = null;
+  if (!CUSTOM_FRONTEND_URL) {
+    const portReady = getPreferredPort(PREFERRED_PORT).then((port) => {
+      currentOrigin = `http://127.0.0.1:${port}`;
+      currentUrl = currentOrigin;
+      startNextServer(port);
+      return currentUrl;
+    });
+    const serverReady = portReady.then((url) =>
+      waitForServer(url, 90000, nextServerReadyPromise),
+    );
+    portReady.catch(() => {});
+    serverReady.catch(() => {});
+    earlyBoot = { portReady, serverReady };
+  }
+
   app.whenReady().then(async () => {
     // Deny Chromium permissions (camera, mic, geolocation, notifications, etc.) by default,
     // while allowing clipboard writes from our own local origin so Copy buttons work.
@@ -944,14 +1028,16 @@ if (!gotLock) {
         createWindow(currentUrl);
         setupTrayAndShortcuts();
       } else {
-        const port = await getPreferredPort(PREFERRED_PORT);
-        currentOrigin = `http://127.0.0.1:${port}`;
-        currentUrl = currentOrigin;
-        startNextServer(port);
-        await waitForServer(currentUrl);
+        await earlyBoot.portReady;
         await primeSessionCookie();
-        createWindow(currentUrl);
+        // Pre-create the hidden BrowserWindow while Next.js finishes booting so
+        // Chromium renderer startup overlaps with server initialization.
+        createWindow(null);
         setupTrayAndShortcuts();
+        await earlyBoot.serverReady;
+        if (mainWindow && !mainWindow.isDestroyed() && currentUrl) {
+          mainWindow.loadURL(currentUrl);
+        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
