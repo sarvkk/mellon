@@ -119,14 +119,27 @@ export function assembleHumanTodoCode(
  * CSP document designed for `<iframe sandbox="allow-scripts">` (no network,
  * no storage, no parent DOM access).
  */
-export function buildSandboxedSimDocument(snippet: string): string {
+export function buildSandboxedSimDocument(
+  snippet: string,
+  theme?: "light" | "dark",
+): string {
   const isFullHtml = /<!doctype\s+html|<html[\s>]/i.test(snippet);
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:;">`;
+  const themeColors =
+    theme === "light"
+      ? "color-scheme: light; --sim-bg: #f8fafc; --sim-fg: #0f172a;"
+      : theme === "dark"
+        ? "color-scheme: dark; --sim-bg: #0f172a; --sim-fg: #e2e8f0;"
+        : "color-scheme: light dark; --sim-bg: #0f172a; --sim-fg: #e2e8f0;";
+  const mediaFallback =
+    theme === undefined
+      ? "@media (prefers-color-scheme: light) { :root { --sim-bg: #f8fafc; --sim-fg: #0f172a; } }"
+      : "";
   const baseStyle = `<style>
-    :root { color-scheme: light dark; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    :root { ${themeColors} font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    ${mediaFallback}
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 14px; background: #0f172a; color: #e2e8f0; font-size: 13px; line-height: 1.5; }
-    @media (prefers-color-scheme: light) { body { background: #f8fafc; color: #0f172a; } }
+    body { margin: 0; padding: 14px; background: var(--sim-bg); color: var(--sim-fg); font-size: 13px; line-height: 1.5; }
     button, input, select { font: inherit; }
   </style>`;
 

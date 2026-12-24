@@ -10,6 +10,7 @@ const BRAND_ASSETS: Partial<Record<AcpAgentId, { src: string; invertInDark?: boo
   codex: { src: "/brands/codex.svg", invertInDark: true },
   opencode: { src: "/brands/opencode.svg", invertInDark: true },
   copilot: { src: "/brands/copilot.svg", invertInDark: true },
+  grok: { src: "/brands/grok.svg", invertInDark: true },
 };
 
 export function AgentAvatar({

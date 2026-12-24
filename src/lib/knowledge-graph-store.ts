@@ -34,12 +34,33 @@ function readMetaString(
   }
 }
 
+function readTombstonesFromDb(
+  db: Awaited<ReturnType<typeof getLocalDatabase>>,
+): Record<string, string> | undefined {
+  const row = db.get<{ value: string }>(
+    "SELECT value FROM app_state WHERE key = 'knowledge_graph_tombstones'",
+  );
+  if (!row?.value) return undefined;
+  try {
+    const parsed = JSON.parse(row.value) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && v) clean[k] = v;
+    }
+    return Object.keys(clean).length > 0 ? clean : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function readGraphFromDb(db: Awaited<ReturnType<typeof getLocalDatabase>>): KnowledgeGraphData | null {
   const conceptRows = db.all<{ data: string }>("SELECT data FROM knowledge_concepts");
   const edgeRows = db.all<{ data: string }>("SELECT data FROM knowledge_edges");
   const updatedAt = readMetaString(db, "knowledge_graph_updated_at");
   const revision = readMetaString(db, "knowledge_graph_revision");
-  if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt) {
+  const tombstones = readTombstonesFromDb(db);
+  if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt && !tombstones) {
     return null;
   }
 
@@ -69,6 +90,7 @@ function readGraphFromDb(db: Awaited<ReturnType<typeof getLocalDatabase>>): Know
     version: 1,
     updatedAt: updatedAt ?? "",
     revision,
+    ...(tombstones ? { tombstones } : {}),
     nodes,
     edges,
   };
@@ -148,6 +170,11 @@ function writeGraphToDb(
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       [JSON.stringify(revision), updatedAt],
     );
+    db.run(
+      `INSERT INTO app_state (key, value, updated_at) VALUES ('knowledge_graph_tombstones', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [JSON.stringify(graph.tombstones ?? {}), updatedAt],
+    );
   });
 }
 
@@ -170,6 +197,9 @@ export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData>
         version: SCHEMA_VERSIONS.knowledgeGraph,
         updatedAt: typeof fromJson.updatedAt === "string" ? fromJson.updatedAt : "",
         revision: typeof fromJson.revision === "string" ? fromJson.revision : undefined,
+        ...(fromJson.tombstones && typeof fromJson.tombstones === "object"
+          ? { tombstones: fromJson.tombstones }
+          : {}),
         nodes: Array.isArray(fromJson.nodes) ? fromJson.nodes : [],
         edges: Array.isArray(fromJson.edges) ? fromJson.edges : [],
       }
@@ -211,17 +241,31 @@ export async function saveKnowledgeGraphToStore(
   const baseGraph =
     current && !options?.replace
       ? reconcileKnowledgeGraphs(current, graph, options?.deletedNodeIds ?? [], nowMs)
-      : {
-          version: SCHEMA_VERSIONS.knowledgeGraph,
-          updatedAt: new Date(nowMs).toISOString(),
-          nodes: Array.isArray(graph.nodes) ? graph.nodes : [],
-          edges: Array.isArray(graph.edges) ? graph.edges : [],
-        };
+      : (() => {
+          const nextNodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+          const presentIds = new Set(nextNodes.map((n) => n.id));
+          const preservedTombstones: Record<string, string> = {};
+          for (const [id, ts] of Object.entries(graph.tombstones ?? current?.tombstones ?? {})) {
+            if (!presentIds.has(id)) preservedTombstones[id] = ts;
+          }
+          return {
+            version: SCHEMA_VERSIONS.knowledgeGraph,
+            updatedAt: new Date(nowMs).toISOString(),
+            ...(Object.keys(preservedTombstones).length > 0
+              ? { tombstones: preservedTombstones }
+              : {}),
+            nodes: nextNodes,
+            edges: Array.isArray(graph.edges) ? graph.edges : [],
+          };
+        })();
 
   const normalized: KnowledgeGraphData = {
     version: SCHEMA_VERSIONS.knowledgeGraph,
     updatedAt: new Date(nowMs).toISOString(),
     revision: randomUUID(),
+    ...(baseGraph.tombstones && Object.keys(baseGraph.tombstones).length > 0
+      ? { tombstones: baseGraph.tombstones }
+      : {}),
     nodes: baseGraph.nodes.map((node) => ({
       ...node,
       fsrs: ensureNodeFsrs(node, nowMs),

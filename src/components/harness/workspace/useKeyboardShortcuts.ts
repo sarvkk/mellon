@@ -20,6 +20,11 @@ interface UseKeyboardShortcutsParams {
   setupOpen: boolean;
   onboardingOpen: boolean;
   graphOpen: boolean;
+  packsOpen: boolean;
+  scarCardOpen: boolean;
+  auditOpen: boolean;
+  microDrillOpen: boolean;
+  handoffOpen: boolean;
   modelPickerOpen: boolean;
   snoozedOpen: boolean;
   notesOpen: boolean;
@@ -57,6 +62,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     setupOpen,
     onboardingOpen,
     graphOpen,
+    packsOpen,
+    scarCardOpen,
+    auditOpen,
+    microDrillOpen,
+    handoffOpen,
     modelPickerOpen,
     snoozedOpen,
     notesOpen,
@@ -111,9 +121,15 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       setupOpen ||
       onboardingOpen ||
       graphOpen ||
+      packsOpen ||
+      scarCardOpen ||
+      auditOpen ||
+      microDrillOpen ||
+      handoffOpen ||
       modelPickerOpen ||
       snoozedOpen ||
-      notesOpen;
+      notesOpen ||
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
 
     // 1. Built-in shortcuts (user-configurable)
     if (matchesCombo(e, getEffectiveCombo(keybinds, "commandPalette"))) {

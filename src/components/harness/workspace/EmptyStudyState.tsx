@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Popover } from "@base-ui/react/popover";
+import { toast } from "sonner";
 import { ACP_AGENTS, type LearningMode } from "@/lib/acp/protocol";
 import {
   ArrowUpRight,
@@ -139,8 +140,32 @@ export function EmptyStudyState({
 
   const [modeMenuOpen, setModeMenuOpen] = React.useState(false);
   const [addProjectOpen, setAddProjectOpen] = React.useState(false);
+  const [signingInGrok, setSigningInGrok] = React.useState(false);
   const activeIntent = MODE_INTENT_BY_ID[learningMode] ?? MODE_INTENT_BY_ID.explain;
   const ActiveIntentIcon = activeIntent.icon;
+
+  const handleGrokBrowserLogin = async () => {
+    if (signingInGrok) return;
+    setSigningInGrok(true);
+    try {
+      const res = await fetch("/api/acp/grok-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login" }),
+      });
+      const data = (await res.json()) as { ok?: boolean; email?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Grok Build sign-in failed.");
+        return;
+      }
+      toast.success(data.email ? `Signed in to Grok Build as ${data.email}` : "Signed in to Grok Build.");
+      handleRecheck();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Grok Build sign-in failed.");
+    } finally {
+      setSigningInGrok(false);
+    }
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 py-6 sm:py-[clamp(32px,12dvh,150px)]">
@@ -277,7 +302,7 @@ export function EmptyStudyState({
               <div className="min-w-0">
                 <p className="text-[12.5px] font-medium text-ink">
                   {compressed
-                    ? `${targets.length} frontier check${targets.length === 1 ? "" : "s"} refresh ${triagePlan!.compressedCount} due concepts`
+                    ? `${targets.length} frontier check${targets.length === 1 ? "" : "s"} refresh${targets.length === 1 ? "es" : ""} ${triagePlan!.compressedCount} due concepts`
                     : `${dueReviewConcepts.length} concept${dueReviewConcepts.length === 1 ? "" : "s"} due for active recall`}
                 </p>
                 <p className="truncate text-[11.5px] text-dim">
@@ -319,18 +344,32 @@ export function EmptyStudyState({
               <p className="text-[12.5px] text-dim">
                 {needsInstall
                   ? "Install the CLI below, or switch to a runtime already detected on your machine."
-                  : "Run the login command once in your terminal, then click Recheck."}
+                  : agentId === "grok"
+                    ? "Sign in with your Grok Build / Cursor account in the browser, or set GROK_BUILD_API_KEY / CURSOR_API_KEY."
+                    : "Run the login command once in your terminal, then click Recheck."}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleRecheck}
-              disabled={rechecking}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel-2 px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-canvas"
-            >
-              <RefreshCw className={`h-3 w-3 ${rechecking ? "animate-spin" : ""}`} />
-              <span>Recheck</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {needsAuth && agentId === "grok" && (
+                <button
+                  type="button"
+                  onClick={handleGrokBrowserLogin}
+                  disabled={signingInGrok}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-brand bg-brand px-2.5 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  <span>{signingInGrok ? "Waiting for browser…" : "Sign in in browser"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRecheck}
+                disabled={rechecking}
+                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel-2 px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-canvas"
+              >
+                <RefreshCw className={`h-3 w-3 ${rechecking ? "animate-spin" : ""}`} />
+                <span>Recheck</span>
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 space-y-2 font-mono text-[11.5px]">

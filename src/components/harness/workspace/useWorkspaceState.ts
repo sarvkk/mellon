@@ -136,7 +136,13 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         .then((data: {graph?: KnowledgeGraphData} | null) => {
           if (cancelled) return;
           if (data?.graph && Array.isArray(data.graph.nodes)) {
-            if (data.graph.nodes.length > 0 || knowledgeGraphRef.current.nodes.length === 0) {
+            const hasServerAuthority = Boolean(
+              data.graph.nodes.length > 0 ||
+                data.graph.revision ||
+                data.graph.updatedAt ||
+                (data.graph.tombstones && Object.keys(data.graph.tombstones).length > 0),
+            );
+            if (hasServerAuthority || knowledgeGraphRef.current.nodes.length === 0) {
               knowledgeGraphRef.current = data.graph;
               setKnowledgeGraph(data.graph);
               saveKnowledgeGraph(data.graph);

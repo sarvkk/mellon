@@ -319,32 +319,47 @@ export function CommandPalette({
               </CommandItem>
             )}
             {onOpenMicroDrill && (
-              <CommandItem value="control-micro-drill" onSelect={() => runAndClose(onOpenMicroDrill)}>
+              <CommandItem
+                value="control-micro-drill 60s micro drill active recall quick capture inbox"
+                onSelect={() => runAndClose(onOpenMicroDrill)}
+              >
                 <Clock3 className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Open 60s Micro-Drill &amp; Capture Inbox</span>
                 <kbd className="font-mono text-[10px] text-dim">⌘⇧M</kbd>
               </CommandItem>
             )}
             {onOpenPacks && (
-              <CommandItem value="control-study-packs" onSelect={() => runAndClose(onOpenPacks)}>
+              <CommandItem
+                value="control-study-packs browse import study crucible packs live lab"
+                onSelect={() => runAndClose(onOpenPacks)}
+              >
                 <Package className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Browse or import Study &amp; Crucible Packs</span>
               </CommandItem>
             )}
             {onOpenReader && (
-              <CommandItem value="control-mnemonic-reader" onSelect={() => runAndClose(onOpenReader)}>
+              <CommandItem
+                value="control-mnemonic-reader toggle split pane mnemonic reader paper arxiv file"
+                onSelect={() => runAndClose(onOpenReader)}
+              >
                 <BookOpenCheck className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Toggle Split-Pane Mnemonic Reader</span>
               </CommandItem>
             )}
             {onOpenAudit && (
-              <CommandItem value="control-forgot-audit" onSelect={() => runAndClose(onOpenAudit)}>
+              <CommandItem
+                value="control-forgot-audit chatgpt claude export history what did i forget"
+                onSelect={() => runAndClose(onOpenAudit)}
+              >
                 <History className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Audit ChatGPT / Claude export (&ldquo;What did I forget?&rdquo;)</span>
               </CommandItem>
             )}
             {onOpenScarCard && hasActiveTurns && (
-              <CommandItem value="control-scar-tissue-card" onSelect={() => runAndClose(onOpenScarCard)}>
+              <CommandItem
+                value="control-scar-tissue-card export crucible scar tissue card png svg pack"
+                onSelect={() => runAndClose(onOpenScarCard)}
+              >
                 <Flame className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Export Crucible Scar-Tissue Card (PNG / SVG / Pack)</span>
               </CommandItem>

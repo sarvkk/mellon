@@ -7,6 +7,12 @@ import { detectInstalledAcpAgents } from "./binaries";
 import { CLAUDE_HOOKS, getClaudeRuntime } from "./claude-module";
 import { CODEX_HOOKS, getCodexRuntime } from "./codex-module";
 import { COPILOT_HOOKS, getCopilotRuntime } from "./copilot-module";
+import { GROK_HOOKS } from "./grok-module";
+import {
+  cancelGrokSdkPrompt,
+  probeGrokSdkSessionInfo,
+  runGrokSdkPrompt,
+} from "./grok-sdk-runtime";
 import { OPENCODE_HOOKS, getOpenCodeRuntime } from "./opencode-module";
 import { defaultEstimateTurnCostUsd, type AcpProviderHooks } from "./provider-hooks";
 import type { AcpAgentId, AcpAttachment, AcpSessionInfo, AcpSessionMode } from "./protocol";
@@ -35,6 +41,7 @@ export async function probeAcpSessionInfo(
   agentId: AcpAgentId,
   cwd?: string,
 ): Promise<AcpSessionInfo> {
+  if (agentId === "grok") return probeGrokSdkSessionInfo();
   const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd));
   return runtime.probeSessionInfo();
 }
@@ -57,7 +64,24 @@ export async function runLiveAcpPrompt(options: {
 }): Promise<void> {
   const { agentId, prompt, systemContext, sessionMode, model, effort, callbacks } = options;
   const trackId = options.trackId || "default";
-  const runtime = getRuntimeForAgent(agentId, resolveCwd(options.cwd), trackId);
+  const resolvedCwd = resolveCwd(options.cwd);
+
+  if (agentId === "grok") {
+    await runGrokSdkPrompt({
+      trackId,
+      prompt,
+      systemContext,
+      sessionMode,
+      model,
+      effort,
+      cwd: resolvedCwd,
+      attachments: options.attachments,
+      callbacks,
+    });
+    return;
+  }
+
+  const runtime = getRuntimeForAgent(agentId, resolvedCwd, trackId);
 
   await runtime.runPrompt({
     trackId,
@@ -72,7 +96,9 @@ export async function runLiveAcpPrompt(options: {
 }
 
 export function cancelLiveAcpPrompt(agentId: AcpAgentId, trackId: string, cwd?: string): boolean {
-  const runtime = getRuntimeForAgent(agentId, resolveCwd(cwd), trackId);
+  const resolvedCwd = resolveCwd(cwd);
+  if (agentId === "grok") return cancelGrokSdkPrompt(trackId, resolvedCwd);
+  const runtime = getRuntimeForAgent(agentId, resolvedCwd, trackId);
   return runtime.cancelTrack(trackId);
 }
 
@@ -85,6 +111,8 @@ function hooksForAgent(agentId: AcpAgentId): AcpProviderHooks | undefined {
       return CODEX_HOOKS;
     case "copilot":
       return COPILOT_HOOKS;
+    case "grok":
+      return GROK_HOOKS;
     case "opencode":
       return OPENCODE_HOOKS;
     default:

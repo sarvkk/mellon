@@ -45,12 +45,14 @@ function saveVerifiedMap(map: Record<string, string[]>): void {
 export function MnemonicReaderPane({
   projectPath,
   projectName,
+  activeTrackId,
   turns = [],
   onClose,
   onLaunchCheckpoint,
 }: {
   projectPath?: string;
   projectName?: string;
+  activeTrackId?: string;
   turns?: readonly HarnessTurn[];
   onClose: () => void;
   onLaunchCheckpoint: (mode: LearningMode, prompt: string) => void;
@@ -70,6 +72,7 @@ export function MnemonicReaderPane({
     docId: string;
     sectionId: string;
     anchor: string;
+    trackId: string;
     baselineTurnCount: number;
   } | null>(null);
 
@@ -77,13 +80,18 @@ export function MnemonicReaderPane({
     setVerifiedMap(loadVerifiedMap());
   }, []);
 
-  // Automatically verify a section when a follow-up turn after its checkpoint
-  // records passing mastery/recall evidence (recalled/transferred/practiced/mastered)
-  // without surfacing a gap.
+  // Automatically verify a section only after the learner replies in a follow-up
+  // turn (idx >= 1) on the SAME track, and that reply records passing mastery/recall
+  // evidence without surfacing a gap.
   React.useEffect(() => {
-    if (!pendingCheckpoint || turns.length <= pendingCheckpoint.baselineTurnCount) return;
-    const recentTurns = turns.slice(pendingCheckpoint.baselineTurnCount);
-    const evaluatedTurn = recentTurns.find((turn, idx) => {
+    if (!pendingCheckpoint) return;
+    const currentTrackId = activeTrackId || "";
+    if (pendingCheckpoint.trackId && currentTrackId !== pendingCheckpoint.trackId) {
+      return;
+    }
+    if (turns.length <= pendingCheckpoint.baselineTurnCount + 1) return;
+    const followUpTurns = turns.slice(pendingCheckpoint.baselineTurnCount + 1);
+    const evaluatedTurn = followUpTurns.find((turn) => {
       if (turn.isStreaming || !turn.answerMarkdown.trim()) return false;
       const { extracted } = extractConceptsFromAnswer(turn.answerMarkdown);
       const concepts = extracted?.concepts ?? [];
@@ -97,13 +105,9 @@ export function MnemonicReaderPane({
           c.mastery === "mastered",
       );
       if (hasPassingOutcome) return true;
-      // Only check prose pass signals on follow-up turns (idx >= 1, after learner replied).
-      if (idx >= 1) {
-        return /\b(correct|spot on|solid|survived every|well explained|nailed|accurate)\b/i.test(
-          turn.answerMarkdown,
-        );
-      }
-      return false;
+      return /\b(correct|spot on|solid|survived every|well explained|nailed|accurate)\b/i.test(
+        turn.answerMarkdown,
+      );
     });
 
     if (!evaluatedTurn) return;
@@ -118,7 +122,7 @@ export function MnemonicReaderPane({
     });
     toast.success(`Verified ${anchor} from checkpoint`);
     setPendingCheckpoint(null);
-  }, [pendingCheckpoint, turns]);
+  }, [pendingCheckpoint, turns, activeTrackId]);
 
   React.useEffect(() => {
     if (!projectPath) {
@@ -232,6 +236,7 @@ export function MnemonicReaderPane({
         docId: doc.id,
         sectionId: section.id,
         anchor: section.anchor,
+        trackId: activeTrackId || "",
         baselineTurnCount: turns.length,
       });
     }
@@ -262,7 +267,7 @@ export function MnemonicReaderPane({
   return (
     <aside
       aria-label="Split-pane Mnemonic Reader"
-      className="flex h-full w-full shrink-0 flex-col border-r border-line bg-panel/60 md:w-[44%] md:max-w-[560px]"
+      className="flex h-full w-full flex-col border-r border-line bg-panel/60"
     >
       <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -306,38 +311,48 @@ export function MnemonicReaderPane({
 
       {!doc ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
-          <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11.5px]">
+          <div
+            role="tablist"
+            aria-label="Reader source type"
+            className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11.5px]"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={sourceTab === "file"}
               onClick={() => setSourceTab("file")}
               className={cn(
                 "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
                 sourceTab === "file" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
               )}
             >
-              <Code2 className="h-3.5 w-3.5" />
+              <Code2 className="h-3.5 w-3.5" aria-hidden />
               Project file
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={sourceTab === "url"}
               onClick={() => setSourceTab("url")}
               className={cn(
                 "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
                 sourceTab === "url" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
               )}
             >
-              <Globe className="h-3.5 w-3.5" />
+              <Globe className="h-3.5 w-3.5" aria-hidden />
               arXiv / URL
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={sourceTab === "paste"}
               onClick={() => setSourceTab("paste")}
               className={cn(
                 "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
                 sourceTab === "paste" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
               )}
             >
-              <FileText className="h-3.5 w-3.5" />
+              <FileText className="h-3.5 w-3.5" aria-hidden />
               Paste
             </button>
           </div>
@@ -353,6 +368,7 @@ export function MnemonicReaderPane({
                   <Input
                     value={fileQuery}
                     onChange={(e) => setFileQuery(e.target.value)}
+                    aria-label="Filter project files"
                     placeholder={`Filter files in ${projectName || "project"}…`}
                     className="h-8 border-line bg-canvas text-xs text-ink"
                   />
@@ -385,6 +401,7 @@ export function MnemonicReaderPane({
               <Input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
+                aria-label="Paper or article URL"
                 placeholder="https://arxiv.org/abs/2205.14135"
                 className="h-8 border-line bg-canvas text-xs text-ink"
               />
@@ -399,12 +416,14 @@ export function MnemonicReaderPane({
               <Input
                 value={pasteTitle}
                 onChange={(e) => setPasteTitle(e.target.value)}
+                aria-label="Pasted source title"
                 placeholder="Title (e.g. Raft Paper §5.4)"
                 className="h-8 border-line bg-canvas text-xs text-ink"
               />
               <Textarea
                 value={pasteBody}
                 onChange={(e) => setPasteBody(e.target.value)}
+                aria-label="Pasted study text"
                 placeholder="Paste paper sections, docs, or code to study with embedded checkpoints…"
                 className="min-h-[220px] flex-1 resize-none border-line bg-canvas font-mono text-[11.5px] text-ink"
               />
@@ -444,14 +463,14 @@ export function MnemonicReaderPane({
                     className={cn(
                       "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors",
                       isVerified
-                        ? "border-ok/40 bg-ok/15 font-medium text-ok"
+                        ? "border-ok/45 bg-ok/15 font-medium text-ink"
                         : "border-line bg-panel text-dim hover:text-ink",
                     )}
                   >
                     {isVerified ? (
-                      <CheckCircle2 className="h-3 w-3" />
+                      <CheckCircle2 className="h-3 w-3 text-ok" aria-hidden />
                     ) : (
-                      <Circle className="h-3 w-3" />
+                      <Circle className="h-3 w-3" aria-hidden />
                     )}
                     <span>{isVerified ? "Verified" : "Verify"}</span>
                   </button>

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
@@ -7,6 +8,7 @@ import { isAllowedProjectPath } from "@/lib/project-registry";
 import {
   detectLanguageFromPath,
   htmlToReadableMarkdown,
+  isBlockedReaderHost,
   normalizeReadableUrl,
   splitDocumentIntoSections,
   type ReaderDocument,
@@ -48,29 +50,29 @@ function shortHash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 12);
 }
 
-function isBlockedHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    lower === "localhost" ||
-    lower === "127.0.0.1" ||
-    lower === "::1" ||
-    lower === "0.0.0.0" ||
-    lower.endsWith(".local") ||
-    lower.endsWith(".internal")
-  ) {
-    return true;
+async function validatePublicUrl(raw: string): Promise<{ ok: true; url: URL } | { ok: false; status: number; error: string }> {
+  let urlObj: URL;
+  try {
+    urlObj = new URL(raw);
+  } catch {
+    return { ok: false, status: 400, error: "Invalid URL." };
   }
-  // Block RFC1918 & link-local IPv4 ranges.
-  if (
-    lower.startsWith("10.") ||
-    lower.startsWith("192.168.") ||
-    lower.startsWith("169.254.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(lower) ||
-    /^fc|^fd|^fe80:/i.test(lower)
-  ) {
-    return true;
+  if (urlObj.protocol !== "https:" && urlObj.protocol !== "http:") {
+    return { ok: false, status: 400, error: "Only http/https URLs are supported." };
   }
-  return false;
+  if (isBlockedReaderHost(urlObj.hostname)) {
+    return { ok: false, status: 403, error: "Local/private URLs are blocked." };
+  }
+  try {
+    const host = urlObj.hostname.replace(/^\[|\]$/g, "");
+    const records = await lookup(host, { all: true });
+    if (records.some((r) => isBlockedReaderHost(r.address))) {
+      return { ok: false, status: 403, error: "Local/private URLs are blocked." };
+    }
+  } catch {
+    // Let fetch handle unreachable hostnames cleanly.
+  }
+  return { ok: true, url: urlObj };
 }
 
 function listProjectFiles(root: string, maxFiles = 200): string[] {
@@ -152,44 +154,57 @@ export async function POST(req: NextRequest) {
 
     if (input.kind === "url") {
       const normalized = normalizeReadableUrl(input.url);
-      let urlObj: URL;
-      try {
-        urlObj = new URL(normalized.fetchUrl);
-      } catch {
-        return NextResponse.json({ error: "Invalid URL." }, { status: 400 });
+      const checked = await validatePublicUrl(normalized.fetchUrl);
+      if (!checked.ok) {
+        return NextResponse.json({ error: checked.error }, { status: checked.status });
       }
-      if (urlObj.protocol !== "https:" && urlObj.protocol !== "http:") {
-        return NextResponse.json({ error: "Only http/https URLs are supported." }, { status: 400 });
-      }
-      if (isBlockedHostname(urlObj.hostname)) {
-        return NextResponse.json({ error: "Local/private URLs are blocked." }, { status: 403 });
-      }
+      const urlObj = checked.url;
 
-      const fetchUrlText = async (target: string) => {
-        const res = await fetch(target, {
-          headers: { "User-Agent": "Mellon-Mnemonic-Reader/1.0" },
-          signal: AbortSignal.timeout(12_000),
-        });
-        if (!res.ok) return null;
-        const text = await res.text();
-        if (Buffer.byteLength(text, "utf8") > MAX_URL_BYTES) {
-          return text.slice(0, 600_000);
+      const fetchUrlText = async (
+        initialTarget: string,
+      ): Promise<{ ok: true; text: string; finalUrl: string } | { ok: false; blocked?: string }> => {
+        let current = initialTarget;
+        for (let hops = 0; hops < 5; hops++) {
+          const check = await validatePublicUrl(current);
+          if (!check.ok) return { ok: false, blocked: check.error };
+          const res = await fetch(current, {
+            headers: { "User-Agent": "Mellon-Mnemonic-Reader/1.0" },
+            redirect: "manual",
+            signal: AbortSignal.timeout(12_000),
+          });
+          if (res.status >= 300 && res.status < 400) {
+            const location = res.headers.get("location");
+            if (!location) return { ok: false };
+            current = new URL(location, current).toString();
+            continue;
+          }
+          if (!res.ok) return { ok: false };
+          const text = await res.text();
+          return {
+            ok: true,
+            finalUrl: current,
+            text: Buffer.byteLength(text, "utf8") > MAX_URL_BYTES ? text.slice(0, 600_000) : text,
+          };
         }
-        return text;
+        return { ok: false };
       };
 
-      let fetchedUrl = normalized.fetchUrl;
-      let rawText = await fetchUrlText(normalized.fetchUrl);
-      if (!rawText && normalized.fallbackUrl) {
-        fetchedUrl = normalized.fallbackUrl;
-        rawText = await fetchUrlText(normalized.fallbackUrl);
+      let result = await fetchUrlText(normalized.fetchUrl);
+      if (!result.ok && !result.blocked && normalized.fallbackUrl) {
+        result = await fetchUrlText(normalized.fallbackUrl);
       }
-      if (!rawText) {
+      if (!result.ok) {
+        if (result.blocked) {
+          return NextResponse.json({ error: result.blocked }, { status: 403 });
+        }
         return NextResponse.json(
           { error: "Could not fetch content from that URL." },
           { status: 502 },
         );
       }
+
+      const fetchedUrl = result.finalUrl;
+      const rawText = result.text;
 
       const looksHtml = /<html|<body|<article|<p[\s>]/i.test(rawText);
       const { title, markdown } = looksHtml

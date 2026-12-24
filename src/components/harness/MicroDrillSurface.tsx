@@ -11,9 +11,11 @@ import {
   Send,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import NumberFlow from "@number-flow/react";
 import { toast } from "sonner";
+import { useDesktopPlatform } from "./workspace/DesktopWindowControls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,11 +46,13 @@ export function MicroDrillSurface({
   initialTab = "drill",
   initialClip = "",
   compact = false,
+  inDialog = false,
   onOpenInWorkspace,
 }: {
   initialTab?: "drill" | "capture";
   initialClip?: string;
   compact?: boolean;
+  inDialog?: boolean;
   onOpenInWorkspace?: (prompt?: string) => void;
 }) {
   const [tab, setTab] = React.useState<"drill" | "capture">(initialTab);
@@ -65,6 +69,14 @@ export function MicroDrillSurface({
   const [captureText, setCaptureText] = React.useState(initialClip);
   const [captureSource, setCaptureSource] = React.useState("");
   const [savingCapture, setSavingCapture] = React.useState(false);
+
+  React.useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  React.useEffect(() => {
+    if (initialClip) setCaptureText(initialClip);
+  }, [initialClip]);
 
   const loadTriage = React.useCallback(async () => {
     setLoading(true);
@@ -96,6 +108,17 @@ export function MicroDrillSurface({
   }, [loadTriage, loadCaptures]);
 
   const currentTarget = triage?.targets[0] ?? null;
+
+  const { isDesktop } = useDesktopPlatform();
+  const nativeWindow = isDesktop && !inDialog;
+  React.useEffect(() => {
+    if (!nativeWindow) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing) window.close();
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [nativeWindow]);
 
   const handleGrade = async (rating: FsrsRating) => {
     if (!currentTarget || grading) return;
@@ -135,6 +158,8 @@ export function MicroDrillSurface({
       setAttempt("");
       setRevealed(false);
       setConfidence(3);
+    } catch {
+      toast.error("Could not save your grade. Try again.");
     } finally {
       setGrading(false);
     }
@@ -171,6 +196,22 @@ export function MicroDrillSurface({
     await loadCaptures();
   };
 
+  const handlePromoteCapture = async (item: CaptureItem) => {
+    try {
+      await fetch("/api/captures", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, status: "promoted" }),
+      });
+      await loadCaptures();
+    } catch {
+      // still open the workspace study prompt even if status update fails
+    }
+    openWorkspace(
+      `/explain Help me truly understand this captured snippet from first principles (don't give the full answer away upfront):\n\n${item.text}`,
+    );
+  };
+
   const openWorkspace = (prompt?: string) => {
     if (onOpenInWorkspace) {
       onOpenInWorkspace(prompt);
@@ -189,20 +230,26 @@ export function MicroDrillSurface({
     <div
       className={cn(
         "flex h-full flex-col bg-panel text-ink",
-        compact ? "p-3.5" : "mx-auto max-w-[540px] p-5",
+        compact ? "p-3 sm:p-4" : "mx-auto max-w-[540px] p-5",
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-        <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11.5px]">
+      <div className={cn("flex items-center justify-between gap-2 border-b border-line pb-2.5", inDialog && "pr-9", nativeWindow && "app-drag-region")}>
+        <div
+          role="tablist"
+          aria-label="Micro-drill mode"
+          className="inline-flex shrink-0 rounded-lg border border-line bg-canvas p-0.5 text-xs"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "drill"}
             onClick={() => setTab("drill")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors",
-              tab === "drill" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+              "inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors",
+              tab === "drill" ? "bg-brand-soft font-semibold text-ink" : "text-dim hover:text-ink",
             )}
           >
-            <Brain className="h-3.5 w-3.5 text-brand" />
+            <Brain className="h-3.5 w-3.5 text-brand" aria-hidden />
             <span>60s Drill</span>
             {triage && triage.targets.length > 0 && (
               <span className="font-mono text-[10px] tabular-nums text-brand">
@@ -212,13 +259,15 @@ export function MicroDrillSurface({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "capture"}
             onClick={() => setTab("capture")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors",
-              tab === "capture" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+              "inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors",
+              tab === "capture" ? "bg-brand-soft font-semibold text-ink" : "text-dim hover:text-ink",
             )}
           >
-            <Inbox className="h-3.5 w-3.5 text-brand" />
+            <Inbox className="h-3.5 w-3.5 text-brand" aria-hidden />
             <span>Capture</span>
             {captures.length > 0 && (
               <span className="font-mono text-[10px] tabular-nums text-dim">
@@ -228,110 +277,153 @@ export function MicroDrillSurface({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openWorkspace()}
-          className="inline-flex items-center gap-1 rounded-md border border-line bg-canvas px-2 py-1 text-[11px] text-dim transition-colors hover:text-ink"
-        >
-          <span>Workspace</span>
-          <ArrowUpRight className="h-3 w-3" />
-        </button>
+        {!inDialog && (
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label="Open workspace" onClick={() => openWorkspace()}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-2 text-xs text-dim hover:bg-panel-2 hover:text-ink">
+              <span className="hidden min-[430px]:inline">Workspace</span>
+              <ArrowUpRight className="size-4" aria-hidden />
+            </button>
+            {nativeWindow && (
+              <button type="button" aria-label="Close window" aria-keyshortcuts="Escape"
+                onClick={() => window.close()}
+                className="rounded-md p-2 text-dim hover:bg-panel-2 hover:text-ink">
+                <X className="size-4" aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {tab === "drill" ? (
-        <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-          {lastFireNotice && (
-            <div className="rounded-lg border border-ok/30 bg-ok/10 px-3 py-2 text-[11.5px] text-ok">
-              {lastFireNotice}
-            </div>
-          )}
-
-          {loading ? (
-            <div className="py-10 text-center text-[12px] text-dim">Loading frontier queue…</div>
-          ) : currentTarget ? (
-            <>
-              <div className="rounded-xl border border-line bg-canvas/80 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[13.5px] font-semibold text-ink">
-                    {currentTarget.label}
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-dim">
-                    <Clock3 className="h-3 w-3 text-brand" />
-                    <NumberFlow value={Math.round(currentTarget.retrievability * 100)} suffix="%" /> recall
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px] text-dim">{currentTarget.reason}</p>
-                <p className="mt-3 text-[13px] leading-relaxed text-ink">
-                  {currentTarget.prompt.question}
-                </p>
+        <>
+          <div key={currentTarget?.conceptId} className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 pb-1 [overflow-wrap:anywhere] [scrollbar-width:thin]">
+            {lastFireNotice && (
+              <div className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-[11.5px] font-medium text-ink">
+                {lastFireNotice}
               </div>
+            )}
 
-              <Textarea
-                value={attempt}
-                onChange={(e) => setAttempt(e.target.value)}
-                placeholder="Write a 1–2 sentence recall from memory before revealing…"
-                className="min-h-[82px] resize-none border-line bg-canvas text-[12.5px] text-ink"
-              />
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10.5px] uppercase tracking-wider text-dim">
-                  <span>Confidence before reveal</span>
-                  <span className="font-mono">calibration</span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {CONFIDENCE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.level}
-                      type="button"
-                      onClick={() => setConfidence(opt.level)}
-                      className={cn(
-                        "rounded-md border px-2 py-1 text-[11px] transition-colors",
-                        confidence === opt.level
-                          ? "border-brand bg-brand-soft font-medium text-ink"
-                          : "border-line bg-canvas text-dim hover:text-ink",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {!revealed ? (
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      openWorkspace(
-                        `/quiz Test my recall and transfer on ${currentTarget.label}: ${currentTarget.prompt.question}`,
-                      )
-                    }
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Deep quiz
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="accent"
-                    onClick={() => setRevealed(true)}
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    Reveal invariant
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2.5 rounded-xl border border-brand/25 bg-brand-soft/35 p-3">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-brand">
-                    Target invariant
+            {loading ? (
+              <div className="py-10 text-center text-[12px] text-dim">Loading frontier queue…</div>
+            ) : currentTarget ? (
+              <>
+                <div className="py-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-ink">
+                      {currentTarget.label}
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-dim">
+                      <Clock3 className="h-3 w-3 text-brand" />
+                      <NumberFlow value={Math.round(currentTarget.retrievability * 100)} suffix="%" /> recall
+                    </span>
                   </div>
-                  <p className="text-[12.5px] leading-relaxed text-ink">
-                    {currentTarget.prompt.expectedInvariant ||
-                      currentTarget.summary ||
-                      "Check whether your answer explained both the invariant and a failure case."}
+                  <p className="mt-1 text-[11px] text-dim">{currentTarget.reason}</p>
+                  <p className="mt-3 text-[16px] font-medium leading-snug text-ink">
+                    {currentTarget.prompt.question}
                   </p>
+                </div>
+
+                {revealed ? (
+                  <div className="space-y-3" role="status">
+                    {attempt.trim() && (
+                      <div className="border-l-2 border-line pl-3">
+                        <h3 className="text-xs font-medium text-dim">Your answer</h3>
+                        <p className="mt-1 whitespace-pre-wrap text-sm">{attempt}</p>
+                      </div>
+                    )}
+                    <div className="rounded-lg border border-brand/25 bg-brand-soft/35 p-3">
+                      <h3 className="text-xs font-semibold text-brand">Target invariant</h3>
+                      <p className="mt-1 text-sm leading-relaxed">
+                        {currentTarget.prompt.expectedInvariant || currentTarget.summary ||
+                          "Check whether your answer explained both the invariant and a failure case."}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <Textarea
+                    value={attempt}
+                    onChange={(e) => setAttempt(e.target.value)}
+                    aria-label="Recall attempt from memory"
+                    placeholder="Write what you remember in one or two sentences…"
+                    className="min-h-24 max-h-40 resize-none border-line bg-canvas text-sm text-ink"
+                  />
+                )}
+              </>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-line bg-canvas/50 px-5 py-10 text-center">
+                <CheckCircle2 className="h-7 w-7 text-ok" />
+                <p className="mt-2.5 text-sm font-semibold text-ink">
+                  {totalConcepts === 0 ? "No concepts tracked yet" : "All caught up"}
+                </p>
+                <p className="mt-1 text-[12px] text-dim">
+                  {totalConcepts === 0
+                    ? "Launch a Crucible pack or study a file to seed your Knowledge Graph."
+                    : "Every concept in your Knowledge Graph is above its FSRS retention threshold."}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  className="mt-4"
+                  onClick={() => openWorkspace()}
+                >
+                  Open Mellon
+                </Button>
+              </div>
+            )}
+          </div>
+          {currentTarget && !loading && (
+            <footer className="mt-3 shrink-0 space-y-2 border-t border-line pt-3">
+              {!revealed ? (
+                <>
+                  <div className="text-xs font-medium text-dim">How confident are you?</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {CONFIDENCE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.level}
+                        type="button"
+                        aria-pressed={confidence === opt.level}
+                        onClick={() => setConfidence(opt.level)}
+                        className={cn(
+                          "rounded-md border px-1 py-2 text-xs transition-colors",
+                          confidence === opt.level
+                            ? "border-brand bg-brand-soft font-medium text-ink"
+                            : "border-line bg-canvas text-dim hover:text-ink",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        openWorkspace(
+                          `/quiz Test my recall and transfer on ${currentTarget.label}: ${currentTarget.prompt.question}`,
+                        )
+                      }
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Deep quiz
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="accent"
+                      onClick={() => setRevealed(true)}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Reveal invariant
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <div className="text-xs font-medium text-dim">How well did you remember?</div>
                   <div className="grid grid-cols-4 gap-1.5 pt-1">
                     {FSRS_RATING_OPTIONS.map((opt) => (
                       <button
@@ -339,45 +431,25 @@ export function MicroDrillSurface({
                         type="button"
                         disabled={grading}
                         onClick={() => void handleGrade(opt.rating)}
-                        className="rounded-lg border border-line bg-panel px-2 py-1.5 text-center transition-colors hover:border-brand hover:bg-brand-soft/50 disabled:opacity-50"
+                        className="rounded-lg border border-line bg-canvas px-1 py-2 text-center transition-colors hover:border-brand hover:bg-brand-soft/50 disabled:opacity-50"
                       >
-                        <div className="text-[11.5px] font-semibold text-ink">{opt.label}</div>
-                        <div className="text-[9.5px] text-dim">{opt.sublabel}</div>
+                        <div className="text-[13px] font-semibold text-ink">{opt.label}</div>
+                        <div className="text-[11px] text-dim">{opt.sublabel}</div>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
-            </>
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-line bg-canvas/50 px-5 py-10 text-center">
-              <CheckCircle2 className="h-7 w-7 text-ok" />
-              <p className="mt-2.5 text-[13.5px] font-semibold text-ink">
-                {totalConcepts === 0 ? "No concepts tracked yet" : "All caught up"}
-              </p>
-              <p className="mt-1 text-[12px] text-dim">
-                {totalConcepts === 0
-                  ? "Launch a Crucible pack or study a file to seed your Knowledge Graph."
-                  : "Every concept in your Knowledge Graph is above its FSRS retention threshold."}
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                className="mt-4"
-                onClick={() => openWorkspace()}
-              >
-                Open Mellon
-              </Button>
-            </div>
+            </footer>
           )}
-        </div>
+        </>
       ) : (
         <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
           <form onSubmit={(e) => void handleSaveCapture(e)} className="space-y-2">
             <Textarea
               value={captureText}
               onChange={(e) => setCaptureText(e.target.value)}
+              aria-label="Snippet to capture"
               placeholder="Paste a confusing error, code snippet, or concept to interrogate later…"
               className="min-h-[90px] resize-none border-line bg-canvas text-[12px] text-ink"
             />
@@ -385,6 +457,7 @@ export function MicroDrillSurface({
               <Input
                 value={captureSource}
                 onChange={(e) => setCaptureSource(e.target.value)}
+                aria-label="Source label"
                 placeholder="Source label (optional, e.g. paper §3 or prod error)"
                 className="h-8 flex-1 border-line bg-canvas text-[11.5px] text-ink"
               />
@@ -394,7 +467,7 @@ export function MicroDrillSurface({
                 variant="accent"
                 disabled={!captureText.trim() || savingCapture}
               >
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-3.5 w-3.5" aria-hidden />
                 Save
               </Button>
             </div>
@@ -426,11 +499,7 @@ export function MicroDrillSurface({
                         type="button"
                         size="xs"
                         variant="outline"
-                        onClick={() =>
-                          openWorkspace(
-                            `/explain Help me truly understand this captured snippet from first principles (don't give the full answer away upfront):\n\n${item.text}`,
-                          )
-                        }
+                        onClick={() => void handlePromoteCapture(item)}
                       >
                         Study
                       </Button>
@@ -440,7 +509,7 @@ export function MicroDrillSurface({
                         aria-label="Delete capture"
                         className="rounded p-1 text-dim hover:bg-danger/10 hover:text-danger"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3 w-3" aria-hidden />
                       </button>
                     </div>
                   </div>

@@ -97,6 +97,12 @@ export interface WorkspaceShellContext {
   setNotesOpen?: (open: boolean) => void;
   setGraphOpen?: (open: boolean) => void;
   setGraphScope?: (scope: "track" | "all") => void;
+  setPacksOpen?: (open: boolean) => void;
+  setScarCardOpen?: (open: boolean) => void;
+  readerOpen?: boolean;
+  setReaderOpen?: (open: boolean) => void;
+  setAuditOpen?: (open: boolean) => void;
+  setMicroDrillOpen?: (open: boolean) => void;
   setSnoozedOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   installedRuntimes: AcpBinaryStatus[];

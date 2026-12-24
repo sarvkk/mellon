@@ -608,8 +608,8 @@ export function KnowledgeGraphDialog({
           )}
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_310px]">
-          <div className="relative min-h-[280px] overflow-hidden border-b border-line md:border-r md:border-b-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(220px,48%)_minmax(220px,1fr)] md:grid-cols-[1fr_310px] md:grid-rows-1">
+          <div className="relative min-h-0 overflow-hidden border-b border-line md:border-r md:border-b-0">
             {scopedNodes.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <Network className="h-7 w-7 text-dim/60" />
@@ -665,16 +665,20 @@ export function KnowledgeGraphDialog({
                     return (
                       <div
                         key={node.id}
-                        onClick={() => setSelectedId(node.id)}
                         className={cn(
-                          "flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
                           isSelected
                             ? "border-brand bg-brand-soft/45"
                             : "border-line bg-panel hover:border-line-strong",
                         )}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(node.id)}
+                          aria-pressed={isSelected}
+                          className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
                             <span
                               className="h-2 w-2 shrink-0 rounded-full"
                               style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
@@ -694,14 +698,13 @@ export function KnowledgeGraphDialog({
                               {node.summary}
                             </p>
                           )}
-                        </div>
+                        </button>
                         <div className="flex shrink-0 items-center gap-1">
                           <Button
                             type="button"
                             size="xs"
                             variant="outline"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               onOpenChange(false);
                               onStudyConcept(
                                 "quiz",
@@ -715,8 +718,7 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="ghost"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               onOpenChange(false);
                               onStudyConcept(
                                 "feynman",
@@ -731,6 +733,30 @@ export function KnowledgeGraphDialog({
                     );
                   })}
                 </div>
+                {triagePlan.frontier.length > 0 && (
+                  <div className="mt-4 rounded-lg border border-line bg-panel/70 p-3">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-dim">
+                      Knowledge Frontier — ready to advance
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {triagePlan.frontier.map((item) => (
+                        <button
+                          key={item.conceptId}
+                          type="button"
+                          onClick={() => setSelectedId(item.conceptId)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11.5px] text-ink transition-colors hover:border-brand hover:bg-brand-soft/40"
+                        >
+                          <span className="font-medium">{item.label}</span>
+                          {item.prerequisiteCount > 0 && (
+                            <span className="font-mono text-[10px] text-dim">
+                              {item.prerequisiteCount} prereq{item.prerequisiteCount === 1 ? "" : "s"} met
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <KnowledgeGraphCanvas
@@ -821,8 +847,16 @@ export function KnowledgeGraphDialog({
                             key={opt.rating}
                             type="button"
                             onClick={() => quickRateNode(selectedNode.id, opt.rating)}
+                            aria-label={`Rate ${selectedNode.label} as ${opt.label} (${opt.sublabel})`}
                             title={opt.sublabel}
-                            className="rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors hover:border-brand hover:bg-brand-soft/50"
+                            className={cn(
+                              "rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors",
+                              opt.rating === 1
+                                ? "hover:border-danger/60 hover:bg-danger/10"
+                                : opt.rating === 4
+                                  ? "hover:border-ok/60 hover:bg-ok/10"
+                                  : "hover:border-brand hover:bg-brand-soft/50",
+                            )}
                           >
                             {opt.label}
                           </button>

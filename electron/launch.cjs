@@ -34,6 +34,14 @@ function needsNoSandboxOnLinux(binaryPath) {
   }
 }
 
+function prefersX11ForGnomeWayland() {
+  if (process.platform !== "linux") return false;
+  if (!process.env.WAYLAND_DISPLAY || !process.env.DISPLAY) return false;
+  if (process.env.ELECTRON_OZONE_PLATFORM_HINT) return false;
+  if (process.argv.some((arg) => arg.startsWith("--ozone-platform"))) return false;
+  return (process.env.XDG_CURRENT_DESKTOP || "").split(":").includes("GNOME");
+}
+
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 if (isDev) env.ELECTRON_DEV = "1";
@@ -41,6 +49,12 @@ if (isDev) env.ELECTRON_DEV = "1";
 const args = [];
 if (needsNoSandboxOnLinux(electronPath)) {
   args.push("--no-sandbox");
+}
+// GNOME's native Wayland compositor ignores app-requested window coordinates
+// (such as centering the micro-drill popover). Launch on XWayland unless the
+// user explicitly configured an Ozone backend.
+if (prefersX11ForGnomeWayland()) {
+  args.push("--ozone-platform=x11");
 }
 args.push(".");
 

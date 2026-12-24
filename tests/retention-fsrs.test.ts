@@ -20,6 +20,7 @@ import {
   getGraphTriagePlan,
   gradeConceptInGraph,
   mergeConceptsIntoGraph,
+  reconcileKnowledgeGraphs,
   type KnowledgeGraphData,
 } from "@/lib/knowledge-graph";
 import { closeLocalDatabase } from "@/lib/local-db";
@@ -228,4 +229,129 @@ test("SQLite knowledge-graph store persists FSRS state, recall prompts, and grad
     else process.env.MELLON_DB_PATH = prevDb;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("cross-window deletion tombstones prevent stale resurrection while preserving unrelated additions and intentional relearning", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fsrs-tombstone-"));
+  const prevHome = process.env.MELLON_HOME;
+  const prevDb = process.env.MELLON_DB_PATH;
+  process.env.MELLON_HOME = tmp;
+  process.env.MELLON_DB_PATH = path.join(tmp, "mellon.db");
+  try {
+    const t0 = Date.now() - 60_000;
+    const initial: KnowledgeGraphData = {
+      version: 1,
+      updatedAt: new Date(t0).toISOString(),
+      nodes: [
+        {
+          id: "promises",
+          label: "Promises",
+          summary: "Async value placeholder",
+          mastery: "introduced",
+          trackIds: ["t1"],
+          projectIds: [],
+          evidence: [],
+          updatedAt: new Date(t0).toISOString(),
+          fsrs: createInitialFsrsState(t0),
+        },
+      ],
+      edges: [],
+    };
+
+    // 1. Save Promises, grade Easy, then save stale snapshot adding Timers -> preserves Easy grade & Timers.
+    const savedBeforeGrade = await saveKnowledgeGraphToStore(initial, { replace: true });
+    await gradeConceptInStore({ conceptId: "promises", rating: 4 });
+    const stalePlusTimers = mergeConceptsIntoGraph(
+      savedBeforeGrade,
+      { concepts: [{ label: "Timers", summary: "Macrotask scheduling", mastery: "introduced" }], edges: [] },
+      { trackId: "t1", turnId: "turn-timers", mode: "explain", nowMs: t0 + 1000 },
+    );
+    const afterTimers = await saveKnowledgeGraphToStore(stalePlusTimers);
+    const promisesAfterGrade = afterTimers.nodes.find((n) => n.id === "promises");
+    assert.equal(promisesAfterGrade?.fsrs?.reps, 1);
+    assert.equal(afterTimers.nodes.some((n) => n.id === "timers"), true);
+
+    // 2. Delete Promises via deletedNodeIds and persist tombstone across DB reopen.
+    const afterDelete = await saveKnowledgeGraphToStore(
+      { ...afterTimers, nodes: afterTimers.nodes.filter((n) => n.id !== "promises") },
+      { deletedNodeIds: ["promises"] },
+    );
+    assert.equal(afterDelete.nodes.some((n) => n.id === "promises"), false);
+    closeLocalDatabase();
+
+    // 3. Stale pre-delete snapshot adding Queues must NOT resurrect Promises, while keeping Queues & Timers.
+    const preDeletePlusQueues = mergeConceptsIntoGraph(
+      savedBeforeGrade,
+      {
+        concepts: [{ label: "Queues", summary: "Microtask vs macrotask queues", mastery: "introduced" }],
+        edges: [{ from: "Promises", to: "Queues", relation: "prerequisite" }],
+      },
+      { trackId: "t2", turnId: "turn-queues", mode: "explain", nowMs: Date.now() + 5000 },
+    );
+    const afterStalePostDelete = await saveKnowledgeGraphToStore(preDeletePlusQueues);
+    assert.equal(afterStalePostDelete.nodes.some((n) => n.id === "promises"), false);
+    assert.equal(afterStalePostDelete.nodes.some((n) => n.id === "timers"), true);
+    assert.equal(afterStalePostDelete.nodes.some((n) => n.id === "queues"), true);
+    assert.equal(
+      afterStalePostDelete.edges.some((e) => e.source === "promises" || e.target === "promises"),
+      false,
+    );
+
+    // 4. Intentional relearning of Promises (either after tombstone timestamp or from latest revision) succeeds.
+    const relearned = mergeConceptsIntoGraph(
+      afterStalePostDelete,
+      {
+        concepts: [{ label: "Promises", summary: "Relearned microtask resolution", mastery: "practiced" }],
+        edges: [],
+      },
+      { trackId: "t3", turnId: "turn-relearn", mode: "feynman", nowMs: Date.now() + 10_000 },
+    );
+    const afterRelearn = await saveKnowledgeGraphToStore(relearned);
+    const relearnedNode = afterRelearn.nodes.find((n) => n.id === "promises");
+    assert.ok(relearnedNode);
+    assert.equal(relearnedNode.mastery, "practiced");
+    assert.equal(afterRelearn.tombstones?.promises, undefined);
+  } finally {
+    closeLocalDatabase();
+    if (prevHome === undefined) delete process.env.MELLON_HOME;
+    else process.env.MELLON_HOME = prevHome;
+    if (prevDb === undefined) delete process.env.MELLON_DB_PATH;
+    else process.env.MELLON_DB_PATH = prevDb;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("reconcileKnowledgeGraphs preserves non-due FIRe fractional credit against stale snapshots", () => {
+  const t0 = Date.UTC(2026, 0, 1);
+  const baseFsrs = createInitialFsrsState(t0);
+  const { state: creditedFsrs } = applyImplicitRepetition(baseFsrs, 0.35, t0 + 1000);
+  assert.ok(creditedFsrs.implicitCredit > 0);
+  assert.ok(creditedFsrs.stability > baseFsrs.stability);
+
+  const server: KnowledgeGraphData = {
+    version: 1,
+    updatedAt: new Date(t0 + 1000).toISOString(),
+    nodes: [
+      {
+        id: "prereq",
+        label: "Prereq",
+        summary: "Foundational invariant",
+        mastery: "introduced",
+        trackIds: ["t1"],
+        projectIds: [],
+        evidence: [],
+        updatedAt: new Date(t0 + 1000).toISOString(),
+        fsrs: creditedFsrs,
+      },
+    ],
+    edges: [],
+  };
+  const staleIncoming: KnowledgeGraphData = {
+    ...server,
+    updatedAt: new Date(t0).toISOString(),
+    nodes: [{ ...server.nodes[0], updatedAt: new Date(t0).toISOString(), fsrs: baseFsrs }],
+  };
+  const merged = reconcileKnowledgeGraphs(server, staleIncoming, [], t0 + 2000);
+  assert.equal(merged.nodes[0].fsrs?.implicitCredit, creditedFsrs.implicitCredit);
+  assert.equal(merged.nodes[0].fsrs?.stability, creditedFsrs.stability);
 });

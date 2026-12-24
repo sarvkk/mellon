@@ -19,6 +19,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
 
+// GNOME's native Wayland compositor chooses window positions. Use XWayland
+// for coordinate-based placement unless the launcher explicitly chose a backend.
+if (process.platform === "linux" && process.env.WAYLAND_DISPLAY && process.env.DISPLAY &&
+    process.env.XDG_CURRENT_DESKTOP?.split(":").includes("GNOME") &&
+    !process.argv.some((arg) => arg.startsWith("--ozone-platform="))) {
+  app.commandLine.appendSwitch("ozone-platform", "x11");
+}
+
 const isDev = process.env.ELECTRON_DEV === "1";
 const PREFERRED_PORT = Number(process.env.MELLON_PORT) || 3933;
 const CUSTOM_FRONTEND_URL = (process.env.MELLON_FRONTEND_URL || "").trim();
@@ -485,9 +493,8 @@ function registerDesktopIpc() {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
-      if (typeof payload?.prompt === "string" && payload.prompt.trim() && currentOrigin) {
-        const nextUrl = `${currentOrigin}/?prompt=${encodeURIComponent(payload.prompt.trim())}`;
-        mainWindow.loadURL(nextUrl);
+      if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
+        mainWindow.webContents.send("mellon:inject-prompt", payload.prompt.trim());
       }
     }
     return true;
@@ -497,19 +504,28 @@ function registerDesktopIpc() {
 let tray = null;
 let microDrillWindow = null;
 
-function createMicroDrillWindow(targetUrl) {
-  const display = screen.getPrimaryDisplay();
-  const area = display.workArea;
-  const width = 440;
-  const height = 560;
-  const x = Math.round(area.x + area.width - width - 18);
-  const y = Math.round(area.y + 18);
-
-  microDrillWindow = new BrowserWindow({
+function centeredDrillBounds(size = { width: 520, height: 580 }) {
+  let { workArea } = screen.getPrimaryDisplay();
+  try {
+    workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  } catch {
+    // Native Wayland may not expose global pointer coordinates.
+  }
+  const width = Math.min(size.width, workArea.width);
+  const height = Math.min(size.height, workArea.height);
+  return {
     width,
     height,
-    x,
-    y,
+    x: workArea.x + Math.round((workArea.width - width) / 2),
+    y: workArea.y + Math.round((workArea.height - height) / 2),
+  };
+}
+
+function createMicroDrillWindow(targetUrl) {
+  microDrillWindow = new BrowserWindow({
+    ...centeredDrillBounds(),
+    minWidth: 340,
+    minHeight: 380,
     frame: false,
     resizable: true,
     minimizable: false,
@@ -577,6 +593,7 @@ function toggleMicroDrillPopover(opts = {}) {
       microDrillWindow.hide();
       return;
     }
+    microDrillWindow.setBounds(centeredDrillBounds(microDrillWindow.getBounds()));
     microDrillWindow.loadURL(targetUrl);
     microDrillWindow.show();
     microDrillWindow.focus();
