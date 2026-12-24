@@ -133,6 +133,7 @@ export function EmptyStudyState({
     runPrompt,
     setLearningMode,
     setOnboardingOpen,
+    setFlightSimOpen,
     setPacksOpen,
     setReaderOpen,
     starterItems,
@@ -429,6 +430,16 @@ export function EmptyStudyState({
                 : "Starting points"}
           </h3>
           <div className="flex shrink-0 items-center gap-1">
+            {setFlightSimOpen && activeProject && (
+              <button
+                type="button"
+                onClick={() => setFlightSimOpen(true)}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink transition-colors hover:bg-panel-2"
+              >
+                <Flame className="size-3.5 text-brand" />
+                Flight Sim
+              </button>
+            )}
             {setPacksOpen && (
               <button
                 type="button"

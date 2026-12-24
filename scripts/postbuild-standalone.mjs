@@ -57,12 +57,49 @@ copy(
 const wsBridgeSource = path.join(root, "scripts", "mellon-ws-bridge.cjs");
 const wsBridgeTarget = path.join(standalone, "mellon-ws-bridge.cjs");
 copy(wsBridgeSource, wsBridgeTarget);
-// Replace Next's traced pnpm link with a real directory for packaged builds.
-const wsTarget = path.join(standalone, "node_modules", "ws");
-if (fs.lstatSync(wsTarget, { throwIfNoEntry: false })?.isSymbolicLink()) {
-  fs.unlinkSync(wsTarget);
+function copyDereferenced(source, target) {
+  if (!fs.existsSync(source)) return;
+  const realSource = fs.realpathSync(source);
+  const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (existing?.isSymbolicLink()) {
+    fs.unlinkSync(target);
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(realSource, target, { recursive: true, dereference: true });
+  console.log(`[postbuild] ${path.relative(root, realSource)} -> ${path.relative(root, target)}`);
 }
-copy(fs.realpathSync(path.join(root, "node_modules", "ws")), wsTarget);
+
+// Replace Next's traced pnpm link with a real directory for packaged builds.
+copyDereferenced(
+  path.join(root, "node_modules", "ws"),
+  path.join(standalone, "node_modules", "ws"),
+);
+
+// @cursor/sdk is externalized for runtime require; dereference the package plus
+// its installed platform binary package (@cursor/sdk-<os>-<arch>) and runtime
+// dependency (@statsig/js-client) so packaged Electron builds have no broken
+// pnpm symlinks or missing native helpers.
+const cursorSdkLink = path.join(root, "node_modules", "@cursor", "sdk");
+if (fs.existsSync(cursorSdkLink)) {
+  const cursorSdkReal = fs.realpathSync(cursorSdkLink);
+  copyDereferenced(cursorSdkReal, path.join(standalone, "node_modules", "@cursor", "sdk"));
+  const cursorScopeDir = path.dirname(cursorSdkReal);
+  for (const entry of fs.readdirSync(cursorScopeDir)) {
+    if (entry === "sdk" || !entry.startsWith("sdk-")) continue;
+    copyDereferenced(
+      path.join(cursorScopeDir, entry),
+      path.join(standalone, "node_modules", "@cursor", entry),
+    );
+  }
+  const sdkNodeModulesDir = path.dirname(cursorScopeDir);
+  const statsigClient = path.join(sdkNodeModulesDir, "@statsig", "js-client");
+  if (fs.existsSync(statsigClient)) {
+    copyDereferenced(
+      statsigClient,
+      path.join(standalone, "node_modules", "@statsig", "js-client"),
+    );
+  }
+}
 const standaloneServerPath = path.join(standalone, "server.js");
 const bridgeRequire = 'require("./mellon-ws-bridge.cjs");\n';
 let standaloneServerSource = fs.readFileSync(standaloneServerPath, "utf8");

@@ -54,6 +54,7 @@ export function CommandPalette({
   onOpenReader,
   onOpenAudit,
   onOpenMicroDrill,
+  onOpenFlightSim,
   onOpenHandoff,
   onSelectAgent,
   onRunTemplate,
@@ -82,6 +83,7 @@ export function CommandPalette({
   onOpenReader?: () => void;
   onOpenAudit?: () => void;
   onOpenMicroDrill?: () => void;
+  onOpenFlightSim?: () => void;
   onOpenHandoff?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
   dueReviewConcepts?: readonly string[];
@@ -316,6 +318,12 @@ export function CommandPalette({
               <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(onOpenKnowledgeGraph)}>
                 <Network className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Open Knowledge Graph (2D / 3D)</span>
+              </CommandItem>
+            )}
+            {onOpenFlightSim && (
+              <CommandItem value="control-flight-sim" onSelect={() => runAndClose(onOpenFlightSim)}>
+                <Flame className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Launch Real-Repo Flight Simulator (Sabotage / Reconstruct / Red-Team)</span>
               </CommandItem>
             )}
             {onOpenMicroDrill && (

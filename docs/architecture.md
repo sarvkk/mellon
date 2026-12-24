@@ -48,6 +48,8 @@
     │   │   ├── search/              # FTS5 + notes + concepts unified search
     │   │   ├── mcp/                 # MCP JSON-RPC passthrough gateway
     │   │   ├── knowledge-graph/     # concept graph GET/POST (reconciled against SQLite)
+    │   │   ├── calibration/         # epistemic calibration score, buckets, and blind spots
+    │   │   ├── flights/             # isolated git-worktree Flight Simulator (scan, start, check, abort)
     │   │   ├── review/              # FSRS + FIRe triage (GET /triage) and grading (POST /grade)
     │   │   ├── packs/               # built-in & custom .mellon-pack.json CRUD
     │   │   ├── captures/            # quick capture inbox CRUD
@@ -86,6 +88,8 @@
     │   ├── track-export.ts          # Markdown track export helpers
     │   ├── fsrs.ts                  # Pure FSRS v5, FIRe propagation, and backlog triage engine
     │   ├── knowledge-graph-store.ts # Authoritative SQLite + atomic JSON mirror persistence
+    │   ├── learner-memory.ts        # Closed-loop KG-RAG prompt retrieval & epistemic calibration stats
+    │   ├── flight-sim.ts            # Ephemeral git-worktree Sabotage, Reconstruction & Red-Team engine
     │   ├── study-packs.ts / study-packs-store.ts # .mellon-pack.json schema, built-ins, SQLite store
     │   ├── scar-tissue.ts           # Generational Crucible lineage extraction and SVG renderer
     │   ├── quick-captures-store.ts  # SQLite quick capture inbox store
@@ -135,6 +139,10 @@ available and search falls back to LIKE.
   network, no storage, no parent DOM access) and a 2-second execution timeout.
 - `/api/reader/load` validates file paths against `~/.mellon/projects.json`
   with symlink-escape checks and blocks loopback/private/RFC1918 hosts for URLs.
+- `/api/flights/*` validates project paths against `~/.mellon/projects.json`,
+  isolates drills inside detached worktrees under `os.tmpdir()/mellon-flights/`,
+  enforces 60-second test timeouts, unlinks the `node_modules` symlink before
+  pruning worktrees, and redacts sabotage details while a flight is active.
 - The MCP gateway uses the same API middleware, defaults to read-only
   `plan` mode, and checks `cwd` against the project registry.
 

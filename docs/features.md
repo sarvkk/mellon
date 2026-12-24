@@ -68,6 +68,45 @@ When multiple concepts are due, Mellon compresses the backlog into a guilt-free
 Self-rated recall checks cap automatic mastery at `practiced`; `mastered`
 requires verified transfer evidence.
 
+### Closed-loop KG-RAG tutor memory & epistemic calibration
+
+Every live tutoring turn automatically queries the SQLite Knowledge Graph
+(`src/lib/learner-memory.ts` → `src/lib/acp/turn-service.ts`) to inject a
+compact learner-memory brief: concepts matching the prompt, 1–2 hop mastered
+prerequisites, active gaps, decaying prerequisites (`<80%` retrievability), and
+overconfident blind spots.
+
+The **Study queue** tab in the Knowledge Graph also surfaces **Epistemic
+Calibration** (`GET /api/calibration`), tracking your Brier-derived calibration
+score, overconfidence rate across confidence buckets (`Guess`, `Shaky`, `Solid`,
+`Bet money`), and ranked high-confidence misses so drills target illusions of
+competence first.
+
+## Real-Repo Flight Simulator
+
+Open **Flight Simulator** from the header, empty state, `Cmd/Ctrl+K`, or
+`Alt+F` to drill directly on a registered git repository without touching your
+working tree or `HEAD`:
+
+- **Live Sabotage:** clones your repo into an ephemeral detached `git worktree`
+  under `os.tmpdir()/mellon-flights/<id>`, confirms the baseline test suite
+  passes (Verified Solvability Gate), injects a semantic bug (boundary
+  off-by-one, comparator flip, guard inversion, min/max swap) that
+  deterministically fails the real test suite, and hides the sabotage diff until
+  you diagnose and fix it.
+- **Surgical Reconstruction:** erases a load-bearing function body behind a
+  failing stub so you rebuild it from first principles against the repo's real
+  compiler and tests.
+- **AI-Diff Red-Team:** loads your working-tree diff (or `HEAD~1..HEAD`) and
+  hands it to `/crucible` so you have to defend edge cases and failure modes in
+  recently changed code before merging.
+
+Passing a real test run inside Flight Simulator automatically records
+compiler-verified `transferred` mastery (`rating: 4`, `verifiedTransfer: true`)
+in the SQLite Knowledge Graph and propagates FIRe credit to prerequisite nodes.
+Aborting unmasks the original diff and logs calibration telemetry before
+unlinking the ephemeral `node_modules` symlink and pruning the worktree.
+
 ## Study & Crucible Packs and Scar-Tissue Cards
 
 Open **Study & Crucible Packs** from the empty state, header, or `Cmd/Ctrl+K`
