@@ -6,7 +6,7 @@ import { formatTokens } from "@/lib/acp/usage-analytics";
 import { cn } from "@/lib/utils";
 import {
   BookOpen,
-  BookOpenCheck,
+  BookOpenText,
   Brain,
   Flame,
   History,
@@ -197,7 +197,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                 : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
             )}
           >
-            <BookOpenCheck className="h-3.5 w-3.5" aria-hidden />
+            <BookOpenText className="h-3.5 w-3.5" aria-hidden />
             <span className="hidden lg:inline">Reader</span>
           </button>
         )}
@@ -303,7 +303,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-ink transition-colors hover:bg-panel-2"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <BookOpenCheck className="h-3.5 w-3.5 text-brand" aria-hidden />
+                        <BookOpenText className="h-3.5 w-3.5 text-brand" aria-hidden />
                         Mnemonic Reader
                       </span>
                       {readerOpen && (

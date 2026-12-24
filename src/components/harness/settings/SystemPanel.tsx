@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {ArrowUpRight, Gauge, Keyboard, Terminal} from "lucide-react";
+import {ArrowUpRight, ChartColumn, Keyboard, Terminal} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {toast} from "sonner";
 import {
@@ -109,7 +109,7 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
-                          <Gauge className="h-3.5 w-3.5 text-brand" />
+                          <ChartColumn className="h-3.5 w-3.5 text-brand" strokeWidth={1.75} />
                           <span>Usage dashboard</span>
                         </div>
                         <p className="mt-1 text-[11.5px] text-dim">

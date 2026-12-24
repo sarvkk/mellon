@@ -6,18 +6,18 @@ import {
   Terminal,
   BookOpen,
   RefreshCw,
-  Gauge,
+  ChartColumn,
   Settings,
   Plus,
   Clock3,
   Download,
   MessageSquare,
-  Network,
+  Share2,
   FileText,
   Lightbulb,
   Package,
   Flame,
-  BookOpenCheck,
+  BookOpenText,
   History,
 } from "lucide-react";
 import {
@@ -316,7 +316,7 @@ export function CommandPalette({
             </CommandItem>
             {onOpenKnowledgeGraph && (
               <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(onOpenKnowledgeGraph)}>
-                <Network className="h-3.5 w-3.5 text-brand" />
+                <Share2 className="h-3.5 w-3.5 text-brand" strokeWidth={1.75} />
                 <span className="flex-1">Open Knowledge Graph (2D / 3D)</span>
               </CommandItem>
             )}
@@ -350,7 +350,7 @@ export function CommandPalette({
                 value="control-mnemonic-reader toggle split pane mnemonic reader paper arxiv file"
                 onSelect={() => runAndClose(onOpenReader)}
               >
-                <BookOpenCheck className="h-3.5 w-3.5 text-brand" />
+                <BookOpenText className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Toggle Split-Pane Mnemonic Reader</span>
               </CommandItem>
             )}
@@ -406,7 +406,7 @@ export function CommandPalette({
               <span className="flex-1">Open track setup</span>
             </CommandItem>
             <CommandItem value="control-usage" onSelect={() => runAndClose(onOpenUsage)}>
-              <Gauge className="h-3.5 w-3.5 text-dim" />
+              <ChartColumn className="h-3.5 w-3.5 text-dim" strokeWidth={1.75} />
               <span className="flex-1">Open usage dashboard</span>
               <kbd className="font-mono text-[10px] text-dim">⌘⇧U</kbd>
             </CommandItem>

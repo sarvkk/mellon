@@ -29,7 +29,9 @@ linux:
     - AppImage
     - deb
   category: Education
-  icon: public/brand/app-icon.png
+  # hicolor sizes GNOME/Yaru index (16–512). A lone 1024px PNG lands in
+  # hicolor/1024x1024, which those themes skip, and the dock shows a gear.
+  icon: build/icons
   syncDesktopName: true
   maintainer: sarvkk <sarvkk@users.noreply.github.com>
   synopsis: Active learning workbench for local coding agents
