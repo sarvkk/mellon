@@ -23,7 +23,7 @@ export function MicroDrillDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex h-[min(620px,86vh)] max-w-[560px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[560px]"
+        className="flex h-[min(460px,82vh)] max-w-[620px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[620px]"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>60-Second Active Recall &amp; Quick Capture</DialogTitle>

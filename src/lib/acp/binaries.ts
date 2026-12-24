@@ -43,24 +43,42 @@ export function t3CopilotCandidates(): string[] {
   return t3ToolBinCandidates("github-copilot-cli", "copilot");
 }
 
-export function t3AntigravityCandidates(): string[] {
-  const root = path.join(os.homedir(), ".t3", "tools", "antigravity-acp", "linux-x64");
-  const versionsDir = path.join(root, "versions");
+export function t3AntigravityCandidates(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  homeDir: string = os.homedir(),
+): string[] {
+  const base = path.join(homeDir, ".t3", "tools", "antigravity-acp");
+  const targetDir = `${platform}-${arch}`;
+  const samePlatformPrefix = `${platform}-`;
+  const platformDirs = [
+    targetDir,
+    ...listDirSafe(base).filter((d) => d !== targetDir && d.startsWith(samePlatformPrefix)),
+  ];
+  const binName = platform === "win32" ? "antigravity.exe" : "antigravity";
   const candidates: string[] = [];
-  try {
-    const active = JSON.parse(fs.readFileSync(path.join(root, "active.json"), "utf8")) as {
-      releaseId?: string;
-    };
-    if (active.releaseId) {
-      candidates.push(path.join(versionsDir, active.releaseId, "antigravity"));
+
+  for (const platformDir of platformDirs) {
+    const root = path.join(base, platformDir);
+    const versionsDir = path.join(root, "versions");
+    try {
+      const active = JSON.parse(fs.readFileSync(path.join(root, "active.json"), "utf8")) as {
+        releaseId?: string;
+      };
+      if (active.releaseId) {
+        candidates.push(path.join(versionsDir, active.releaseId, binName));
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
+    for (const version of listDirSafe(versionsDir)) {
+      candidates.push(path.join(versionsDir, version, binName));
+    }
   }
-  for (const version of listDirSafe(versionsDir)) {
-    candidates.push(path.join(versionsDir, version, "antigravity"));
-  }
-  return candidates.filter((candidate) => fs.existsSync(candidate));
+
+  return candidates.filter(
+    (candidate, index, arr) => arr.indexOf(candidate) === index && fs.existsSync(candidate),
+  );
 }
 
 function binaryCandidates(agentId: AcpAgentId): string[] {
@@ -133,10 +151,17 @@ async function resolveOnPath(command: string): Promise<string | undefined> {
   try {
     const { stdout } = await execFileAsync(checker, [command], { timeout: 2500 });
     const firstLine = stdout.trim().split(/\r?\n/)[0];
-    return firstLine || undefined;
+    if (firstLine) return firstLine;
   } catch {
-    return undefined;
+    // fall through to platform-specific standard locations
   }
+  if (process.platform === "darwin") {
+    for (const dir of ["/opt/homebrew/bin", "/usr/local/bin", expandHome("~/.local/bin")]) {
+      const candidate = path.join(dir, command);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return undefined;
 }
 
 async function probeVersion(bin: string): Promise<string | undefined> {
