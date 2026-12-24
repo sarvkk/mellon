@@ -5,7 +5,9 @@ from the same commit on `main`.
 
 > **Manual releases only.** Run the release workflow on `main` in GitHub
 > Actions. The existing baseline is `v0.0.0` and the first release was
-> `v0.1.0`. Leave both tags in place.
+> `v0.1.0`. Leave both tags in place. The `platforms` input defaults to
+> `linux`; choose `all` after configuring the macOS and Windows signing
+> secrets.
 
 ## How it works
 
