@@ -205,9 +205,11 @@ export const knowledgeGraphPostRequestSchema = z.object({
   graph: z.object({
     version: z.number().optional(),
     updatedAt: z.string().optional(),
+    revision: z.string().optional(),
     nodes: z.array(conceptNodePayloadSchema).optional(),
     edges: z.array(conceptEdgePayloadSchema).optional(),
   }),
+  deletedNodeIds: z.array(z.string().min(1).max(128)).max(200).optional(),
 });
 
 /* ------------------------------ Project routes ----------------------------- */
@@ -304,4 +306,11 @@ export const checkpointRevertRequestSchema = z.object({
 export const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(200),
   limit: z.coerce.number().int().min(1).max(50).optional(),
+});
+
+export const reviewGradeRequestSchema = z.object({
+  conceptId: z.string().trim().min(1).max(128),
+  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  confidence: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  note: z.string().max(400).optional(),
 });

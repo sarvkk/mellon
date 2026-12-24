@@ -149,8 +149,8 @@ test("SQLite workspace store persists tracks, turns, and drafts across reopen an
   await withTempEnv(async (tmp) => {
     const dbPath = path.join(tmp, "mellon.db");
     const db = await openLocalDatabase({ dbPath });
-    assert.equal(db.schemaVersion, 3);
-    assert.equal(db.get<{ user_version: number }>("PRAGMA user_version")?.user_version, 3);
+    assert.equal(db.schemaVersion, 4);
+    assert.equal(db.get<{ user_version: number }>("PRAGMA user_version")?.user_version, 4);
 
     const snapshot: WorkspaceSnapshot = {
       sessions: [

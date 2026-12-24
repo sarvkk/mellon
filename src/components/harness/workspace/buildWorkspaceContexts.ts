@@ -12,7 +12,7 @@ import type {
 import type {StudySessionSummary, UnsavedDraft} from "@/components/beautiful-ui/SidebarNav";
 import type {HttpProviderConfig, HttpProviderId} from "@/lib/llm/providers";
 import type {KeybindConfig} from "@/lib/keybinds";
-import type {KnowledgeGraphData} from "@/lib/knowledge-graph";
+import type {KnowledgeGraphData, TriagePlan} from "@/lib/knowledge-graph";
 import type {ProjectSummary} from "@/lib/projects";
 import type {LearnerProfile} from "@/lib/learner-profile";
 import type {RuntimePermissionRequest} from "@/lib/client-runtime/types";
@@ -44,6 +44,11 @@ interface BuildModalContextParams {
   exportActiveTrackMarkdown: () => void;
   graphOpen: boolean;
   graphScope: "track" | "all";
+  packsOpen: boolean;
+  scarCardOpen: boolean;
+  readerOpen: boolean;
+  auditOpen: boolean;
+  microDrillOpen: boolean;
   handleAgentChange: (id: AcpAgentId) => void;
   handleForkAndRevert: () => Promise<void>;
   handleHandoffConfirm: (toAgentId: AcpAgentId, note: string) => void;
@@ -87,6 +92,11 @@ interface BuildModalContextParams {
   setCmdOpen: (open: boolean) => void;
   setGraphOpen: (open: boolean) => void;
   setGraphScope: (scope: "track" | "all") => void;
+  setPacksOpen: (open: boolean) => void;
+  setScarCardOpen: (open: boolean) => void;
+  setReaderOpen: (open: boolean) => void;
+  setAuditOpen: (open: boolean) => void;
+  setMicroDrillOpen: (open: boolean) => void;
   setHandoffOpen: (open: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
   setLearningMode: (mode: LearningMode) => void;
@@ -149,6 +159,11 @@ export function buildModalContext(params: BuildModalContextParams): WorkspaceMod
     exportActiveTrackMarkdown: params.exportActiveTrackMarkdown,
     graphOpen: params.graphOpen,
     graphScope: params.graphScope,
+    packsOpen: params.packsOpen,
+    scarCardOpen: params.scarCardOpen,
+    readerOpen: params.readerOpen,
+    auditOpen: params.auditOpen,
+    microDrillOpen: params.microDrillOpen,
     handleAgentChange: params.handleAgentChange,
     handleForkAndRevert: params.handleForkAndRevert,
     handleHandoffConfirm: params.handleHandoffConfirm,
@@ -184,6 +199,11 @@ export function buildModalContext(params: BuildModalContextParams): WorkspaceMod
     setCmdOpen: params.setCmdOpen,
     setGraphOpen: params.setGraphOpen,
     setGraphScope: params.setGraphScope,
+    setPacksOpen: params.setPacksOpen,
+    setScarCardOpen: params.setScarCardOpen,
+    setReaderOpen: params.setReaderOpen,
+    setAuditOpen: params.setAuditOpen,
+    setMicroDrillOpen: params.setMicroDrillOpen,
     setHandoffOpen: params.setHandoffOpen,
     setInspectorOpen: params.setInspectorOpen,
     setLearningMode: params.setLearningMode,
@@ -248,12 +268,18 @@ interface BuildShellContextParams {
   setNotesOpen: (open: boolean) => void;
   setGraphOpen: (open: boolean) => void;
   setGraphScope: (scope: "track" | "all") => void;
+  setPacksOpen: (open: boolean) => void;
+  setScarCardOpen: (open: boolean) => void;
+  readerOpen: boolean;
+  setReaderOpen: (open: boolean) => void;
+  setAuditOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSnoozedOpen: (open: boolean) => void;
   sidebarCollapsed: boolean;
   starterItems: StudyStarter[];
   dueReviewConcepts: string[];
+  triagePlan: TriagePlan;
   trackUsage: import("@/lib/acp/protocol").UsageSnapshot;
   statusLoaded: boolean;
   turns: HarnessTurn[];
@@ -298,12 +324,18 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     setNotesOpen: params.setNotesOpen,
     setGraphOpen: params.setGraphOpen,
     setGraphScope: params.setGraphScope,
+    setPacksOpen: params.setPacksOpen,
+    setScarCardOpen: params.setScarCardOpen,
+    readerOpen: params.readerOpen,
+    setReaderOpen: params.setReaderOpen,
+    setAuditOpen: params.setAuditOpen,
     setOnboardingOpen: params.setOnboardingOpen,
     setSidebarCollapsed: params.setSidebarCollapsed,
     setSnoozedOpen: params.setSnoozedOpen,
     sidebarCollapsed: params.sidebarCollapsed,
     starterItems: params.starterItems,
     dueReviewConcepts: params.dueReviewConcepts,
+    triagePlan: params.triagePlan,
     trackUsage: params.trackUsage,
     statusLoaded: params.statusLoaded,
     turns: params.turns,

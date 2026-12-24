@@ -15,6 +15,10 @@ import {
   Network,
   FileText,
   Lightbulb,
+  Package,
+  Flame,
+  BookOpenCheck,
+  History,
 } from "lucide-react";
 import {
   Command,
@@ -45,6 +49,11 @@ export function CommandPalette({
   onExportTrack,
   onOpenNotes,
   onOpenKnowledgeGraph,
+  onOpenPacks,
+  onOpenScarCard,
+  onOpenReader,
+  onOpenAudit,
+  onOpenMicroDrill,
   onOpenHandoff,
   onSelectAgent,
   onRunTemplate,
@@ -68,6 +77,11 @@ export function CommandPalette({
   onExportTrack?: () => void;
   onOpenNotes?: () => void;
   onOpenKnowledgeGraph?: () => void;
+  onOpenPacks?: () => void;
+  onOpenScarCard?: () => void;
+  onOpenReader?: () => void;
+  onOpenAudit?: () => void;
+  onOpenMicroDrill?: () => void;
   onOpenHandoff?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
   dueReviewConcepts?: readonly string[];
@@ -302,6 +316,37 @@ export function CommandPalette({
               <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(onOpenKnowledgeGraph)}>
                 <Network className="h-3.5 w-3.5 text-brand" />
                 <span className="flex-1">Open Knowledge Graph (2D / 3D)</span>
+              </CommandItem>
+            )}
+            {onOpenMicroDrill && (
+              <CommandItem value="control-micro-drill" onSelect={() => runAndClose(onOpenMicroDrill)}>
+                <Clock3 className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Open 60s Micro-Drill &amp; Capture Inbox</span>
+                <kbd className="font-mono text-[10px] text-dim">⌘⇧M</kbd>
+              </CommandItem>
+            )}
+            {onOpenPacks && (
+              <CommandItem value="control-study-packs" onSelect={() => runAndClose(onOpenPacks)}>
+                <Package className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Browse or import Study &amp; Crucible Packs</span>
+              </CommandItem>
+            )}
+            {onOpenReader && (
+              <CommandItem value="control-mnemonic-reader" onSelect={() => runAndClose(onOpenReader)}>
+                <BookOpenCheck className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Toggle Split-Pane Mnemonic Reader</span>
+              </CommandItem>
+            )}
+            {onOpenAudit && (
+              <CommandItem value="control-forgot-audit" onSelect={() => runAndClose(onOpenAudit)}>
+                <History className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Audit ChatGPT / Claude export (&ldquo;What did I forget?&rdquo;)</span>
+              </CommandItem>
+            )}
+            {onOpenScarCard && hasActiveTurns && (
+              <CommandItem value="control-scar-tissue-card" onSelect={() => runAndClose(onOpenScarCard)}>
+                <Flame className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Export Crucible Scar-Tissue Card (PNG / SVG / Pack)</span>
               </CommandItem>
             )}
             {onOpenNotes && (

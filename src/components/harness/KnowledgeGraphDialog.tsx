@@ -26,15 +26,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
+import NumberFlow from "@number-flow/react";
 import {
+  FSRS_RATING_OPTIONS,
   MASTERY_COLORS,
+  ensureNodeFsrs,
   getDueConcepts,
+  getGraphTriagePlan,
+  getNodeRetrievability,
+  gradeConceptInGraph,
   slugifyConceptId,
   type ConceptNode,
   type ConceptRelation,
+  type FsrsRating,
   type KnowledgeGraphData,
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
+import { toast } from "sonner";
 
 const KnowledgeGraphCanvas = dynamic(
   () => import("@/components/harness/KnowledgeGraphCanvas").then((mod) => mod.KnowledgeGraphCanvas),
@@ -112,6 +120,15 @@ export function KnowledgeGraphDialog({
     const inScope = new Set(baseNodes.map((n) => n.id));
     return due.filter((n) => inScope.has(n.id));
   }, [graph, baseNodes]);
+
+  const triagePlan = React.useMemo(
+    () =>
+      getGraphTriagePlan(graph, {
+        scopeNodeIds: new Set(baseNodes.map((n) => n.id)),
+        maxTargets: 5,
+      }),
+    [graph, baseNodes],
+  );
 
   const dueIdSet = React.useMemo(() => new Set(dueConcepts.map((n) => n.id)), [dueConcepts]);
 
@@ -232,6 +249,21 @@ export function KnowledgeGraphDialog({
           : n,
       ),
     });
+  };
+
+  const quickRateNode = (id: string, rating: FsrsRating) => {
+    const result = gradeConceptInGraph(graph, { conceptId: id, rating });
+    if (!result.updatedNode) return;
+    onUpdateGraph(result.graph);
+    const meta = FSRS_RATING_OPTIONS.find((opt) => opt.rating === rating);
+    const label = meta?.toastLabel ?? String(rating);
+    if (result.knockedOutIds.length > 0) {
+      toast.success(
+        `Rated ${result.updatedNode.label}: ${label} · FIRe refreshed ${result.knockedOutIds.length} due prerequisite${result.knockedOutIds.length === 1 ? "" : "s"}`,
+      );
+    } else {
+      toast.success(`Rated ${result.updatedNode.label}: ${label}`);
+    }
   };
 
   const deleteNode = (id: string) => {
@@ -593,9 +625,43 @@ export function KnowledgeGraphDialog({
               </div>
             ) : viewMode === "queue" ? (
               <div className="h-full overflow-y-auto bg-canvas p-4">
+                {triagePlan.targets.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-brand/25 bg-brand-soft/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[12.5px] font-semibold text-ink">
+                          Guilt-Free Triage: {triagePlan.targets.length} frontier check{triagePlan.targets.length === 1 ? "" : "s"}
+                          {triagePlan.eliminatedByFire > 0
+                            ? ` (knocks out ${triagePlan.eliminatedByFire} overdue prerequisite${triagePlan.eliminatedByFire === 1 ? "" : "s"} via FIRe)`
+                            : ""}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-dim">
+                          Passing high-level concepts implicitly refreshes their prerequisites so overdue debt compresses automatically.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="accent"
+                        onClick={() => {
+                          onOpenChange(false);
+                          onStudyConcept(
+                            "quiz",
+                            `/quiz Run a compressed 5-minute triage on these frontier concepts: ${JSON.stringify(
+                              triagePlan.targets.map((t) => t.label),
+                            )}. Ask one question at a time and test transfer to a new example.`,
+                          );
+                        }}
+                      >
+                        Start triage
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-2">
                   {studyQueue.map(({ node, reason }) => {
                     const isSelected = selectedNode?.id === node.id;
+                    const retr = Math.round(getNodeRetrievability(node) * 100);
                     return (
                       <div
                         key={node.id}
@@ -615,6 +681,9 @@ export function KnowledgeGraphDialog({
                             />
                             <span className="truncate text-[13px] font-medium text-ink">
                               {node.label}
+                            </span>
+                            <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
+                              {retr}% mem
                             </span>
                             <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-dim">
                               {reason}
@@ -714,6 +783,54 @@ export function KnowledgeGraphDialog({
                     {selectedNode.summary}
                   </p>
                 )}
+
+                {(() => {
+                  const fsrs = ensureNodeFsrs(selectedNode);
+                  const retrPct = Math.round(getNodeRetrievability(selectedNode) * 100);
+                  const targetMatch = triagePlan.targets.find((t) => t.conceptId === selectedNode.id);
+                  return (
+                    <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
+                      <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
+                        <span>FSRS memory</span>
+                        <span className="font-mono tabular-nums text-ink">
+                          <NumberFlow value={retrPct} suffix="%" /> recall
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px] tabular-nums">
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Stability</div>
+                          <div className="text-ink">{fsrs.stability.toFixed(1)}d</div>
+                        </div>
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Difficulty</div>
+                          <div className="text-ink">{fsrs.difficulty.toFixed(1)}</div>
+                        </div>
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Reps / Gap</div>
+                          <div className="text-ink">{fsrs.reps}/{fsrs.lapses}</div>
+                        </div>
+                      </div>
+                      {targetMatch && targetMatch.knocksOutIds.length > 0 && (
+                        <p className="text-[11px] text-brand">
+                          FIRe: passing refreshes {targetMatch.knocksOutIds.length} due prerequisite{targetMatch.knocksOutIds.length === 1 ? "" : "s"}.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-4 gap-1 pt-0.5">
+                        {FSRS_RATING_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.rating}
+                            type="button"
+                            onClick={() => quickRateNode(selectedNode.id, opt.rating)}
+                            title={opt.sublabel}
+                            className="rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors hover:border-brand hover:bg-brand-soft/50"
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-1.5">
                   <div className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">

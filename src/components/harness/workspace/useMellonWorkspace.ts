@@ -15,6 +15,7 @@ import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {buildModalContext, buildShellContext} from "./buildWorkspaceContexts";
 import {useDesktopNotifications} from "./useDesktopNotifications";
+import {subscribeLabSubmission} from "@/lib/interactive-labs";
 
 /**
  * Composition root extracted from page.tsx: wires runtime state, workspace
@@ -92,6 +93,25 @@ export function useMellonWorkspace() {
     },
     [actions],
   );
+
+  React.useEffect(() => {
+    return subscribeLabSubmission((promptText) => {
+      setComposerForced(promptText);
+      ui.promptTextareaRef.current?.focus();
+    });
+  }, [setComposerForced, ui.promptTextareaRef]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const queuedPrompt = params.get("prompt");
+    if (queuedPrompt && queuedPrompt.trim()) {
+      setComposerForced(queuedPrompt.trim());
+      params.delete("prompt");
+      const rest = params.toString();
+      window.history.replaceState(null, "", rest ? `/?${rest}` : "/");
+    }
+  }, [setComposerForced]);
 
   const stashedMessages = stashedByTrack[stashKey] ?? [];
 

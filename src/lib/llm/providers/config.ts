@@ -183,10 +183,10 @@ export function buildStudySystemPrompt(
       base = `${core} Run an active-recall & transfer drill one question at a time across four tiers: Predict & Explain, Spot the Flaw, Near Transfer, and Far Transfer. Ask for confidence calibration occasionally and verify reasoning.`;
       break;
     case "code":
-      base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant before showing the full fix.`;
+      base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant using a \`// TODO(human): <hint>\` marker (Mellon renders these as inline editable fill-in blocks) before showing the full fix.`;
       break;
     case "crucible":
-      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit.`;
+      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit. When helpful for intuition, you may emit a self-contained HTML/SVG/JS widget in a \`\`\`mellon-sim\`\`\` fence or a sandboxed JS referee in a \`\`\`mellon-lab\`\`\` JSON fence.`;
       break;
     default:
       base = `${core} Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.`;

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { formatTokens } from "@/lib/acp/usage-analytics";
 import { cn } from "@/lib/utils";
-import { BookOpen, PanelLeftOpen } from "lucide-react";
+import { BookOpen, BookOpenCheck, Flame, Package, PanelLeftOpen } from "lucide-react";
 import {
   DesktopWindowControls,
   handleTitlebarDoubleClick,
@@ -22,7 +22,11 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     learnerProfile,
     learningMode,
     sessions,
+    readerOpen,
     setNotesOpen,
+    setPacksOpen,
+    setReaderOpen,
+    setScarCardOpen,
     setSidebarCollapsed,
     setSnoozedOpen,
     setUsageOpen,
@@ -66,6 +70,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
   const hasTrailingActions =
     (hasTurns && Boolean(trackUsage) && contextPct > 0) ||
     (hasTurns && Boolean(setNotesOpen)) ||
+    Boolean(setReaderOpen) ||
     snoozedCount > 0;
 
   return (
@@ -116,6 +121,48 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
               />
             </span>
             <span className="font-mono tabular-nums">{contextPct}%</span>
+          </button>
+        )}
+
+        {setReaderOpen && (
+          <button
+            type="button"
+            onClick={() => setReaderOpen(!readerOpen)}
+            aria-label="Toggle split-pane mnemonic reader"
+            title="Split-pane Mnemonic Reader"
+            className={cn(
+              "hidden h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors sm:inline-flex",
+              readerOpen
+                ? "border-brand bg-brand-soft font-medium text-ink"
+                : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
+            )}
+          >
+            <BookOpenCheck className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Reader</span>
+          </button>
+        )}
+
+        {setPacksOpen && (
+          <button
+            type="button"
+            onClick={() => setPacksOpen(true)}
+            aria-label="Open study packs"
+            title="Study & Crucible Packs"
+            className="hidden h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-dim transition-colors hover:bg-panel-2 hover:text-ink sm:inline-flex"
+          >
+            <Package className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {hasTurns && setScarCardOpen && (
+          <button
+            type="button"
+            onClick={() => setScarCardOpen(true)}
+            aria-label="Export Crucible Scar-Tissue Card"
+            title="Export Crucible Scar-Tissue Card"
+            className="hidden h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-dim transition-colors hover:bg-panel-2 hover:text-ink sm:inline-flex"
+          >
+            <Flame className="h-3.5 w-3.5" />
           </button>
         )}
 

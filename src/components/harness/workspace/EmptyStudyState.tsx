@@ -18,6 +18,8 @@ import {
   MessagesSquare,
   Brain,
   SlidersHorizontal,
+  Package,
+  BookOpenCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AddProjectDialog } from "@/components/harness/sidebar/AddProjectDialog";
@@ -116,6 +118,7 @@ export function EmptyStudyState({
     agentId,
     copyCommand,
     dueReviewConcepts = [],
+    triagePlan,
     handleAddProject,
     handleAgentChange,
     handleRecheck,
@@ -129,6 +132,8 @@ export function EmptyStudyState({
     runPrompt,
     setLearningMode,
     setOnboardingOpen,
+    setPacksOpen,
+    setReaderOpen,
     starterItems,
   } = ctx;
 
@@ -258,38 +263,49 @@ export function EmptyStudyState({
 
       {children}
 
-      {dueReviewConcepts.length > 0 && (
-        <section
-          aria-label="Due recall review"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/25 bg-brand-soft/45 px-4 py-3"
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Clock3 className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-[12.5px] font-medium text-ink">
-                {dueReviewConcepts.length} concept{dueReviewConcepts.length === 1 ? "" : "s"} due for active recall
-              </p>
-              <p className="truncate text-[11.5px] text-dim">
-                {dueReviewConcepts.slice(0, 3).join(" · ")}
-                {dueReviewConcepts.length > 3 ? ` +${dueReviewConcepts.length - 3} more` : ""}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              void runPrompt(
-                `/quiz Help me review these concepts from memory: ${JSON.stringify(dueReviewConcepts.slice(0, 5))}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
-                "quiz",
-              )
-            }
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-[12px] font-medium text-brand-contrast transition-colors hover:bg-brand/90"
+      {dueReviewConcepts.length > 0 && (() => {
+        const targets = triagePlan?.targets ?? [];
+        const focusLabels = targets.length > 0 ? targets.map((t) => t.label) : dueReviewConcepts.slice(0, 5);
+        const compressed = Boolean(triagePlan && triagePlan.eliminatedByFire > 0);
+        return (
+          <section
+            aria-label="Due recall review"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/25 bg-brand-soft/45 px-4 py-3"
           >
-            <span>Start review</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        </section>
-      )}
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Clock3 className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-medium text-ink">
+                  {compressed
+                    ? `${targets.length} frontier check${targets.length === 1 ? "" : "s"} refresh ${triagePlan!.compressedCount} due concepts`
+                    : `${dueReviewConcepts.length} concept${dueReviewConcepts.length === 1 ? "" : "s"} due for active recall`}
+                </p>
+                <p className="truncate text-[11.5px] text-dim">
+                  {focusLabels.slice(0, 3).join(" · ")}
+                  {compressed
+                    ? ` · ${triagePlan!.eliminatedByFire} prerequisite${triagePlan!.eliminatedByFire === 1 ? "" : "s"} covered via FIRe`
+                    : focusLabels.length > 3
+                      ? ` +${focusLabels.length - 3} more`
+                      : ""}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void runPrompt(
+                  `/quiz Help me run a compressed active-recall triage on these frontier concepts: ${JSON.stringify(focusLabels.slice(0, 5))}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
+                  "quiz",
+                )
+              }
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-[12px] font-medium text-brand-contrast transition-colors hover:bg-brand/90"
+            >
+              <span>{compressed ? "Start triage" : "Start review"}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </section>
+        );
+      })()}
 
       {((needsInstall && installedRuntimes.length === 0) || needsAuth) && (
         <section className="rounded-lg border border-line bg-panel p-4">
@@ -373,14 +389,36 @@ export function EmptyStudyState({
                 ? "Your focus topics"
                 : "Starting points"}
           </h3>
-          <button
-            type="button"
-            onClick={() => setOnboardingOpen(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-          >
-            <SlidersHorizontal className="size-3.5" />
-            {learnerProfile.onboardingCompleted ? "Learning profile" : "Take a tour"}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {setPacksOpen && (
+              <button
+                type="button"
+                onClick={() => setPacksOpen(true)}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              >
+                <Package className="size-3.5 text-brand" />
+                Crucible packs
+              </button>
+            )}
+            {setReaderOpen && (
+              <button
+                type="button"
+                onClick={() => setReaderOpen(true)}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              >
+                <BookOpenCheck className="size-3.5 text-brand" />
+                Mnemonic reader
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setOnboardingOpen(true)}
+              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            >
+              <SlidersHorizontal className="size-3.5" />
+              {learnerProfile.onboardingCompleted ? "Learning profile" : "Take a tour"}
+            </button>
+          </div>
         </div>
         <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel/45">
           {starterItems.map((item) => {
