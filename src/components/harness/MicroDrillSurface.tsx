@@ -37,12 +37,12 @@ interface CaptureItem {
 const CONFIDENCE_OPTIONS: ReadonlyArray<{
   level: 1 | 2 | 3 | 4;
   label: string;
-  short: string;
+  suffix?: string;
 }> = [
-  { level: 1, label: "Guess", short: "Guess" },
-  { level: 2, label: "Shaky", short: "Shaky" },
-  { level: 3, label: "Solid", short: "Solid" },
-  { level: 4, label: "Bet money", short: "Bet" },
+  { level: 1, label: "Guess" },
+  { level: 2, label: "Shaky" },
+  { level: 3, label: "Solid" },
+  { level: 4, label: "Bet", suffix: " money" },
 ];
 
 function Kbd({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -524,7 +524,6 @@ export function MicroDrillSurface({
                       <button
                         key={opt.level}
                         type="button"
-                        aria-label={opt.label}
                         aria-pressed={confidence === opt.level}
                         onClick={() => setConfidence(opt.level)}
                         className={cn(
@@ -540,8 +539,11 @@ export function MicroDrillSurface({
                           )}
                         >
                           {opt.level}
-                        </Kbd>
-                        <span>{opt.short}</span>
+                        </Kbd>{" "}
+                        <span>
+                          {opt.label}
+                          {opt.suffix && <span className="sr-only">{opt.suffix}</span>}
+                        </span>
                       </button>
                     ))}
                   </div>
