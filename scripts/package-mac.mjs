@@ -62,6 +62,10 @@ export function buildMacPackagePlan(sourceEnv = process.env, extraArgs = []) {
     delete env[key];
   }
   env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+  // electron-builder skips macOS signing on pull_request events unless this is
+  // set. Ad-hoc signing uses identity "-", so PR preview builds can still be
+  // sealed and pass `codesign --verify` without a Developer ID certificate.
+  env.CSC_FOR_PULL_REQUEST = "true";
 
   return {
     mode: "ad-hoc",

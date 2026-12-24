@@ -91,15 +91,22 @@ if (fs.existsSync(cursorSdkLink)) {
       path.join(standalone, "node_modules", "@cursor", entry),
     );
   }
-  const sdkNodeModulesDir = path.dirname(cursorScopeDir);
-  const statsigClient = path.join(sdkNodeModulesDir, "@statsig", "js-client");
-  if (fs.existsSync(statsigClient)) {
+  // Resolve from each importer before flattening pnpm's isolated packages.
+  // A missing dependency must fail the build, before the app is distributed.
+  const sdkRequire = createRequire(path.join(cursorSdkReal, "package.json"));
+  const clientRequire = createRequire(sdkRequire.resolve("@statsig/js-client"));
+  for (const [name, importer] of [
+    ["zod", sdkRequire],
+    ["@statsig/js-client", sdkRequire],
+    ["@statsig/client-core", clientRequire],
+  ]) {
     copyDereferenced(
-      statsigClient,
-      path.join(standalone, "node_modules", "@statsig", "js-client"),
+      path.dirname(importer.resolve(`${name}/package.json`)),
+      path.join(standalone, "node_modules", name),
     );
   }
 }
+
 const standaloneServerPath = path.join(standalone, "server.js");
 const bridgeRequire = 'require("./mellon-ws-bridge.cjs");\n';
 let standaloneServerSource = fs.readFileSync(standaloneServerPath, "utf8");

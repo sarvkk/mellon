@@ -39,6 +39,7 @@ test("buildMacPackagePlan defaults to free ad-hoc signing and strips empty secre
 
   assert.equal(plan.mode, "ad-hoc");
   assert.equal(plan.env.CSC_IDENTITY_AUTO_DISCOVERY, "false");
+  assert.equal(plan.env.CSC_FOR_PULL_REQUEST, "true");
   assert.equal(plan.env.CSC_LINK, undefined);
   assert.equal(plan.env.CSC_KEY_PASSWORD, undefined);
   assert.equal(plan.env.APPLE_ID, undefined);
