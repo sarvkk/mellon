@@ -39,7 +39,7 @@ Mellon is a local-first active learning workbench for understanding technical co
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-graph-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/knowledge-graph-light.png" />
-    <img src="docs/images/knowledge-graph-light.png" width="840" alt="Mellon Knowledge Graph showing concept mastery levels, prerequisite links, due reviews, and one-click drill actions" />
+    <img src="docs/images/knowledge-graph-light.png" width="840" alt="Mellon Knowledge Graph showing concept mastery levels, prerequisite links, FSRS memory recall stats, due reviews, and one-click drill actions" />
   </picture>
 </p>
 
