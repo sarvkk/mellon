@@ -145,19 +145,30 @@ export function searchConcepts(
     .map(({ id, title, text }) => ({ kind: "concept", id, title, path: id, snippet: text }));
 }
 
+const conceptCache = new Map<string, { modified: number; size: number; documents: SearchDocument[] }>();
+
 function enumerateConcepts(options: ConceptSearchOptions): SearchDocument[] {
   const homeDir = options.homeDir ?? getMellonHome();
   const graphPath = path.join(homeDir, "knowledge-graph.json");
 
   let nodes: ConceptNodeLike[] = [];
+  let mtimeMs = 0;
+  let size = 0;
   try {
-    if (!fs.existsSync(graphPath)) return [];
+    const stat = fs.statSync(graphPath);
+    mtimeMs = stat.mtimeMs;
+    size = stat.size;
+    const cached = conceptCache.get(graphPath);
+    if (cached && cached.modified === mtimeMs && cached.size === size) {
+      return cached.documents;
+    }
     const parsed = JSON.parse(fs.readFileSync(graphPath, "utf8")) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const rawNodes = (parsed as { nodes?: unknown }).nodes;
       if (Array.isArray(rawNodes)) nodes = rawNodes as ConceptNodeLike[];
     }
   } catch {
+    conceptCache.delete(graphPath);
     return [];
   }
 
@@ -180,6 +191,8 @@ function enumerateConcepts(options: ConceptSearchOptions): SearchDocument[] {
       text: mastery ? `${summary} (${mastery})`.trim() : summary,
     });
   }
+  if (conceptCache.size >= 32) conceptCache.clear();
+  conceptCache.set(graphPath, { modified: mtimeMs, size, documents: hits });
   return hits;
 }
 
@@ -188,6 +201,9 @@ export interface SearchEverythingOptions {
   homeDir?: string;
   projectPaths?: string[];
 }
+
+const lastDocSync = new WeakMap<object, { at: number; projectsKey: string }>();
+const DOC_SYNC_TTL_MS = 2_000;
 
 /**
  * Sync file-backed notes and concepts before querying one ranked SQLite index.
@@ -206,7 +222,19 @@ export async function searchEverything(
     const db = await getLocalDatabase();
     if (isFtsAvailable(db)) {
       ensureWorkspaceSearchIndex(db);
-      syncSearchDocuments(db, [...enumerateNotes(options), ...enumerateConcepts(options)]);
+      const hasExplicitScope = Boolean(options.homeDir || options.projectPaths);
+      const projectsKey = (options.projectPaths ?? listRegisteredProjectPaths()).join("\0");
+      const prev = lastDocSync.get(db);
+      const now = Date.now();
+      if (
+        hasExplicitScope ||
+        !prev ||
+        prev.projectsKey !== projectsKey ||
+        now - prev.at >= DOC_SYNC_TTL_MS
+      ) {
+        syncSearchDocuments(db, [...enumerateNotes(options), ...enumerateConcepts(options)]);
+        if (!hasExplicitScope) lastDocSync.set(db, { at: now, projectsKey });
+      }
       return searchWorkspaceFts(db, query, limit);
     }
     hits.push(...searchWorkspaceFts(db, query, limit));

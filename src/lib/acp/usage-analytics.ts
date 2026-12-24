@@ -111,6 +111,62 @@ export function formatUsd(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
+export function formatTokens(n: number): string {
+  return formatCompactTokens(n);
+}
+
+export function formatCost(usd: number): string {
+  return formatUsd(usd);
+}
+
+export function aggregateTrackUsage(
+  turns: HarnessTurn[],
+  fallbackLimit: number,
+): UsageSnapshot {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let reasoningTokens = 0;
+  let cachedReadTokens = 0;
+  let totalTokens = 0;
+  let contextUsed = 0;
+  let contextLimit = fallbackLimit;
+  let costUsd = 0;
+  let estimated = false;
+  let hasLive = false;
+
+  for (const t of turns) {
+    if (!t.usage) continue;
+    inputTokens += t.usage.inputTokens;
+    outputTokens += t.usage.outputTokens;
+    reasoningTokens += t.usage.reasoningTokens;
+    cachedReadTokens += t.usage.cachedReadTokens;
+    totalTokens += t.usage.totalTokens;
+    // Context window occupancy is the latest turn's live `contextUsed`, never a cumulative sum.
+    if (t.usage.contextUsed > 0) {
+      contextUsed = t.usage.contextUsed;
+    } else if (t.usage.totalTokens > 0) {
+      contextUsed = t.usage.totalTokens;
+    }
+    if (t.usage.contextLimit > 0) contextLimit = t.usage.contextLimit;
+    costUsd += t.usage.costUsd;
+    if (t.usage.estimated) estimated = true;
+    else hasLive = true;
+  }
+
+  return {
+    inputTokens,
+    outputTokens,
+    reasoningTokens,
+    cachedReadTokens,
+    totalTokens,
+    contextUsed: Math.min(contextUsed, contextLimit),
+    contextLimit,
+    costUsd,
+    currency: "USD",
+    estimated: estimated && !hasLive,
+  };
+}
+
 function estimateCostSplit(r: {
   inputTokens: number;
   cachedReadTokens: number;

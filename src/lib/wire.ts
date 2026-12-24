@@ -11,7 +11,7 @@ export const acpAgentIdSchema = z.enum([
 ]);
 
 export const acpSessionModeSchema = z.enum(["default", "plan", "accept-edits"]);
-export const learningModeSchema = z.enum(["explain", "plan", "feynman", "quiz", "code"]);
+export const learningModeSchema = z.enum(["explain", "plan", "feynman", "quiz", "code", "crucible"]);
 export const apiStandardSchema = z.enum(["openai-compatible", "ollama", "anthropic"]);
 
 export const httpProviderConfigSchema = z.object({
@@ -240,7 +240,7 @@ export const projectNotesQuerySchema = z.object({
 
 /* ------------------------------ WebSocket RPC ------------------------------ */
 
-export const WORKSPACE_RPC_VERSION = 1;
+export { WORKSPACE_RPC_VERSION } from "./wire-version";
 
 export const rpcRequestEnvelopeSchema = z.object({
   id: z.union([z.string(), z.number()]),

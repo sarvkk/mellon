@@ -16,6 +16,7 @@ export interface RuntimeSession {
   title: string;
   agentId: AcpAgentId;
   updatedAt: string;
+  pinned?: boolean;
   archived?: boolean;
   settled?: boolean;
   snoozedUntil?: string;

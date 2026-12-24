@@ -1,20 +1,33 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { Select } from "@base-ui/react/select";
 import {
+  AlertTriangle,
+  Archive,
   ArrowUp,
   Check,
   ChevronDown,
   Paperclip,
+  Pencil,
   Square,
   X,
   Zap,
 } from "lucide-react";
 import { formatModelLabel } from "@/lib/acp/model-label";
+import {
+  openImageAnnotator,
+  subscribeAnnotatedImageDelivery,
+} from "@/lib/image-annotator-bus";
+import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { Button } from "@/components/ui/button";
-import { ModelPickerDialog } from "@/components/harness/ModelPickerDialog";
 import { cn } from "@/lib/utils";
+
+const ModelPickerDialog = dynamic(
+  () => import("@/components/harness/ModelPickerDialog").then((m) => m.ModelPickerDialog),
+  { ssr: false },
+);
 import {
   ACP_AGENTS,
   type AcpAgentId,
@@ -32,6 +45,7 @@ const SLASH_MODES: { cmd: string; mode: LearningMode; hint: string }[] = [
   { cmd: "/feynman", mode: "feynman", hint: "Teach-back and gap check" },
   { cmd: "/quiz", mode: "quiz", hint: "Active recall drill" },
   { cmd: "/code", mode: "code", hint: "Minimal runnable example" },
+  { cmd: "/crucible", mode: "crucible", hint: "Day-zero adversarial reinvention" },
 ];
 
 const SESSION_MODE_OPTIONS: {
@@ -122,6 +136,7 @@ export function PromptBar({
   effort,
   onEffortChange,
   value: controlledValue,
+  valueVersion = 0,
   onValueChange,
   valueRef,
   textareaRef,
@@ -141,11 +156,16 @@ export function PromptBar({
   selectedEfforts,
   probeErrors,
   probingAgent,
+  onProbeAgent,
   onRecheck,
   onCopyCommand,
   onOpenSettings,
   onSelectModelForAgent,
   onSelectEffortForAgent,
+  composerNotice,
+  stashedMessages = [],
+  onPopStashedMessage,
+  onDiscardStashedMessage,
 }: {
   agentId: AcpAgentId;
   onAgentChange: (id: AcpAgentId) => void;
@@ -163,6 +183,8 @@ export function PromptBar({
   effort?: string;
   onEffortChange?: (effort: string) => void;
   value?: string;
+  /** Increment to force PromptBar to adopt `value` even if a debounced keystroke had not emitted yet. */
+  valueVersion?: number;
   onValueChange?: (value: string) => void;
   valueRef?: React.MutableRefObject<string>;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
@@ -186,13 +208,24 @@ export function PromptBar({
   selectedEfforts?: Partial<Record<AcpAgentId, string>>;
   probeErrors?: Partial<Record<AcpAgentId, string>>;
   probingAgent?: AcpAgentId | null;
+  onProbeAgent?: (agentId: AcpAgentId) => void;
   onRecheck?: () => void;
   onCopyCommand?: (command: string) => void;
   onOpenSettings?: () => void;
   onSelectModelForAgent?: (agentId: AcpAgentId, model: string) => void;
   onSelectEffortForAgent?: (agentId: AcpAgentId, effort: string) => void;
+  composerNotice?: {
+    tone: "warn" | "danger";
+    label: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null;
+  stashedMessages?: string[];
+  onPopStashedMessage?: (index: number) => void;
+  onDiscardStashedMessage?: (index: number) => void;
 }) {
   const capabilities = ACP_AGENTS[agentId].capabilities;
+  const [stashExpanded, setStashExpanded] = React.useState(false);
   const [value, setLocalValue] = React.useState(controlledValue ?? "");
   const debounceTimerRef = React.useRef<number | null>(null);
   const lastEmittedRef = React.useRef<string>(controlledValue ?? "");
@@ -227,12 +260,15 @@ export function PromptBar({
     [valueRef],
   );
 
-  // Sync only when parent explicitly changes value (draft load, prefill, clear).
+  // Sync whenever parent explicitly changes value (draft load, prefill, clear, stash/pop).
+  const lastValueVersionRef = React.useRef(valueVersion);
   React.useEffect(() => {
     if (controlledValue === undefined) return;
-    if (controlledValue === lastEmittedRef.current) return;
+    const forced = valueVersion !== lastValueVersionRef.current;
+    lastValueVersionRef.current = valueVersion;
+    if (!forced && controlledValue === lastEmittedRef.current) return;
     applyExternalValue(controlledValue);
-  }, [controlledValue, applyExternalValue]);
+  }, [controlledValue, valueVersion, applyExternalValue]);
 
   // Hard reset on track switch so a pending debounce can never leak text into another track.
   const lastResetKeyRef = React.useRef(resetKey);
@@ -243,6 +279,7 @@ export function PromptBar({
     setAttachments([]);
     setAttachmentError("");
     setShowCommands(false);
+    setStashExpanded(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
@@ -268,13 +305,19 @@ export function PromptBar({
     [onValueChange, valueRef],
   );
 
-  // Auto-grow the composer up to ~10 lines.
+  // Auto-grow the composer up to ~10 lines without unnecessary reflows for empty values.
   React.useLayoutEffect(() => {
     const node = localTextareaRef.current;
     if (!node) return;
+    if (!value) {
+      node.style.height = "";
+      return;
+    }
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, 260)}px`;
   }, [value]);
+
+  const [draggingFiles, setDraggingFiles] = React.useState(false);
 
   const [showCommands, setShowCommands] = React.useState(false);
   const [slashIndex, setSlashIndex] = React.useState(0);
@@ -307,8 +350,26 @@ export function PromptBar({
     [controlledModelPickerOpen, onModelPickerOpenChange],
   );
   const [attachments, setAttachments] = React.useState<AcpAttachment[]>([]);
+  const attachmentsRef = React.useRef<AcpAttachment[]>([]);
+  React.useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
   const [attachmentError, setAttachmentError] = React.useState("");
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const removeAttachment = (index: number) => {
+    setAttachments((current) => current.filter((_, i) => i !== index));
+  };
+
+  const editImageAttachment = (attachment: AcpAttachment, index: number) => {
+    const opened = openImageAnnotator({
+      src: `data:${attachment.mimeType};base64,${attachment.data}`,
+      alt: attachment.name,
+      filename: attachment.name,
+      replaceAttachmentIndex: index,
+    });
+    if (!opened) setAttachmentError("Could not open the image editor.");
+  };
 
   const selectedModelLabel =
     formatModelLabel(agentId, model, models) || "Default model";
@@ -362,6 +423,80 @@ export function PromptBar({
     setAttachments((current) => [...current, ...next]);
   };
 
+  React.useEffect(() => {
+    return subscribeAnnotatedImageDelivery(
+      ({ attachment, note, mode, replaceAttachmentIndex }) => {
+        if (!capabilities.supportsAttachments) {
+          setAttachmentError(`${ACP_AGENTS[agentId].shortLabel} does not support image attachments.`);
+          return;
+        }
+
+        const targetIndex =
+          replaceAttachmentIndex !== undefined &&
+          replaceAttachmentIndex >= 0 &&
+          replaceAttachmentIndex < attachmentsRef.current.length
+            ? replaceAttachmentIndex
+            : undefined;
+
+        if (targetIndex !== undefined) {
+          if (attachment.size > 5 * 1024 * 1024) {
+            setAttachmentError("Edited image exceeds the 5 MB attachment limit.");
+            return;
+          }
+          const next = attachmentsRef.current.map((item, i) =>
+            i === targetIndex ? attachment : item,
+          );
+          attachmentsRef.current = next;
+          setAttachments(next);
+          setAttachmentError("");
+          if (mode === "send") {
+            const promptText = note?.trim() || "Please look at my annotations on this image.";
+            attachmentsRef.current = [];
+            setAttachments([]);
+            if (isStreaming) {
+              onQueue?.(promptText, next);
+            } else {
+              onSubmit(promptText, next);
+            }
+          }
+          window.requestAnimationFrame(() => localTextareaRef.current?.focus());
+          return;
+        }
+
+        if (mode === "send") {
+          const promptText = note?.trim() || "Please look at my annotations on this image.";
+          if (isStreaming) {
+            onQueue?.(promptText, [attachment]);
+          } else {
+            onSubmit(promptText, [attachment]);
+          }
+          return;
+        }
+
+        setAttachmentError("");
+        setAttachments((current) => {
+          if (current.length >= 4) {
+            setAttachmentError("Attach up to 4 files per turn.");
+            return current;
+          }
+          const totalBytes = current.reduce((sum, item) => sum + item.size, 0) + attachment.size;
+          if (totalBytes > 12 * 1024 * 1024) {
+            setAttachmentError("Attachments are limited to 12 MB per turn.");
+            return current;
+          }
+          const next = [...current, attachment];
+          attachmentsRef.current = next;
+          return next;
+        });
+        if (note?.trim()) {
+          const existing = currentValueRef.current.trim();
+          setValue(existing ? `${existing}\n${note.trim()}` : note.trim(), true);
+        }
+        window.requestAnimationFrame(() => localTextareaRef.current?.focus());
+      },
+    );
+  }, [agentId, capabilities.supportsAttachments, isStreaming, onQueue, onSubmit, setValue]);
+
   const handleSend = () => {
     const trimmed = value.trim();
     const usableAttachments = capabilities.supportsAttachments ? attachments : undefined;
@@ -404,14 +539,135 @@ export function PromptBar({
           ? "What do you want a dependency-ordered study roadmap for?"
           : learningMode === "feynman"
             ? "What concept should you explain back in plain words?"
-            : "What concept, paper, or codebase do you want to understand?";
+            : learningMode === "crucible"
+              ? "Name a problem, repo module, or mechanism to reinvent from day zero…"
+              : "What concept, paper, or codebase do you want to understand?";
 
   return (
     <>
+      {stashedMessages.length > 0 && (
+        <div className="mb-1.5 rounded-xl border border-line bg-panel/80 px-2.5 py-1.5 text-[11.5px]">
+          <div className="flex items-center gap-2">
+            <Archive className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+            {stashedMessages.length === 1 ? (
+              <button
+                type="button"
+                onClick={() => onPopStashedMessage?.(0)}
+                title="Click or press Ctrl+S on an empty box to restore"
+                className="min-w-0 flex-1 truncate text-left text-dim transition-colors hover:text-ink"
+              >
+                <span className="font-medium text-ink">Stashed:</span>{" "}
+                {stashedMessages[0]}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setStashExpanded((open) => !open)}
+                className="min-w-0 flex-1 truncate text-left text-dim transition-colors hover:text-ink"
+              >
+                <span className="font-medium text-ink">{stashedMessages.length} stashed</span>
+                {" · "}
+                {stashedMessages[stashedMessages.length - 1]}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onPopStashedMessage?.(stashedMessages.length - 1)}
+              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-brand transition-colors hover:bg-brand-soft"
+            >
+              Pop
+            </button>
+            <button
+              type="button"
+              onClick={() => onDiscardStashedMessage?.(stashedMessages.length - 1)}
+              aria-label="Discard latest stashed message"
+              className="shrink-0 rounded p-0.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          {stashExpanded && stashedMessages.length > 1 && (
+            <div className="mt-1.5 space-y-1 border-t border-line pt-1.5">
+              {stashedMessages.map((msg, idx) => (
+                <div key={`${idx}-${msg.slice(0, 16)}`} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPopStashedMessage?.(idx);
+                      setStashExpanded(false);
+                    }}
+                    className="min-w-0 flex-1 truncate text-left text-dim transition-colors hover:text-ink"
+                  >
+                    {msg}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDiscardStashedMessage?.(idx)}
+                    aria-label="Discard stashed message"
+                    className="shrink-0 rounded p-0.5 text-dim transition-colors hover:bg-panel-2 hover:text-danger"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div
         data-learning-mode={learningMode}
-        className="composer-mode-anchor rounded-2xl shadow-sm border border-line bg-panel transition-colors focus-within:border-line-strong"
+        onDragOver={(e) => {
+          if (!capabilities.supportsAttachments) return;
+          if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            if (!draggingFiles) setDraggingFiles(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDraggingFiles(false);
+          }
+        }}
+        onDrop={(e) => {
+          if (!capabilities.supportsAttachments) return;
+          e.preventDefault();
+          setDraggingFiles(false);
+          if (e.dataTransfer.files?.length) {
+            void addFiles(e.dataTransfer.files);
+          }
+        }}
+        className={cn(
+          "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors focus-within:border-line-strong",
+          draggingFiles && "border-brand ring-2 ring-brand/30",
+        )}
       >
+        {composerNotice && (
+          <div
+            role="status"
+            className={cn(
+              "flex items-center justify-between gap-2 rounded-t-[15px] border-b border-line px-3 py-1.5 text-[11.5px]",
+              composerNotice.tone === "danger"
+                ? "bg-danger/10 text-danger"
+                : "bg-brand-soft/60 text-ink",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{composerNotice.label}</span>
+            </span>
+            {composerNotice.actionLabel && composerNotice.onAction && (
+              <button
+                type="button"
+                onClick={composerNotice.onAction}
+                className="shrink-0 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline"
+              >
+                {composerNotice.actionLabel}
+              </button>
+            )}
+          </div>
+        )}
+
         {showCommands && filteredSlashModes.length > 0 && (
           <div className="border-b border-line px-2 py-1.5">
             <div role="listbox" aria-label="Learning modes" className="flex flex-wrap gap-1">
@@ -437,11 +693,82 @@ export function PromptBar({
           </div>
         )}
 
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap items-start gap-2 px-3 pt-3">
+            {attachments.map((attachment, index) => {
+              const isImage = attachment.mimeType.startsWith("image/");
+              if (isImage) {
+                const src = `data:${attachment.mimeType};base64,${attachment.data}`;
+                return (
+                  <div
+                    key={`${attachment.name}-${index}-${attachment.size}`}
+                    className="group/thumb relative h-16 w-16 shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => editImageAttachment(attachment, index)}
+                      aria-label={`Edit ${attachment.name}`}
+                      title={`Click to edit ${attachment.name}`}
+                      className="block h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-line/80 bg-panel outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-brand/40"
+                    >
+                      <img
+                        src={src}
+                        alt={attachment.name}
+                        draggable={false}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-canvas/45 opacity-0 transition-opacity duration-150 group-hover/thumb:opacity-100">
+                        <Pencil className="h-4 w-4 text-ink" aria-hidden="true" />
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeAttachment(index)}
+                      aria-label={`Remove ${attachment.name}`}
+                      title="Remove"
+                      className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-md bg-canvas/80 text-ink shadow-sm transition-colors hover:bg-panel-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <span
+                  key={`${attachment.name}-${index}`}
+                  className="inline-flex max-w-[220px] items-center gap-1.5 rounded-md border border-line bg-panel-2 px-2 py-1 font-mono text-[10.5px] text-dim"
+                >
+                  <Paperclip className="h-3 w-3 shrink-0" />
+                  <span className="truncate" title={attachment.name}>
+                    {attachment.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(index)}
+                    className="shrink-0 text-dim hover:text-ink"
+                    aria-label={`Remove ${attachment.name}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         <textarea
           ref={setTextareaRef}
           aria-label="Study prompt"
           rows={2}
           value={value}
+          onPaste={(e) => {
+            if (!capabilities.supportsAttachments) return;
+            const files = e.clipboardData?.files;
+            if (files && files.length > 0) {
+              e.preventDefault();
+              void addFiles(files);
+            }
+          }}
           onChange={(e) => {
             const next = e.target.value;
             setValue(next);
@@ -485,7 +812,7 @@ export function PromptBar({
           className="max-h-[260px] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-[14px] leading-relaxed text-ink outline-none placeholder:text-dim"
         />
 
-        {(attachments.length > 0 || attachmentError || queuedPrompt) && (
+        {(attachmentError || queuedPrompt) && (
           <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2">
             {queuedPrompt && (
               <span className="inline-flex max-w-[280px] items-center gap-1.5 rounded-md border border-brand/30 bg-brand-soft px-2 py-1 text-[10.5px] text-ink">
@@ -504,23 +831,6 @@ export function PromptBar({
                 )}
               </span>
             )}
-            {attachments.map((attachment, index) => (
-              <span
-                key={`${attachment.name}-${index}`}
-                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-md border border-line bg-panel-2 px-2 py-1 font-mono text-[10.5px] text-dim"
-              >
-                <Paperclip className="h-3 w-3 shrink-0" />
-                <span className="truncate" title={attachment.name}>{attachment.name}</span>
-                <button
-                  type="button"
-                  onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}
-                  className="shrink-0 text-dim hover:text-ink"
-                  aria-label={`Remove ${attachment.name}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
             {attachmentError && (
               <span className="text-[11px] text-danger">{attachmentError}</span>
             )}
@@ -554,30 +864,7 @@ export function PromptBar({
               </>
             )}
 
-            {compactNewThread ? (
-              <div className="flex flex-wrap items-center gap-1 max-sm:gap-0">
-                {SLASH_MODES.map((item) => {
-                  const active = learningMode === item.mode;
-                  return (
-                    <button
-                      key={item.cmd}
-                      type="button"
-                      title={item.hint}
-                      aria-pressed={active}
-                      onClick={() => onLearningModeChange(item.mode)}
-                      className={cn(
-                        "inline-flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-[11.5px] max-sm:px-1 max-sm:text-[10.5px] transition-colors",
-                        active
-                          ? "bg-brand-soft font-medium text-brand"
-                          : "text-dim hover:bg-panel-2 hover:text-ink",
-                      )}
-                    >
-                      {item.cmd}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
+            {compactNewThread ? null : (
               <>
                 {/* Learning mode — the work comes first */}
                 <button
@@ -585,7 +872,7 @@ export function PromptBar({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setShowCommands((s) => !s)}
                   className="inline-flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-[11.5px] font-medium transition-colors hover:bg-panel-2"
-                  title={`Learning mode: /${learningMode}`}
+                  title={`Learning mode: /${learningMode} (click to switch)`}
                   style={{ color: "var(--mode-accent)" }}
                 >
                   /{learningMode}
@@ -610,13 +897,24 @@ export function PromptBar({
                 onClick={() => setModelPickerOpen(true)}
                 aria-label={`Choose model, currently ${selectedModelLabel}`}
                 title={`${ACP_AGENTS[agentId].label} — ${selectedModelLabel} (⌘/Ctrl+M)`}
-                className={cn(compactNewThread && "max-lg:hidden", "inline-flex h-7 min-w-0 max-w-[104px] sm:max-w-[150px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong")}
+                className="inline-flex h-7 min-w-0 max-w-[160px] sm:max-w-[240px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
               >
+                <AgentAvatar
+                  agentId={agentId}
+                  size="xs"
+                  className="h-3.5 w-3.5 [&_img]:h-3.5 [&_img]:w-3.5 [&_svg]:h-3.5 [&_svg]:w-3.5"
+                />
                 <span
                   aria-hidden
                   className={cn(
                     "h-1.5 w-1.5 shrink-0 rounded-full",
-                    modelsLoading ? "bg-brand animate-pulse" : modelsLive ? "bg-ok" : "bg-dim/50",
+                    composerNotice?.tone === "danger"
+                      ? "bg-danger"
+                      : modelsLoading
+                        ? "bg-brand animate-pulse"
+                        : modelsLive
+                          ? "bg-ok"
+                          : "bg-dim/50",
                   )}
                 />
                 <span className="truncate font-mono">{selectedModelLabel}</span>
@@ -673,7 +971,7 @@ export function PromptBar({
                 disabled={(!value.trim() && attachments.length === 0) || isStreaming}
                 aria-label="Send prompt"
                 title="Send (Enter)"
-                className="h-9 w-9 shrink-0 rounded-full bg-ink text-canvas hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 w-9 shrink-0 rounded-full bg-brand text-brand-contrast hover:bg-brand/90 disabled:bg-ink disabled:text-canvas disabled:opacity-40"
               >
                 <ArrowUp className="h-4 w-4" />
               </Button>
@@ -682,41 +980,44 @@ export function PromptBar({
         </div>
       </div>
 
-      {/* Two-pane Runtime & Model Picker */}
-      <ModelPickerDialog
-        open={modelPickerOpen}
-        onOpenChange={setModelPickerOpen}
-        agentId={agentId}
-        onSelectAgent={onAgentChange}
-        model={model}
-        onSelectModel={(targetAgent, nextModel) => {
-          if (onSelectModelForAgent) {
-            onSelectModelForAgent(targetAgent, nextModel);
-          } else {
-            onModelChange?.(nextModel);
-          }
-        }}
-        effort={effort}
-        onSelectEffort={(targetAgent, nextEffort) => {
-          if (onSelectEffortForAgent) {
-            onSelectEffortForAgent(targetAgent, nextEffort);
-          } else {
-            onEffortChange?.(nextEffort);
-          }
-        }}
-        fallbackModels={models}
-        fallbackModelsLive={modelsLive}
-        fallbackEfforts={efforts}
-        agentStatuses={agentStatuses}
-        agentSessions={agentSessions}
-        selectedModels={selectedModels}
-        selectedEfforts={selectedEfforts}
-        probeErrors={probeErrors}
-        probingAgent={probingAgent}
-        onRecheck={onRecheck}
-        onCopyCommand={onCopyCommand}
-        onOpenSettings={onOpenSettings}
-      />
+      {/* Two-pane Runtime & Model Picker — mounted only when open */}
+      {modelPickerOpen && (
+        <ModelPickerDialog
+          open={modelPickerOpen}
+          onOpenChange={setModelPickerOpen}
+          agentId={agentId}
+          onSelectAgent={onAgentChange}
+          model={model}
+          onSelectModel={(targetAgent, nextModel) => {
+            if (onSelectModelForAgent) {
+              onSelectModelForAgent(targetAgent, nextModel);
+            } else {
+              onModelChange?.(nextModel);
+            }
+          }}
+          effort={effort}
+          onSelectEffort={(targetAgent, nextEffort) => {
+            if (onSelectEffortForAgent) {
+              onSelectEffortForAgent(targetAgent, nextEffort);
+            } else {
+              onEffortChange?.(nextEffort);
+            }
+          }}
+          fallbackModels={models}
+          fallbackModelsLive={modelsLive}
+          fallbackEfforts={efforts}
+          agentStatuses={agentStatuses}
+          agentSessions={agentSessions}
+          selectedModels={selectedModels}
+          selectedEfforts={selectedEfforts}
+          probeErrors={probeErrors}
+          probingAgent={probingAgent}
+          onProbeAgent={onProbeAgent}
+          onRecheck={onRecheck}
+          onCopyCommand={onCopyCommand}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
     </>
   );
 }

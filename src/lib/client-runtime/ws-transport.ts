@@ -1,4 +1,5 @@
-import { WORKSPACE_RPC_VERSION, type StreamRequest } from "@/lib/wire";
+import type { StreamRequest } from "@/lib/wire";
+import { WORKSPACE_RPC_VERSION } from "@/lib/wire-version";
 import {
   TransportRpcError,
   type ClientTransport,

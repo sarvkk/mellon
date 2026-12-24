@@ -99,63 +99,64 @@ export function useAgentProbing({
     [httpProviders, setAgentSessions, setSelectedModels, setAgentStatuses, setProbeErrors],
   );
 
+  const probeAgent = React.useCallback(
+    (targetId: AcpAgentId, force = false) => {
+      if (isHttpAgentId(targetId)) {
+        if (!force && probedAgentsRef.current.has(targetId)) return;
+        probedAgentsRef.current.add(targetId);
+        void probeHttpProvider(targetId);
+        return;
+      }
+
+      const status = agentStatuses.find((a) => a.id === targetId);
+      if (!status?.installed) return;
+      if (!force && probedAgentsRef.current.has(targetId)) return;
+      probedAgentsRef.current.add(targetId);
+
+      const params = new URLSearchParams({agentId: targetId});
+      if (effectiveCwd) params.set("cwd", effectiveCwd);
+
+      setProbingAgent(targetId);
+
+      fetch(`/api/acp/models?${params.toString()}`)
+        .then(async (r) => ({ok: r.ok, data: await r.json().catch(() => null)}))
+        .then(({ok, data}) => {
+          if (!ok || !data?.session) {
+            const errMsg = typeof data?.error === "string" ? data.error : undefined;
+            if (errMsg) setProbeErrors((prev) => ({...prev, [targetId]: errMsg}));
+            return;
+          }
+          setProbeErrors((prev) => {
+            if (!prev[targetId]) return prev;
+            const next = {...prev};
+            delete next[targetId];
+            return next;
+          });
+          const info = data.session as AcpSessionInfo;
+          setAgentSessions((prev) => ({...prev, [targetId]: info}));
+          const currentModel = modelConfigFor(info)?.currentValue;
+          if (currentModel) {
+            setSelectedModels((prev) => (prev[targetId] ? prev : {...prev, [targetId]: currentModel}));
+          }
+          const currentEffort = effortConfigFor(info)?.currentValue;
+          if (currentEffort) {
+            setSelectedEfforts((prev) => (prev[targetId] ? prev : {...prev, [targetId]: currentEffort}));
+          }
+        })
+        .catch(() => {
+          probedAgentsRef.current.delete(targetId);
+        })
+        .finally(() => {
+          setProbingAgent((cur) => (cur === targetId ? null : cur));
+        });
+    },
+    [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors],
+  );
+
   // Pre-load live models & effort options as soon as an installed runtime is selected
   React.useEffect(() => {
-    if (isHttpAgentId(agentId)) {
-      if (probedAgentsRef.current.has(agentId)) return;
-      probedAgentsRef.current.add(agentId);
-      void probeHttpProvider(agentId);
-      return;
-    }
-
-    const status = agentStatuses.find((a) => a.id === agentId);
-    if (!status?.installed) return;
-    if (probedAgentsRef.current.has(agentId)) return;
-    probedAgentsRef.current.add(agentId);
-
-    const params = new URLSearchParams({agentId});
-    if (effectiveCwd) params.set("cwd", effectiveCwd);
-
-    let cancelled = false;
-    setProbingAgent(agentId);
-
-    fetch(`/api/acp/models?${params.toString()}`)
-      .then(async (r) => ({ok: r.ok, data: await r.json().catch(() => null)}))
-      .then(({ok, data}) => {
-        if (cancelled) return;
-        if (!ok || !data?.session) {
-          const errMsg = typeof data?.error === "string" ? data.error : undefined;
-          if (errMsg) setProbeErrors((prev) => ({...prev, [agentId]: errMsg}));
-          return;
-        }
-        setProbeErrors((prev) => {
-          if (!prev[agentId]) return prev;
-          const next = {...prev};
-          delete next[agentId];
-          return next;
-        });
-        const info = data.session as AcpSessionInfo;
-        setAgentSessions((prev) => ({...prev, [agentId]: info}));
-        const currentModel = modelConfigFor(info)?.currentValue;
-        if (currentModel) {
-          setSelectedModels((prev) => (prev[agentId] ? prev : {...prev, [agentId]: currentModel}));
-        }
-        const currentEffort = effortConfigFor(info)?.currentValue;
-        if (currentEffort) {
-          setSelectedEfforts((prev) => (prev[agentId] ? prev : {...prev, [agentId]: currentEffort}));
-        }
-      })
-      .catch(() => {
-        probedAgentsRef.current.delete(agentId);
-      })
-      .finally(() => {
-        if (!cancelled) setProbingAgent((cur) => (cur === agentId ? null : cur));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [agentId, agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors]);
+    probeAgent(agentId);
+  }, [agentId, probeAgent]);
 
   const clearProbeCache = React.useCallback(() => {
     probedAgentsRef.current.clear();
@@ -163,6 +164,7 @@ export function useAgentProbing({
 
   return {
     probingAgent,
+    probeAgent,
     probeHttpProvider,
     clearProbeCache,
   };

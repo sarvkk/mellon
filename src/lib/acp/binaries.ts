@@ -203,7 +203,9 @@ export interface ResolvedAcpBinary {
 }
 
 const binaryCache = new Map<AcpAgentId, { at: number; value: ResolvedAcpBinary }>();
-const CACHE_TTL_MS = 15_000;
+const inFlightProbes = new Map<AcpAgentId, Promise<ResolvedAcpBinary>>();
+const CACHE_TTL_MS = 30_000;
+const LOCAL_HTTP_CACHE_TTL_MS = 15_000;
 
 async function probeLocalHttpEndpoint(): Promise<ResolvedAcpBinary> {
   const host = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(/\/+$/, "");
@@ -211,7 +213,7 @@ async function probeLocalHttpEndpoint(): Promise<ResolvedAcpBinary> {
 
   const tryUrl = async (url: string, label: string, displayPath: string) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 800);
+    const timer = setTimeout(() => controller.abort(), 350);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
       if (res.ok) {
@@ -225,10 +227,12 @@ async function probeLocalHttpEndpoint(): Promise<ResolvedAcpBinary> {
     return null;
   };
 
-  const ollama = await tryUrl(`${host}/api/tags`, "ollama", host);
-  if (ollama) return ollama;
+  const [ollama, llama] = await Promise.all([
+    tryUrl(`${host}/api/tags`, "ollama", host),
+    tryUrl(`${llamaHost}/models`, "llama.cpp", llamaHost),
+  ]);
 
-  const llama = await tryUrl(`${llamaHost}/models`, "llama.cpp", llamaHost);
+  if (ollama) return ollama;
   if (llama) return llama;
 
   return { bin: host, path: host, version: "configure", installed: false };
@@ -239,7 +243,24 @@ export async function resolveAcpBinary(
   useCache = true,
 ): Promise<ResolvedAcpBinary> {
   if (isHttpAgentId(agentId)) {
-    if (agentId === "local") return probeLocalHttpEndpoint();
+    if (agentId === "local") {
+      const cached = binaryCache.get("local");
+      if (useCache && cached && Date.now() - cached.at < LOCAL_HTTP_CACHE_TTL_MS) {
+        return cached.value;
+      }
+      const existing = inFlightProbes.get("local");
+      if (existing) return existing;
+      const promise = probeLocalHttpEndpoint()
+        .then((value) => {
+          binaryCache.set("local", { at: Date.now(), value });
+          return value;
+        })
+        .finally(() => {
+          if (inFlightProbes.get("local") === promise) inFlightProbes.delete("local");
+        });
+      inFlightProbes.set("local", promise);
+      return promise;
+    }
     const hasEnvKey = Boolean(
       process.env.OPENROUTER_API_KEY ||
         process.env.OPENAI_API_KEY ||
@@ -257,39 +278,49 @@ export async function resolveAcpBinary(
   const cached = binaryCache.get(agentId);
   if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
-  const cfg = getAcpAgentConfig(agentId);
-  const wslTarget = getWslTarget();
-  if (wslTarget) {
-    const wslResolved =
-      (await probeWslAgent(wslTarget, cfg.command)) ??
-      (cfg.command !== ACP_AGENTS[agentId].command
-        ? await probeWslAgent(wslTarget, ACP_AGENTS[agentId].command)
-        : null);
-    const value = wslResolved ?? {
-      bin: wslTarget.wslBin,
-      path: `${wslTarget.distro ?? "default-wsl"}:${cfg.command}`,
+  const existing = useCache ? inFlightProbes.get(agentId) : undefined;
+  if (existing) return existing;
+
+  const probePromise = (async (): Promise<ResolvedAcpBinary> => {
+    const cfg = getAcpAgentConfig(agentId);
+    const wslTarget = getWslTarget();
+    if (wslTarget) {
+      const wslResolved =
+        (await probeWslAgent(wslTarget, cfg.command)) ??
+        (cfg.command !== ACP_AGENTS[agentId].command
+          ? await probeWslAgent(wslTarget, ACP_AGENTS[agentId].command)
+          : null);
+      const value = wslResolved ?? {
+        bin: wslTarget.wslBin,
+        path: `${wslTarget.distro ?? "default-wsl"}:${cfg.command}`,
+        installed: false,
+        prefixArgs: buildWslCommandPrefix(wslTarget, cfg.command),
+      };
+      binaryCache.set(agentId, { at: Date.now(), value });
+      return value;
+    }
+
+    let resolved: ResolvedAcpBinary = {
+      bin: cfg.command,
       installed: false,
-      prefixArgs: buildWslCommandPrefix(wslTarget, cfg.command),
     };
-    binaryCache.set(agentId, { at: Date.now(), value });
-    return value;
-  }
+    for (const candidate of binaryCandidates(agentId)) {
+      const resolvedPath = await resolveOnPath(candidate);
+      if (!resolvedPath) continue;
+      const version = await probeVersion(resolvedPath);
+      if (!version) continue;
+      resolved = { bin: resolvedPath, path: resolvedPath, version, installed: true };
+      break;
+    }
 
-  let resolved: ResolvedAcpBinary = {
-    bin: cfg.command,
-    installed: false,
-  };
-  for (const candidate of binaryCandidates(agentId)) {
-    const resolvedPath = await resolveOnPath(candidate);
-    if (!resolvedPath) continue;
-    const version = await probeVersion(resolvedPath);
-    if (!version) continue;
-    resolved = { bin: resolvedPath, path: resolvedPath, version, installed: true };
-    break;
-  }
+    binaryCache.set(agentId, { at: Date.now(), value: resolved });
+    return resolved;
+  })().finally(() => {
+    if (inFlightProbes.get(agentId) === probePromise) inFlightProbes.delete(agentId);
+  });
 
-  binaryCache.set(agentId, { at: Date.now(), value: resolved });
-  return resolved;
+  inFlightProbes.set(agentId, probePromise);
+  return probePromise;
 }
 
 export function clearAcpBinaryCache(agentId?: AcpAgentId): void {
@@ -297,10 +328,13 @@ export function clearAcpBinaryCache(agentId?: AcpAgentId): void {
   else binaryCache.clear();
 }
 
-export async function detectInstalledAcpAgents(): Promise<AcpBinaryStatus[]> {
+export async function detectInstalledAcpAgents(options?: {
+  refresh?: boolean;
+}): Promise<AcpBinaryStatus[]> {
+  const useCache = options?.refresh !== true;
   return Promise.all(
     ACP_AGENT_IDS.map(async (id) => {
-      const resolved = await resolveAcpBinary(id, false);
+      const resolved = await resolveAcpBinary(id, useCache);
       return {
         id,
         command: isHttpAgentId(id) ? ACP_AGENTS[id].command : getAcpAgentConfig(id).command,

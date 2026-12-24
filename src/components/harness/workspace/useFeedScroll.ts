@@ -36,13 +36,32 @@ export function useFeedScroll(params: {
     [turnsVirtualizer],
   );
 
+  const pinRafRef = React.useRef<number | null>(null);
   const pinToBottom = React.useCallback(() => {
-    const el = feedScrollRef.current;
-    if (!el) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
-    programmaticScrollRef.current = true;
-    el.scrollTop = el.scrollHeight;
+    if (pinRafRef.current !== null) return;
+    const run = () => {
+      pinRafRef.current = null;
+      const el = feedScrollRef.current;
+      if (!el) return;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
+      programmaticScrollRef.current = true;
+      el.scrollTop = el.scrollHeight;
+    };
+    if (typeof requestAnimationFrame === "function") {
+      pinRafRef.current = requestAnimationFrame(run);
+    } else {
+      run();
+    }
   }, [feedScrollRef]);
+
+  React.useEffect(() => {
+    return () => {
+      if (pinRafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(pinRafRef.current);
+        pinRafRef.current = null;
+      }
+    };
+  }, []);
 
   const handleFeedScroll = React.useCallback(() => {
     const el = feedScrollRef.current;

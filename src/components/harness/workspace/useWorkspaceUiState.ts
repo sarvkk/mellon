@@ -62,6 +62,22 @@ export function useWorkspaceUiState() {
     viewport.addEventListener("change", sync);
     return () => viewport.removeEventListener("change", sync);
   }, []);
+  React.useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncSystemTheme = () => {
+      try {
+        const mode = window.localStorage.getItem("mellon-theme");
+        if (mode && mode !== "system") return;
+      } catch {
+        // ignore storage errors
+      }
+      const root = document.documentElement;
+      root.classList.toggle("dark", media.matches);
+      root.style.colorScheme = media.matches ? "dark" : "light";
+    };
+    media.addEventListener("change", syncSystemTheme);
+    return () => media.removeEventListener("change", syncSystemTheme);
+  }, []);
   const [modelPickerOpen, setModelPickerOpen] = React.useState(false);
 
   const promptTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);

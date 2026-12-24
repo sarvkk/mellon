@@ -197,11 +197,27 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
       }
     }
     if (hasSessions) {
-      const existingTracks = new Set(
-        db.all<{ id: string }>("SELECT id FROM tracks").map((row) => row.id),
+      const existingTracks = new Map(
+        db
+          .all<{ id: string; sort_order: number; data: string }>(
+            "SELECT id, sort_order, data FROM tracks",
+          )
+          .map((row) => [row.id, row]),
       );
+      const existingTurnsByTrack = new Map<string, Map<string, { seq: number; data: string }>>();
+      for (const row of db.all<{ track_id: string; id: string; seq: number; data: string }>(
+        "SELECT track_id, id, seq, data FROM turns",
+      )) {
+        let trackMap = existingTurnsByTrack.get(row.track_id);
+        if (!trackMap) {
+          trackMap = new Map();
+          existingTurnsByTrack.set(row.track_id, trackMap);
+        }
+        trackMap.set(row.id, { seq: row.seq, data: row.data });
+      }
+
       const incomingIds = new Set(sessions.map((s) => s.id));
-      for (const staleId of existingTracks) {
+      for (const staleId of existingTracks.keys()) {
         if (incomingIds.has(staleId)) continue;
         db.run("DELETE FROM tracks WHERE id = ?", [staleId]);
         db.run("DELETE FROM turns WHERE track_id = ?", [staleId]);
@@ -209,9 +225,7 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
       }
 
       sessions.forEach((session, index) => {
-        const existing = db.get<{ data: string }>("SELECT data FROM tracks WHERE id = ?", [
-          session.id,
-        ]);
+        const existing = existingTracks.get(session.id);
         const serialized = JSON.stringify(session);
         const projectId = typeof session.projectId === "string" ? session.projectId : null;
         const title = typeof session.title === "string" && session.title ? session.title : "New track";
@@ -232,46 +246,42 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
             [projectId, title, agentId, updatedAt, index, serialized, session.id],
           );
           ftsIndexTrack(db, session.id, title);
-        } else {
+        } else if (existing.sort_order !== index) {
           db.run("UPDATE tracks SET sort_order = ? WHERE id = ?", [index, session.id]);
         }
 
         const turns = Array.isArray(turnsByTrack[session.id]) ? turnsByTrack[session.id] : [];
-        const existingTurns = new Map(
-          db
-            .all<{ id: string; data: string }>("SELECT id, data FROM turns WHERE track_id = ?", [
-              session.id,
-            ])
-            .map((row) => [row.id, row.data]),
-        );
+        const existingTurns = existingTurnsByTrack.get(session.id) ?? new Map();
         const keepTurnIds = new Set<string>();
         turns.forEach((turn, seq) => {
           if (!turn || typeof turn !== "object" || typeof turn.id !== "string") return;
           keepTurnIds.add(turn.id);
-          if (turn.isStreaming === false && typeof turn.streamEndSeq === "number" &&
-              Number.isSafeInteger(turn.streamEndSeq) && turn.streamEndSeq > 0) {
-            db.run(
-              `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
-               ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
-              [turn.id, turn.streamEndSeq],
-            );
-          }
           const serializedTurn = JSON.stringify(turn);
-          const createdAt = typeof turn.createdAt === "string" ? turn.createdAt : null;
           const prior = existingTurns.get(turn.id);
+          if (prior === undefined || prior.data !== serializedTurn) {
+            if (turn.isStreaming === false && typeof turn.streamEndSeq === "number" &&
+                Number.isSafeInteger(turn.streamEndSeq) && turn.streamEndSeq > 0) {
+              db.run(
+                `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
+                 ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
+                [turn.id, turn.streamEndSeq],
+              );
+            }
+          }
+          const createdAt = typeof turn.createdAt === "string" ? turn.createdAt : null;
           if (prior === undefined) {
             db.run(
               `INSERT INTO turns (track_id, id, seq, created_at, data) VALUES (?, ?, ?, ?, ?)`,
               [session.id, turn.id, seq, createdAt, serializedTurn],
             );
             ftsIndexTurn(db, session.id, turn);
-          } else if (prior !== serializedTurn) {
+          } else if (prior.data !== serializedTurn) {
             db.run(
               `UPDATE turns SET seq = ?, created_at = ?, data = ? WHERE track_id = ? AND id = ?`,
               [seq, createdAt, serializedTurn, session.id, turn.id],
             );
             ftsIndexTurn(db, session.id, turn);
-          } else {
+          } else if (prior.seq !== seq) {
             db.run(
               "UPDATE turns SET seq = ? WHERE track_id = ? AND id = ?",
               [seq, session.id, turn.id],
@@ -289,32 +299,34 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
 
     if (input.draftsByTrack && typeof input.draftsByTrack === "object") {
       const draftMap = input.draftsByTrack as Record<string, string>;
+      const existingDrafts = new Map(
+        db
+          .all<{ track_id: string; text: string }>("SELECT track_id, text FROM drafts")
+          .map((row) => [row.track_id, row.text]),
+      );
       for (const [trackId, text] of Object.entries(draftMap)) {
+        const prior = existingDrafts.get(trackId);
         if (typeof text === "string" && text.length > 0) {
-          const existingDraft = db.get<{ text: string }>(
-            "SELECT text FROM drafts WHERE track_id = ?",
-            [trackId],
-          );
-          if (!existingDraft) {
+          if (prior === undefined) {
             db.run("INSERT INTO drafts (track_id, text, updated_at) VALUES (?, ?, ?)", [
               trackId,
               text,
               savedAt,
             ]);
-          } else if (existingDraft.text !== text) {
+          } else if (prior !== text) {
             db.run("UPDATE drafts SET text = ?, updated_at = ? WHERE track_id = ?", [
               text,
               savedAt,
               trackId,
             ]);
           }
-        } else if (db.get("SELECT track_id FROM drafts WHERE track_id = ?", [trackId])) {
+        } else if (prior !== undefined) {
           db.run("DELETE FROM drafts WHERE track_id = ?", [trackId]);
         }
       }
-      for (const row of db.all<{ track_id: string }>("SELECT track_id FROM drafts")) {
-        if (!(row.track_id in draftMap)) {
-          db.run("DELETE FROM drafts WHERE track_id = ?", [row.track_id]);
+      for (const trackId of existingDrafts.keys()) {
+        if (!(trackId in draftMap)) {
+          db.run("DELETE FROM drafts WHERE track_id = ?", [trackId]);
         }
       }
     }

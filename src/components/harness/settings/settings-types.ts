@@ -88,6 +88,18 @@ export interface SettingsPanelContext {
   setContrast: (value: number) => void;
   glassOpacity: number;
   setGlassOpacity: (value: number) => void;
+  cornerRadius: "preset" | "sharp" | "balanced" | "rounded";
+  setCornerRadius: (value: "preset" | "sharp" | "balanced" | "rounded") => void;
+  density: "compact" | "comfortable" | "spacious";
+  setDensity: (value: "compact" | "comfortable" | "spacious") => void;
+  readingFont: "sans" | "system" | "serif" | "charter" | "mono" | "custom";
+  setReadingFont: (value: "sans" | "system" | "serif" | "charter" | "mono" | "custom") => void;
+  customReadingFont: string;
+  setCustomReadingFont: (value: string) => void;
+  showMinimap: boolean;
+  setShowMinimap: (value: boolean) => void;
+  reduceMotion: boolean;
+  setReduceMotion: (value: boolean) => void;
   chatWidth: string;
   setChatWidth: (value: string) => void;
   interfaceSize: number;
@@ -104,6 +116,8 @@ export interface SettingsPanelContext {
   setThemeCanvas: (value: string) => void;
   themeSurface: string;
   setThemeSurface: (value: string) => void;
+  themeSidebar: string;
+  setThemeSidebar: (value: string) => void;
   themeBrand: string;
   setThemeBrand: (value: string) => void;
   themeForeground: string;

@@ -28,7 +28,7 @@ test("first launch: onboarding, streaming replay turn, and track creation", asyn
   await page.goto("/");
   await dismissOnboarding(page);
 
-  await expect(page.getByRole("heading", { name: "What should we learn today?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /I want to/i })).toBeVisible();
 
   await sendPrompt(page, "Explain closures in JavaScript");
 
@@ -303,7 +303,8 @@ test("replay adapters preserve a track across Claude Code and Codex handoffs", a
   await sendPrompt(page, "Explain lexical scope");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
   for (const [index, agent] of ["Claude Code", "Codex"].entries()) {
-    await page.getByRole("button", { name: "Handoff", exact: true }).click();
+    await page.keyboard.press("Control+k");
+    await page.getByText("Hand off track to another agent…").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: new RegExp(agent) }).first().click();
     await dialog.getByLabel("Handoff note (optional)").fill("Continue with scope examples");

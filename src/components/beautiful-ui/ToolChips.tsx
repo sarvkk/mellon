@@ -162,7 +162,7 @@ function parseToolView(tool: ToolCallChip): ParsedToolView {
   };
 }
 
-export function ToolChips({
+export const ToolChips = React.memo(function ToolChips({
   tools,
   isStreaming = false,
 }: {
@@ -368,4 +368,4 @@ export function ToolChips({
       </AnimatePresence>
     </div>
   );
-}
+});

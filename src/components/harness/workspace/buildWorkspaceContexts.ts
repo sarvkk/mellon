@@ -210,7 +210,9 @@ interface BuildShellContextParams {
   turnsByTrack: Record<string, HarnessTurn[]>;
   activeSessionId: string;
   activeModel: string | undefined;
+  projects: ProjectSummary[];
   activeProject: ProjectSummary | null;
+  handleAddProject?: (dirPath: string) => Promise<void>;
   activeStatus: AcpBinaryStatus | undefined;
   agentId: AcpAgentId;
   agentSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
@@ -225,6 +227,7 @@ interface BuildShellContextParams {
   isStreaming: boolean;
   learnerProfile: LearnerProfile;
   learningMode: LearningMode;
+  setLearningMode: (mode: LearningMode) => void;
   needsAuth: boolean;
   needsInstall: boolean;
   pendingPermissions: Record<string, RuntimePermissionRequest[]>;
@@ -240,11 +243,18 @@ interface BuildShellContextParams {
   sessionMode: AcpSessionMode;
   sessions: StudySessionSummary[];
   setHandoffOpen: (open: boolean) => void;
+  setModelPickerOpen: (open: boolean) => void;
+  setUsageOpen: (open: boolean) => void;
+  setNotesOpen: (open: boolean) => void;
+  setGraphOpen: (open: boolean) => void;
+  setGraphScope: (scope: "track" | "all") => void;
   setOnboardingOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSnoozedOpen: (open: boolean) => void;
   sidebarCollapsed: boolean;
   starterItems: StudyStarter[];
+  dueReviewConcepts: string[];
+  trackUsage: import("@/lib/acp/protocol").UsageSnapshot;
   statusLoaded: boolean;
   turns: HarnessTurn[];
   turnsVirtualizer: Virtualizer<HTMLDivElement, Element>;
@@ -255,7 +265,9 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     turnsByTrack: params.turnsByTrack,
     activeSessionId: params.activeSessionId,
     activeModel: params.activeModel,
+    projects: params.projects,
     activeProject: params.activeProject,
+    handleAddProject: params.handleAddProject,
     activeStatus: params.activeStatus,
     agentId: params.agentId,
     agentSessions: params.agentSessions,
@@ -270,6 +282,7 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     isStreaming: params.isStreaming,
     learnerProfile: params.learnerProfile,
     learningMode: params.learningMode,
+    setLearningMode: params.setLearningMode,
     needsAuth: params.needsAuth,
     needsInstall: params.needsInstall,
     pendingPermissions: params.pendingPermissions,
@@ -280,11 +293,18 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     sessionMode: params.sessionMode,
     sessions: params.sessions,
     setHandoffOpen: params.setHandoffOpen,
+    setModelPickerOpen: params.setModelPickerOpen,
+    setUsageOpen: params.setUsageOpen,
+    setNotesOpen: params.setNotesOpen,
+    setGraphOpen: params.setGraphOpen,
+    setGraphScope: params.setGraphScope,
     setOnboardingOpen: params.setOnboardingOpen,
     setSidebarCollapsed: params.setSidebarCollapsed,
     setSnoozedOpen: params.setSnoozedOpen,
     sidebarCollapsed: params.sidebarCollapsed,
     starterItems: params.starterItems,
+    dueReviewConcepts: params.dueReviewConcepts,
+    trackUsage: params.trackUsage,
     statusLoaded: params.statusLoaded,
     turns: params.turns,
     turnsVirtualizer: params.turnsVirtualizer,

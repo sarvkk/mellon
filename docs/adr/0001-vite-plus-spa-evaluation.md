@@ -6,51 +6,54 @@
 
 ## Context
 
-Mellon ships as a Next.js 15 App Router app (`output: "standalone"`) embedded in
-Electron. The server half owns the functionality a plain SPA cannot:
+Electron runs Mellon's Next.js 15 App Router app as a standalone server
+(`output: "standalone"`). Moving the client to a single-page app (SPA)
+would still leave us responsible for the server and its packaging.
 
 - `/api/acp/stream` Server-Sent Events plus WebSocket RPC (`src/lib/ws-server.ts`)
 - ACP v1/v2 stdio runtime pool, SQLite/FTS5 storage, secrets, diagnostics
 - Loopback / Origin / `Sec-Fetch-Site` middleware with an optional session token
 - Standalone packaging traced by Next into `.next/standalone`
 
-Vite+ (the unified Vite toolchain with Rolldown, Vitest, Oxlint, and
-`vite-plus` CLI) promises faster dev transforms and a single config for client
-build, tests, and linting. The roadmap asked us to evaluate moving the client
-to a Vite+ SPA.
+The roadmap called for evaluating Vite+ for the client. Vite+ combines
+Rolldown, Vitest, Oxlint, and the `vite-plus` CLI. It offers one configuration
+for client builds, tests, and linting, and could speed up code transforms
+during development.
 
 ## Options
 
-1. **Replace Next.js with Vite+ SPA + a separate Node API server.** Maximal
-   client build speed, but we would have to re-implement the route layer,
-   middleware auth, SSE/WS upgrades, standalone tracing, and release packaging.
-2. **Keep Next.js App Router; adopt Vite+ tooling incrementally.** Keep the
-   integrated server/client build and standalone output. Evaluate Vite+ only
-   for isolated packages (for example a future renderer-only workspace or
-   Vitest test runner).
-3. **Move everything to Vite+ now.** High migration risk for no user-visible
-   benefit before Electron auto-update and cross-platform packaging are proven.
+1. **Run a Vite+ SPA alongside a separate Node API server.** We expect the
+   fastest client builds with this option. We'd have to rebuild routing,
+   middleware authentication, SSE handling, WebSocket upgrades, standalone
+   tracing, and release packaging.
+2. **Keep Next.js App Router and evaluate Vite+ one package at a time.**
+   Next.js would still build the client and server together and produce
+   standalone output. We could try Vite+ in a future renderer workspace or
+   use Vitest to run tests.
+3. **Move everything to Vite+ now.** We see a high risk of migration problems
+   and no benefit to users before we've verified Electron auto-update and
+   cross-platform packaging.
 
 ## Decision
 
-Choose **option 2**. Do not migrate the Electron client to a Vite+ SPA in this
-cycle.
+We chose option 2. The Electron client will stay on Next.js this cycle.
 
-- Next.js keeps the single-process server that Electron launches, including
-  SSE, WebSocket upgrades, middleware token enforcement, and the traced
-  standalone bundle.
-- React Compiler (`experimental.reactCompiler: true`) and `optimizePackageImports`
-  cover the main client build wins without splitting the codebase.
-- Vite+ remains a candidate for a later, isolated renderer migration if
-  Electron startup or dev-server iteration becomes a bottleneck.
+Electron can keep launching a single server process that handles SSE,
+WebSocket upgrades, and session tokens in middleware. Next.js also traces
+the dependencies for the standalone bundle. React Compiler
+(`experimental.reactCompiler: true`) and `optimizePackageImports` give us
+most of the client build improvements we want without splitting the codebase.
+
+If Electron startup or the development server slows us down, we can still
+evaluate Vite+ for the renderer alone.
 
 ## Consequences
 
-- No rewrite of `/api/**`, middleware, or standalone packaging is required;
-  release artifacts remain `server.js` + traced `node_modules`.
-- The client stays coupled to Next's build pipeline; a future Vite+ migration
-  would be a dedicated project once the server is extracted into its own
-  package.
-- Revisit triggers: React Compiler misses client perf targets, Next dev
-  iteration becomes the primary complaint, or Next major upgrades break the
-  standalone/Electron layout.
+We can keep `/api/**`, the middleware, and the existing packaging process.
+Releases still ship `server.js` with the traced `node_modules`. The client
+remains tied to the Next.js build. A future migration would be a separate
+project after we extract the server into its own package.
+
+Revisit this decision if React Compiler falls short of client performance
+targets, slow Next.js development builds become the main complaint, or a
+major Next.js upgrade breaks the standalone layout Electron expects.

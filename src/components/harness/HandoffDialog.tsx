@@ -59,7 +59,7 @@ export function HandoffDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="max-w-[520px] border-line bg-panel p-0 text-ink"
+        className="max-w-[520px] gap-0 overflow-hidden border-line bg-panel p-0 text-ink sm:max-w-[520px]"
       >
         <DialogHeader className="border-b border-line px-5 py-4">
           <DialogTitle className="flex items-center gap-2 text-[15px]">
@@ -119,7 +119,7 @@ export function HandoffDialog({
           </div>
         </div>
 
-        <DialogFooter className="border-t border-line px-5 py-3">
+        <DialogFooter className="mx-0 mb-0 border-t border-line bg-panel-2/40 px-5 py-3">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

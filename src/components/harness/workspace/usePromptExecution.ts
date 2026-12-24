@@ -3,6 +3,7 @@ import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
 import {isHttpAgentId} from "@/lib/llm/providers";
 import {ACP_AGENTS, DEFAULT_MODELS_BY_AGENT} from "@/lib/acp/protocol";
+import {buildHandoffPrompt} from "@/lib/agent-handoff";
 import type {
   AcpAgentId,
   AcpAttachment,
@@ -120,7 +121,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       const trimmedPrompt = promptText.trim();
       if (!trimmedPrompt) return;
 
-      const modeFromSlash = trimmedPrompt.match(/^\/(explain|plan|feynman|quiz|code)\b/)?.[1] as
+      const modeFromSlash = trimmedPrompt.match(/^\/(explain|plan|feynman|quiz|code|crucible)\b/)?.[1] as
         | LearningMode
         | undefined;
       const modeToUse = overrideMode || modeFromSlash || origin?.learningMode || learningMode;
@@ -213,15 +214,27 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
 
       updateTrackTurns(trackId, (prev) => [...prev, newTurn]);
 
-      const timer = window.setInterval(() => {
-        updateTrackTurns(trackId, (prev) =>
-          prev.map((t) =>
-            t.id === turnId
-              ? {...t, elapsedSeconds: (performance.now() - startedAt) / 1000}
-              : t,
-          ),
-        );
-      }, 100);
+      const priorTurns = (runtime.getState().turnsByTrack[trackId] ?? []).filter(
+        (t) => t.id !== turnId,
+      );
+      const lastPriorTurn = priorTurns[priorTurns.length - 1];
+      const needsAutoHandoff =
+        !isDraft &&
+        !isHttpAgentId(agentForTurn) &&
+        Boolean(lastPriorTurn) &&
+        lastPriorTurn.agentId !== agentForTurn &&
+        !trimmedPrompt.startsWith("[Mellon track handoff:");
+      const wirePrompt = needsAutoHandoff
+        ? `${buildHandoffPrompt({
+            fromAgentId: lastPriorTurn.agentId,
+            toAgentId: agentForTurn,
+            learningMode: modeToUse,
+            turns: priorTurns,
+          }).replace(
+            /\n\nAcknowledge the handoff[\s\S]*$/,
+            "",
+          )}\n\n[Learner's next message — respond directly with this context]\n${promptText}`
+        : promptText;
 
       const followUpOrigin: FollowUpOrigin = {
         trackId, agentId: agentForTurn, sessionMode: sessionModeForTurn,
@@ -230,7 +243,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       try {
         await runtime.executeTurn(
           {
-            prompt: promptText,
+            prompt: wirePrompt,
             agentId: agentForTurn,
             trackId,
             turnId,
@@ -244,7 +257,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
             learnerPrompt: compileLearnerSystemPrompt(learnerProfile),
             providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
             history: isHttpAgentId(agentForTurn)
-              ? (runtime.getState().turnsByTrack[trackId] ?? []).filter((t) => t.id !== turnId).map((t) => ({
+              ? priorTurns.map((t) => ({
                   prompt: t.prompt,
                   answer: t.answerMarkdown,
                 }))
@@ -253,7 +266,10 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
           {trackId, turnId, agentForTurn, modeToUse},
         );
       } finally {
-        window.clearInterval(timer);
+        const finalElapsed = Math.max(0.1, Math.round(((performance.now() - startedAt) / 1000) * 10) / 10);
+        updateTrackTurns(trackId, (prev) =>
+          prev.map((t) => (t.id === turnId ? {...t, elapsedSeconds: finalElapsed} : t)),
+        );
         const steer = pendingSteerRef.current[trackId];
         if (steer) {
           delete pendingSteerRef.current[trackId];

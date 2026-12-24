@@ -102,6 +102,14 @@ export function initializeTurnJournal(home: string): void {
 }
 
 function estimateBytes(data: unknown): number {
+  if (data === null || data === undefined) return 4;
+  if (typeof data === "string") return data.length + 2;
+  if (typeof data === "object" && !Array.isArray(data)) {
+    const text = (data as { text?: unknown }).text;
+    if (typeof text === "string" && Object.keys(data).length === 1) {
+      return text.length + 16;
+    }
+  }
   try {
     return JSON.stringify(data)?.length ?? 0;
   } catch {
@@ -244,6 +252,7 @@ export function completeTurn(turnId: string, status: Exclude<TurnStatus, "runnin
   if (!turn || turn.status !== "running") return false;
   turn.status = status;
   turn.finishedAtMs = Date.now();
+  getJournal()?.close(turnId);
   const subscribers = Array.from(turn.subscribers);
   turn.subscribers.clear();
   for (const subscriber of subscribers) {
@@ -330,6 +339,7 @@ export function cancelTurnForTrack(trackId: string): boolean {
 }
 
 export function resetTurnBrokerForTests(): void {
+  getJournal()?.closeAll();
   getTurns().clear();
   delete (globalThis as Record<string, unknown>)[GLOBAL_JOURNAL_KEY];
 }

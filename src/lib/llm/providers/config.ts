@@ -185,6 +185,9 @@ export function buildStudySystemPrompt(
     case "code":
       base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant before showing the full fix.`;
       break;
+    case "crucible":
+      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit.`;
+      break;
     default:
       base = `${core} Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.`;
       break;

@@ -4,7 +4,7 @@ import * as React from "react";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { SidebarNav } from "@/components/beautiful-ui/SidebarNav";
 
-export function WorkspaceSidebar({
+export const WorkspaceSidebar = React.memo(function WorkspaceSidebar({
   ctx,
   narrow,
 }: {
@@ -24,4 +24,4 @@ export function WorkspaceSidebar({
       </DrawerContent>
     </Drawer>
   );
-}
+});
