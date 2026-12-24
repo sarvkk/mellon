@@ -1,0 +1,339 @@
+import { test, expect, type Page } from "@playwright/test";
+
+async function dismissOnboarding(page: Page) {
+  const welcome = page.getByRole("heading", { name: "Welcome to Mellon" });
+  await expect(welcome).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Skip tour" }).click();
+  await expect(welcome).toBeHidden();
+}
+
+async function sendPrompt(page: Page, prompt: string) {
+  const textarea = page.locator("textarea").first();
+  await expect(textarea).toBeVisible();
+  await textarea.fill(prompt);
+  await textarea.press("Enter");
+}
+
+test.beforeEach(async ({ request }) => {
+  // Each test gets a clean server workspace and learner profile (isolated temp home per E2E run).
+  expect((await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: false } },
+  })).ok()).toBeTruthy();
+  const res = await request.post("/api/workspace", { data: { sessions: [] } });
+  expect(res.ok()).toBeTruthy();
+});
+
+test("first launch: onboarding, streaming replay turn, and track creation", async ({ page }) => {
+  page.on("pageerror", (err) => {
+    throw err;
+  });
+
+  await page.goto("/");
+  await dismissOnboarding(page);
+
+  await expect(page.getByRole("heading", { name: /I want to/i })).toBeVisible();
+
+  await sendPrompt(page, "Explain closures in JavaScript");
+
+  // Streaming turn renders thinking/tool chips, answer markdown, and a completed track title.
+  await expect(page.getByText("Replay Agent Response")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Received prompt:")).toBeVisible();
+  await expect(page.getByText("Explain closures in JavaScript").first()).toBeVisible();
+
+  // Agent turns are persisted into the sidebar list as a real track.
+  await expect(page.getByRole("button", { name: /^Explain closures in JavaScript/ })).toBeVisible();
+
+  // Wait for streaming to finish so the send button returns.
+  await expect(page.getByRole("button", { name: "Send prompt" })).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
+test("returning learner with completed onboarding skips the tour", async ({ page, request }) => {
+  const save = await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: true, name: "Alex" } },
+  });
+  expect(save.ok()).toBeTruthy();
+
+  await page.goto("/");
+  await expect(page.getByText(/Learning as Alex/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Skip tour" })).toHaveCount(0);
+});
+
+test("slash mode: /quiz switches to active-recall response", async ({ page }) => {
+  await page.goto("/");
+  await dismissOnboarding(page);
+
+  await sendPrompt(page, "/quiz atomic rename durability");
+
+  await expect(page.getByText("Quick Active-Recall Check")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("torn write").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send prompt" })).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
+test("permission approval: agent tool request renders card and resolves", async ({ page }) => {
+  await page.goto("/");
+  await dismissOnboarding(page);
+
+  await sendPrompt(page, "Run the replay tool [permission]");
+
+  const card = page.getByRole("heading", { name: "Replay tool permission" });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("execute", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Allow once" }).click();
+
+  await expect(card).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByText("Replay Agent Response")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Permission decision: allow_once")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send prompt" })).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
+test("long track: virtualized feed measures items and scrolls clear of the prompt dock", async ({
+  page,
+  request,
+}) => {
+  const now = new Date().toISOString();
+  const longAnswer = [
+    "We'll build one mental model and test it as we go.",
+    "",
+    "```python",
+    "def predict(x, w, b):",
+    "    return w * x + b",
+    "```",
+    "",
+    "Imagine you tune `w` and `b` until `loss` is essentially **0** on the last 10 years of stock prices. " +
+      "Now think about what happens when you take that model to next week's prices. ".repeat(14),
+    "",
+    "**Question (one answer, be specific): what single number would you look at next to decide whether this model actually learned anything useful, rather than just memorizing the past?**",
+    "",
+    "Once you answer, we'll connect this to bias, variance, and why a model that perfectly fits history can still be useless tomorrow.",
+  ].join("\n");
+
+  const seed = await request.post("/api/workspace", {
+    data: {
+      sessions: [
+        {
+          id: "layout-track",
+          title: "Layout regression track",
+          agentId: "opencode",
+          updatedAt: now,
+        },
+      ],
+      turnsByTrack: {
+        "layout-track": [
+          {
+            id: "layout-turn",
+            role: "assistant",
+            agentId: "opencode",
+            model: "tokenrouter/deepseek/deepseek-v4.1-flash-1214-free",
+            sessionMode: "default",
+            learningMode: "explain",
+            prompt: "/explain Start a Socratic session",
+            answerMarkdown: longAnswer,
+            createdAt: now,
+            elapsedSeconds: 25,
+            isStreaming: false,
+            thinkingSteps: [],
+            toolCalls: [],
+            rawWireEvents: [],
+            sources: [],
+            followUps: [],
+            contextChunks: [],
+          },
+        ],
+      },
+      activeSessionId: "layout-track",
+      drafts: [],
+      draftsByTrack: {},
+      composerDraft: "",
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await page.goto("/");
+  await dismissOnboarding(page);
+  await expect(page.locator("article")).toHaveCount(1);
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const scroll = [...document.querySelectorAll("main div.overflow-y-auto")].find((el) =>
+          el.querySelector("article"),
+        );
+        const article = scroll?.querySelector("article");
+        const virtualizer = scroll?.firstElementChild?.firstElementChild;
+        const dock = document.querySelector("[data-prompt-dock]");
+        if (!scroll || !article || !virtualizer || !dock) return null;
+        const articleHeights = [...document.querySelectorAll("article")].reduce(
+          (sum, el) => sum + el.getBoundingClientRect().height,
+          0,
+        );
+        const virtualHeight = virtualizer.getBoundingClientRect().height;
+        const distanceFromBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+        const articleBottom = article.getBoundingClientRect().bottom;
+        const dockTop = dock.getBoundingClientRect().top;
+        return {
+          measured: virtualHeight >= articleHeights - 1,
+          nearBottom: distanceFromBottom < 96,
+          clearOfDock: articleBottom <= dockTop,
+          virtualHeight,
+          articleHeights,
+          distanceFromBottom,
+          articleBottom,
+          dockTop,
+        };
+      }),
+    )
+    .toMatchObject({ measured: true, nearBottom: true, clearOfDock: true });
+});
+
+test("typing and replay streaming remain responsive on a 100-turn track", async ({ page, request }, info) => {
+  const trackId = "performance-track";
+  const now = new Date().toISOString();
+  const seeded = await request.post("/api/workspace", { data: {
+    sessions: [{ id: trackId, title: "Performance track", agentId: "opencode", updatedAt: now }],
+    activeSessionId: trackId,
+    turnsByTrack: {
+      [trackId]: Array.from({ length: 100 }, (_, i) => ({
+        id: `perf-turn-${i}`,
+        role: "assistant",
+        agentId: "opencode",
+        sessionMode: "default",
+        learningMode: "explain",
+        prompt: `Earlier study prompt ${i + 1}`,
+        answerMarkdown: "### Study evidence\n\n**Recall.** ".repeat(8),
+        createdAt: now,
+        elapsedSeconds: 1,
+        isStreaming: false,
+        thinkingSteps: [],
+        toolCalls: [],
+        rawWireEvents: [],
+        sources: [],
+        followUps: [],
+        contextChunks: [],
+      })),
+    },
+  } });
+  expect(seeded.ok()).toBeTruthy();
+
+  await page.goto("/");
+  await dismissOnboarding(page);
+  await expect(page.locator("article").first()).toBeVisible();
+  const textarea = page.locator("textarea").first();
+  const [timings] = await Promise.all([
+    page.evaluate(() => new Promise<number[]>((resolve) => {
+      const samples: number[] = [];
+      let previous: number | undefined;
+      const measure = (time: number) => {
+        if (previous !== undefined) samples.push(time - previous);
+        previous = time;
+        if (samples.length === 90) resolve(samples);
+        else requestAnimationFrame(measure);
+      };
+      requestAnimationFrame(measure);
+    })),
+    (async () => {
+      await textarea.pressSequentially("Recall how closure scope is resolved", { delay: 14 });
+      await textarea.press("Enter");
+    })(),
+  ]);
+  await expect(page.getByText("Replay Agent Response")).toBeVisible({ timeout: 30_000 });
+  const sorted = timings.toSorted((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+  console.log("100-turn frame times (ms)", { median, p95 });
+  await info.attach("frame-timings", {
+    body: JSON.stringify({ medianMs: median, p95Ms: p95, samples: sorted.length }),
+    contentType: "application/json",
+  });
+  expect(median).toBeLessThanOrEqual(20);
+  expect(p95).toBeLessThanOrEqual(50);
+});
+
+test("the command palette starts a due recall review", async ({ page, request }) => {
+  const seen = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const graph = await request.post("/api/knowledge-graph", { data: { graph: {
+    version: 1,
+    updatedAt: seen,
+    nodes: [{
+      id: "atomic-writes", label: "Atomic writes", summary: "Publish a complete replacement.",
+      mastery: "introduced", trackIds: [], projectIds: [], updatedAt: seen,
+      evidence: [],
+    }],
+    edges: [],
+  } } });
+  expect(graph.ok()).toBeTruthy();
+  await page.goto("/");
+  await dismissOnboarding(page);
+  await page.keyboard.press("Control+k");
+  await page.getByText("Review due concepts (1)").click();
+  await expect(page.getByText("Quick Active-Recall Check")).toBeVisible();
+});
+
+test("phone navigation leaves room for the composer and dismisses on selection", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  await dismissOnboarding(page);
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  const prompt = page.getByRole("textbox", { name: "Study prompt" });
+  await expect(show).toBeVisible();
+  expect((await prompt.boundingBox())?.width).toBeGreaterThan(280);
+  await show.click();
+  const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: "New track", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await sendPrompt(page, "Study on a phone");
+  await expect(page.getByText("Replay Agent Response")).toBeVisible();
+  await show.click();
+  await drawer.getByRole("button", { name: /^Study on a phone/ }).click();
+  await expect(drawer).toBeHidden();
+  await expect(prompt).toBeInViewport();
+});
+
+test("keyboard sidebar resize and command palette", async ({ page }) => {
+  await page.goto("/");
+  await dismissOnboarding(page);
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
+  const width = Number(await divider.getAttribute("aria-valuenow"));
+  await divider.press("ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", String(width + 16));
+  await divider.press("Enter");
+  await expect(divider).toHaveAttribute("aria-valuenow", String(width));
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("replay adapters preserve a track across Claude Code and Codex handoffs", async ({ page }) => {
+  await page.goto("/");
+  await dismissOnboarding(page);
+  await sendPrompt(page, "Explain lexical scope");
+  await expect(page.getByText("Replay Agent Response")).toBeVisible();
+  for (const [index, agent] of ["Claude Code", "Codex"].entries()) {
+    await page.keyboard.press("Control+k");
+    await page.getByText("Hand off track to another agent…").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: new RegExp(agent) }).first().click();
+    await dialog.getByLabel("Handoff note (optional)").fill("Continue with scope examples");
+    await dialog.getByRole("button", { name: "Hand off to " + agent }).click();
+    await expect(page.getByRole("heading", { name: "Replay Agent Response" })).toHaveCount(index + 2);
+  }
+  await expect(page.getByText(/Claude Code → Codex/).first()).toBeVisible();
+  await expect.poll(async () => {
+    const { workspace } = await (await page.request.get("/api/workspace")).json();
+    return workspace.turnsByTrack[workspace.activeSessionId]?.map(
+      (turn: { agentId: string }) => turn.agentId,
+    );
+  }).toEqual(["opencode", "claude", "codex"]);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Replay Agent Response" })).toHaveCount(3);
+  await expect(page.getByText(/Continue with scope examples/).first()).toBeVisible();
+});

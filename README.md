@@ -2,17 +2,76 @@
   <img src="public/brand/banner.png" alt="Mellon — The Active Learning Workbench" width="640" />
 </p>
 
-[![GitHub Release](https://img.shields.io/github/v/release/sarvkk/mellon)](https://github.com/sarvkk/mellon/releases)
+<p align="center">
+  <a href="https://github.com/sarvkk/mellon/releases"><img src="https://img.shields.io/github/v/release/sarvkk/mellon" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node 20+" />
+  <img src="https://img.shields.io/badge/ACP-v1%20%2B%20v2-6e56cf.svg" alt="ACP v1 + v2" />
+</p>
 
 # Mellon
 
-Mellon is an active learning workbench for understanding technical concepts, papers, and codebases. It turns your local models, API keys, or coding agents into structured tutors that ask for your reasoning before giving full answers.
+Mellon is a local-first active learning workbench for understanding technical concepts, research papers, and real codebases. Connect your coding agents (over ACP), local models, or API keys, and Mellon turns them into structured tutors that probe your mental model before giving away full answers.
 
 > Friction during learning is not what makes studying hard. It is what helps you understand a topic well enough to apply it elsewhere.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/workspace-light.png" />
+    <img src="docs/images/workspace-light.png" width="840" alt="Mellon active learning workspace showing a Crucible session, sidebar tracks across ACP agents, thinking trace, and composer" />
+  </picture>
+</p>
+
+## Key Capabilities
+
+- **Six structured study modes:** Socratic tutoring (`/explain`), dependency-ordered roadmaps (`/plan`), plain-language teach-back (`/feynman`), 4-tier active recall drills (`/quiz`), runnable code study (`/code`), and day-zero adversarial reinvention (`/crucible`).
+- **Bring your own agent or model:** Persistent stdio **ACP** sessions for Antigravity, Claude Code, OpenAI Codex, OpenCode, and GitHub Copilot — plus local servers (Ollama, llama.cpp, LM Studio) and hosted APIs (OpenRouter, OpenAI, Anthropic).
+- **Local-first SQLite workspace & FTS5 search:** Tracks, drafts, and turn events persist in `~/.mellon/mellon.db` with full-text search across tracks, turns, Markdown notes, and concepts (`Cmd/Ctrl+K`), reconnectable streaming turns, workspace export/restore, and hidden git checkpoints.
+- **Knowledge Graph & spaced review:** Automatically extracts concepts from tutoring turns into an interactive 2D/3D graph (`introduced`, `practiced`, `mastered`, `gap`), schedules recall reviews, and requires transfer evidence before marking concepts mastered.
+- **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, seven light/dark appearance presets (default **Ocean** light), and custom system or uploaded reading fonts.
+- **Desktop app & security boundaries:** Ships as an Electron desktop app (Linux AppImage/deb, macOS dmg/zip, Windows NSIS) with auto-updates, OS keychain / AES-256-GCM secret storage, loopback/origin API guards, and an optional HTTP MCP gateway.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-graph-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/knowledge-graph-light.png" />
+    <img src="docs/images/knowledge-graph-light.png" width="840" alt="Mellon Knowledge Graph showing concept mastery levels, prerequisite links, due reviews, and one-click drill actions" />
+  </picture>
+</p>
+
+## Supported Runtimes
+
+| Category | Runtimes / Providers | Notes |
+| --- | --- | --- |
+| **ACP Coding Agents** | Antigravity (`agy acp`), Claude Code (`claude-agent-acp`), Codex (`codex-acp`), OpenCode (`opencode acp`), GitHub Copilot (`copilot --acp`) | Persistent per-track sessions, live model/effort/mode pickers, approval cards, ACP v2 subagent & background shell chips, WSL support on Windows |
+| **Local Models** | Ollama, llama.cpp server, LM Studio, custom loopback endpoint | Loopback-only guard; supports tool calling with automatic fallback |
+| **Hosted APIs** | OpenRouter, OpenAI, Anthropic, custom endpoint | Keys stored server-side in OS keychain or encrypted `~/.mellon/secrets.enc` |
+
+See [Runtimes & Providers](docs/runtimes.md) for install commands, command overrides (`~/.mellon/acp.config.json`), and `.env.local` options.
+
+## Study Skills
+
+<p align="center">
+  <img src="public/brand/skill-socratic.png" alt="/explain — Socratic Tutor" width="150" />
+  <img src="public/brand/skill-feynman.png" alt="/feynman — Feynman Teach-Back" width="150" />
+  <img src="public/brand/skill-recall.png" alt="/quiz — Active Recall Drill" width="150" />
+  <img src="public/brand/skill-principles.png" alt="/plan — First-Principles Study" width="150" />
+</p>
+
+Five study skills live in `.agents/skills/` and load automatically for ACP agents running in this workspace:
+
+| Skill | What it does | Mode |
+| --- | --- | --- |
+| [**Socratic Tutor**](.agents/skills/socratic-tutor/SKILL.md) | Probes your mental model one question at a time with a 4-level hint ladder and a transfer check. | `/explain`, `/code` |
+| [**Feynman Teach-Back**](.agents/skills/feynman-teachback/SKILL.md) | Tests plain-language explanations for jargon, causal gaps, and edge cases. | `/feynman` |
+| [**Active Recall Drill**](.agents/skills/active-recall-drill/SKILL.md) | Runs 4-tier drills from prediction to far transfer, with confidence checks. | `/quiz` |
+| [**First-Principles Study**](.agents/skills/first-principles-study/SKILL.md) | Builds a dependency-ordered roadmap with an active gate at each milestone. | `/plan` |
+| [**Crucible**](.agents/skills/crucible/SKILL.md) | Adversarial reinvention from day zero: breaks `v0 -> vK` designs with concrete kill traces before unmasking canonical terminology. | `/crucible` |
+
 ## Quick Start
 
-Requires **Node.js 20+**, **pnpm**, and either a local model server (Ollama, llama.cpp, LM Studio), an API key, or a supported ACP CLI.
+Requires **Node.js 20+**, **pnpm**, and either a local model server, an API key, or a supported ACP CLI.
 
 ```bash
 pnpm install
@@ -21,47 +80,42 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-To run as a desktop window with Electron:
+To run as a desktop app with Electron:
 
 ```bash
 pnpm app:dev   # Dev server + Electron
-pnpm app       # Production build + Electron
+pnpm app       # Production standalone build + Electron
+pnpm package   # Build installers into release/ (Linux AppImage/deb, macOS dmg/zip, Windows NSIS)
 ```
 
-## Study Skills
+Prebuilt installers are published on [GitHub Releases](https://github.com/sarvkk/mellon/releases). Packaged builds auto-update via `electron-updater` and expose **Check for update** / **Restart to update** in **Settings → System & About**.
 
-<p align="center">
-  <img src="public/brand/skill-socratic.png" alt="/socratic — Socratic Tutor" width="160" />
-  <img src="public/brand/skill-feynman.png" alt="/feynman — Feynman Teach-Back" width="160" />
-  <img src="public/brand/skill-recall.png" alt="/recall — Active Recall Drill" width="160" />
-  <img src="public/brand/skill-principles.png" alt="/principles — First-Principles Study" width="160" />
-</p>
+## Remote Access & MCP Gateway
 
-Four study skills live in `.agents/skills/` and load automatically for ACP agents running in this workspace:
+Mellon's API stays loopback-only by default. To reach it from another device, set `MELLON_SESSION_TOKEN` on the server, open `https://<host>/?token=<token>` once to receive the HttpOnly session cookie, and use `Authorization: Bearer` or `x-mellon-token` for non-browser clients. Provider API keys stay server-side in the OS keychain or encrypted `~/.mellon/secrets.enc`.
 
-| Skill | What it does | Mode |
-| --- | --- | --- |
-| [**Socratic Tutor**](.agents/skills/socratic-tutor/SKILL.md) | Probes your mental model one question at a time with a 4-level hint ladder and a transfer check. | `/explain`, `/code` |
-| [**Feynman Teach-Back**](.agents/skills/feynman-teachback/SKILL.md) | Tests plain-language explanations for jargon, causal gaps, and edge cases. | `/feynman` |
-| [**Active Recall Drill**](.agents/skills/active-recall-drill/SKILL.md) | Runs 4-tier drills from prediction to far transfer, with confidence checks. | `/quiz` |
-| [**First-Principles Study**](.agents/skills/first-principles-study/SKILL.md) | Builds a dependency-ordered roadmap with an active gate at each milestone. | `/plan` |
+External MCP clients can call `POST /api/mcp` (JSON-RPC 2.0 over HTTP, read-only `plan` mode by default) to list and invoke Mellon's built-in tools. See [Runtimes & Providers](docs/runtimes.md#mcp-passthrough-gateway).
 
 ## Documentation
 
-- [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, and `.env.local` setup
-- [Features](docs/features.md) — Walkthrough, learner profile, study modes, knowledge graph, projects, and desktop app
+- [Features](docs/features.md) — Walkthrough, learner profile, study modes, knowledge graph, notes, image annotator, custom fonts, projects, and recovery
+- [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, WSL, and MCP gateway
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding
-- [Architecture & UI Stack](docs/architecture.md) — Directory layout and component libraries
-- [Releases & Update Logs](docs/releases.md) — Commit convention, automated releases, Electron packaging, and the in-app changelog
+- [Architecture & UI Stack](docs/architecture.md) — Directory layout, SQLite/FTS5 data layer, security boundaries, and component libraries
+- [Releases & Update Logs](docs/releases.md) — Commit convention, automated cross-platform releases, Electron packaging, and the in-app changelog
+- [ADR 0001: Vite+ SPA evaluation](docs/adr/0001-vite-plus-spa-evaluation.md) — Why the Electron client stays on Next.js standalone
 - [AGENTS.md](AGENTS.md) — Workspace rules for coding and learning agents
 
 ## Development Checks
 
 ```bash
-pnpm test        # unit tests (no dependencies needed)
+pnpm test        # unit tests
 pnpm typecheck
 pnpm lint
+pnpm check       # typecheck + lint + knip + unit tests
 pnpm build
+pnpm test:e2e    # Playwright E2E against the built standalone server + replay agent
+pnpm perf        # startup, response, turn latency, and RSS metrics
 ```
 
 ## License

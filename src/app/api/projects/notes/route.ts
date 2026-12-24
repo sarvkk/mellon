@@ -1,8 +1,10 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedProjectPath } from "@/lib/project-registry";
+import { notesDirFor } from "@/lib/notes";
+import { parseQuery } from "@/lib/wire-server";
+import { projectNotesQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,12 +16,6 @@ export interface StudyNoteItem {
   content: string;
 }
 
-function notesDirFor(projectPath?: string): string {
-  return projectPath
-    ? path.join(path.resolve(projectPath), ".mellon", "notes")
-    : path.join(os.homedir(), ".mellon", "notes");
-}
-
 function extractNoteTitle(fileName: string, content: string): string {
   const fmTitle = content.match(/^title:\s*(.+)$/m)?.[1]?.trim();
   if (fmTitle) return fmTitle;
@@ -29,7 +25,9 @@ function extractNoteTitle(fileName: string, content: string): string {
 }
 
 export async function GET(req: NextRequest) {
-  const projectPath = req.nextUrl.searchParams.get("path")?.trim() || undefined;
+  const parsedQuery = parseQuery(req, projectNotesQuerySchema);
+  if (!parsedQuery.ok) return parsedQuery.response;
+  const projectPath = parsedQuery.data.path?.trim() || undefined;
   if (projectPath && !isAllowedProjectPath(projectPath)) {
     return NextResponse.json({ error: "Project path is not registered." }, { status: 403 });
   }

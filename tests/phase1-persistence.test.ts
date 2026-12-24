@@ -1,0 +1,517 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { pathToFileURL } from "node:url";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { writeFileAtomicSync, readJsonWithBackupFallback } from "@/lib/fs-atomic";
+import { backupFile, maybeBackupBeforeAppUpdate } from "@/lib/backup";
+import {
+  SCHEMA_VERSIONS,
+  UnsupportedSchemaVersionError,
+  loadVersionedJson,
+  migrateDocument,
+} from "@/lib/store-schema";
+import { closeLocalDatabase, openLocalDatabase, UnsupportedDbSchemaError } from "@/lib/local-db";
+import {
+  importLegacyProjectTracks,
+  readWorkspace,
+  writeWorkspace,
+  type WorkspaceSnapshot,
+} from "@/lib/workspace-store";
+import {
+  appendTurnEvent,
+  cancelTurnForTrack,
+  completeTurn,
+  createTurn,
+  getActiveTurnForTrack,
+  getTurn,
+  listTurns,
+  resetTurnBrokerForTests,
+  setTurnCancelHandler,
+  subscribeTurn,
+  type TurnEvent,
+} from "@/lib/acp/turn-broker";
+import { WorkerLanePool } from "@/lib/acp/worker-lanes";
+import {
+  preprocessStreamingMarkdown,
+  splitMarkdownBlocks,
+  stripAgentControlTags,
+} from "@/lib/markdown-preprocess";
+
+function withTempEnv<T>(fn: (tmp: string) => Promise<T> | T): Promise<T> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-phase1-"));
+  const prevHome = process.env.MELLON_HOME;
+  const prevDb = process.env.MELLON_DB_PATH;
+  process.env.MELLON_HOME = tmp;
+  process.env.MELLON_DB_PATH = path.join(tmp, "mellon.db");
+  return Promise.resolve()
+    .then(() => fn(tmp))
+    .finally(() => {
+      closeLocalDatabase();
+      if (prevHome === undefined) delete process.env.MELLON_HOME;
+      else process.env.MELLON_HOME = prevHome;
+      if (prevDb === undefined) delete process.env.MELLON_DB_PATH;
+      else process.env.MELLON_DB_PATH = prevDb;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
+}
+
+test("writeFileAtomicSync writes atomically, keeps a backup, and ignores stale temp files", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-atomic-"));
+  try {
+    const file = path.join(tmp, "tracks.json");
+    writeFileAtomicSync(file, JSON.stringify({ version: 1, sessions: ["a"] }), { backup: true });
+    writeFileAtomicSync(file, JSON.stringify({ version: 1, sessions: ["a", "b"] }), {
+      backup: true,
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+      version: 1,
+      sessions: ["a", "b"],
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(`${file}.bak`, "utf8")), {
+      version: 1,
+      sessions: ["a"],
+    });
+    const leftovers = fs.readdirSync(tmp).filter((name) => name.endsWith(".tmp"));
+    assert.deepEqual(leftovers, []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("legacy JSON stores migrate to the current schema with a pre-migration backup", async () => {
+  await withTempEnv(async (tmp) => {
+    const file = path.join(tmp, "tracks.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ sessions: [{ id: "t1", title: "Legacy" }], turnsByTrack: {} }),
+      "utf8",
+    );
+    const loaded = await loadVersionedJson<{ version: number; sessions: unknown[] }>(
+      file,
+      "tracks",
+    );
+    assert.equal(loaded?.version, SCHEMA_VERSIONS.tracks);
+    assert.equal(loaded?.sessions.length, 1);
+
+    const onDisk = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.equal(onDisk.version, SCHEMA_VERSIONS.tracks);
+
+    const backups = fs
+      .readdirSync(path.join(tmp, "backups"))
+      .filter((name) => name.includes("pre-migrate-legacy"));
+    assert.equal(backups.length, 1);
+  });
+});
+
+test("newer schema versions are rejected without overwriting user data", async () => {
+  await withTempEnv(async (tmp) => {
+    const file = path.join(tmp, "tracks.json");
+    const future = JSON.stringify({ version: 99, sessions: [{ id: "future" }] });
+    fs.writeFileSync(file, future, "utf8");
+    await assert.rejects(
+      loadVersionedJson(file, "tracks"),
+      (err: unknown) => err instanceof UnsupportedSchemaVersionError,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), future);
+    assert.throws(
+      () => migrateDocument("projects", { version: 5, paths: [] }),
+      UnsupportedSchemaVersionError,
+    );
+  });
+});
+
+test("backupFile and pre-update backups snapshot stores once per app version change", async () => {
+  await withTempEnv(async (tmp) => {
+    const store = path.join(tmp, "profile.json");
+    fs.writeFileSync(store, JSON.stringify({ name: "learner" }), "utf8");
+    const copied = backupFile(store, "manual");
+    assert.ok(copied && fs.existsSync(copied));
+
+    const first = maybeBackupBeforeAppUpdate({ appVersion: "1.0.0", homeDir: tmp });
+    assert.equal(first.created, false);
+
+    fs.writeFileSync(path.join(tmp, "mellon.db"), "SQLite format 3\0", "utf8");
+    const second = maybeBackupBeforeAppUpdate({ appVersion: "1.1.0", homeDir: tmp });
+    assert.equal(second.created, true);
+    assert.ok(second.backupDir && fs.existsSync(path.join(second.backupDir, "mellon.db")));
+
+    const third = maybeBackupBeforeAppUpdate({ appVersion: "1.1.0", homeDir: tmp });
+    assert.equal(third.created, false);
+  });
+});
+
+test("SQLite workspace store persists tracks, turns, and drafts across reopen and partial saves", async () => {
+  await withTempEnv(async (tmp) => {
+    const dbPath = path.join(tmp, "mellon.db");
+    const db = await openLocalDatabase({ dbPath });
+    assert.equal(db.schemaVersion, 3);
+    assert.equal(db.get<{ user_version: number }>("PRAGMA user_version")?.user_version, 3);
+
+    const snapshot: WorkspaceSnapshot = {
+      sessions: [
+        { id: "track-1", title: "Async IO", agentId: "claude", updatedAt: "now" },
+        { id: "track-2", title: "Rust", agentId: "codex", updatedAt: "now" },
+      ],
+      turnsByTrack: {
+        "track-1": [
+          { id: "turn-1", prompt: "Explain epoll", answerMarkdown: "epoll is..." },
+          { id: "turn-2", prompt: "/quiz", answerMarkdown: "" },
+        ],
+      },
+      drafts: [],
+      draftsByTrack: { "track-2": "half-written rust question" },
+      composerDraft: "",
+      activeSessionId: "track-1",
+      selectedModels: { claude: "sonnet" },
+      selectedEfforts: { claude: "high" },
+      showCalibration: false,
+    };
+    writeWorkspace(db, snapshot);
+
+    // Partial drafts-only save must not delete tracks/turns.
+    writeWorkspace(db, { draftsByTrack: { "track-2": "updated draft" } });
+
+    const read = readWorkspace(db);
+    assert.equal(read.sessions.length, 2);
+    assert.equal(read.turnsByTrack["track-1"].length, 2);
+    assert.equal(read.draftsByTrack["track-2"], "updated draft");
+    assert.equal(read.activeSessionId, "track-1");
+    assert.equal(read.selectedModels?.claude, "sonnet");
+    assert.equal(read.showCalibration, false);
+    db.close();
+
+    const rawFile = fs.readFileSync(dbPath);
+    assert.equal(rawFile.subarray(0, 15).toString("utf8"), "SQLite format 3");
+
+    const reopened = await openLocalDatabase({ dbPath });
+    const again = readWorkspace(reopened);
+    assert.equal(again.sessions.length, 2);
+    assert.equal(again.turnsByTrack["track-1"][0].prompt, "Explain epoll");
+    assert.equal(again.draftsByTrack["track-2"], "updated draft");
+
+    // Deleting a track cascades its turns and draft.
+    writeWorkspace(reopened, { sessions: [snapshot.sessions[1]], turnsByTrack: {} });
+    const trimmed = readWorkspace(reopened);
+    assert.deepEqual(
+      trimmed.sessions.map((s) => s.id),
+      ["track-2"],
+    );
+    assert.equal(trimmed.turnsByTrack["track-1"], undefined);
+    reopened.close();
+  });
+});
+
+test("legacy project .mellon/tracks.json is imported into SQLite idempotently", async () => {
+  await withTempEnv(async (tmp) => {
+    const projectDir = path.join(tmp, "project");
+    fs.mkdirSync(path.join(projectDir, ".mellon"), { recursive: true });
+    fs.writeFileSync(
+      path.join(projectDir, ".mellon", "tracks.json"),
+      JSON.stringify({
+        sessions: [{ id: "legacy-track", title: "Old track" }],
+        turnsByTrack: {
+          "legacy-track": [{ id: "legacy-turn", prompt: "old", answerMarkdown: "answer" }],
+        },
+      }),
+      "utf8",
+    );
+    const db = await openLocalDatabase({ dbPath: process.env.MELLON_DB_PATH });
+    const first = await importLegacyProjectTracks(db, [projectDir]);
+    assert.equal(first.tracksImported, 1);
+    assert.equal(first.turnsImported, 1);
+    const second = await importLegacyProjectTracks(db, [projectDir]);
+    assert.equal(second.tracksImported, 0);
+    const ws = readWorkspace(db);
+    assert.equal(ws.sessions[0].id, "legacy-track");
+    assert.equal(ws.turnsByTrack["legacy-track"][0].id, "legacy-turn");
+    writeWorkspace(db, { sessions: [] });
+    db.close();
+
+    const reopened = await openLocalDatabase({ dbPath: process.env.MELLON_DB_PATH });
+    try {
+      const restarted = await importLegacyProjectTracks(reopened, [projectDir]);
+      assert.equal(restarted.tracksImported, 0, "deleted legacy tracks must stay deleted after restart");
+      assert.deepEqual(readWorkspace(reopened).sessions, []);
+      assert.deepEqual(readWorkspace(reopened).turnsByTrack, {});
+    } finally {
+      reopened.close();
+    }
+  });
+});
+
+test("opening a database from a newer schema fails safely", async () => {
+  await withTempEnv(async (tmp) => {
+    const dbPath = path.join(tmp, "mellon.db");
+    const db = await openLocalDatabase({ dbPath });
+    db.exec("PRAGMA user_version = 99");
+    db.close();
+    await assert.rejects(
+      openLocalDatabase({ dbPath }),
+      (err: unknown) => err instanceof UnsupportedDbSchemaError,
+    );
+  });
+});
+
+test("turn broker buffers events, replays from a cursor, and supports late subscribers", async () => {
+  resetTurnBrokerForTests();
+  try {
+    const turn = createTurn({
+      turnId: "turn-broker-1",
+      trackId: "track-a",
+      agentId: "claude",
+      prompt: "hello",
+      learningMode: "explain",
+    });
+    assert.equal(getActiveTurnForTrack("track-a")?.turnId, turn.turnId);
+    const liveEvents: TurnEvent[] = [];
+    const liveEnds: string[] = [];
+    const liveSub = subscribeTurn(turn.turnId, 0, {
+      onEvent: (e) => liveEvents.push(e),
+      onEnd: (status) => liveEnds.push(status),
+    });
+    appendTurnEvent(turn.turnId, "delta", { text: "a" });
+    appendTurnEvent(turn.turnId, "delta", { text: "b" });
+    appendTurnEvent(turn.turnId, "done", { mode: "live" });
+    completeTurn(turn.turnId, "done");
+    assert.equal(liveEvents.length, 3);
+    assert.deepEqual(liveEnds, ["done"]);
+    assert.equal(getActiveTurnForTrack("track-a"), undefined);
+    assert.equal(getTurn(turn.turnId)?.status, "done");
+    liveSub.unsubscribe();
+
+    const replayed: TurnEvent[] = [];
+    let replayedEnd = "";
+    subscribeTurn(turn.turnId, 1, {
+      onEvent: (e) => replayed.push(e),
+      onEnd: (status) => {
+        replayedEnd = status;
+      },
+    });
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    assert.deepEqual(
+      replayed.map((e) => e.seq),
+      [2, 3],
+    );
+    assert.equal(replayedEnd, "done");
+    assert.equal(listTurns({ trackId: "track-a" }).length, 1);
+  } finally {
+    resetTurnBrokerForTests();
+  }
+});
+
+test("cancelling a turn runs its registered cancel handler", () => {
+  resetTurnBrokerForTests();
+  try {
+    createTurn({ turnId: "turn-cancel", trackId: "t", agentId: "codex", prompt: "x" });
+    let cancelled = false;
+    setTurnCancelHandler("turn-cancel", () => {
+      cancelled = true;
+    });
+    assert.equal(cancelTurnForTrack("t"), true);
+    assert.equal(cancelled, true);
+    completeTurn("turn-cancel", "done");
+    assert.equal(cancelTurnForTrack("t"), false);
+  } finally {
+    resetTurnBrokerForTests();
+  }
+});
+
+test("worker lanes isolate a hung task from control work and other lanes", async () => {
+  const lanes = new WorkerLanePool();
+  const order: string[] = [];
+  const hung = lanes.run("turn:a", () => new Promise<void>(() => undefined));
+  const queuedSameLane = lanes.run("turn:a", () => {
+    order.push("same-lane-2");
+  });
+  const otherLane = lanes.run("turn:b", () => {
+    order.push("other-lane");
+  });
+  await Promise.resolve();
+  const control = await lanes.control(() => "control-ok");
+  assert.equal(control, "control-ok");
+  await otherLane;
+  assert.deepEqual(order, ["other-lane"]);
+  assert.equal(lanes.pending("turn:a"), 2);
+  void hung;
+  void queuedSameLane;
+});
+
+test("markdown preprocessing stays linear on unclosed math delimiters and preserves code", () => {
+  const adversarial = "\\(".repeat(40_000) + "\\[".repeat(40_000);
+  const started = Date.now();
+  const processed = preprocessStreamingMarkdown(adversarial, true);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 1500, `expected linear preprocess, took ${elapsed}ms`);
+  assert.ok(processed.length > 0);
+
+  const sample =
+    "Text \\(a+b\\) and \\[x^2\\]\n```ts\nconst x = \"\\\\(\";\n```\nInline `\\(keep\\)` end";
+  const out = preprocessStreamingMarkdown(sample, false);
+  assert.ok(out.includes("$a+b$"));
+  assert.ok(out.includes("$$\nx^2\n$$"));
+  assert.ok(out.includes('const x = "\\\\(";'));
+  assert.ok(out.includes("`\\(keep\\)`"));
+
+  const streamingCode = "before\n```js\nconst a = 1;";
+  const closed = preprocessStreamingMarkdown(streamingCode, true);
+  assert.ok(closed.trimEnd().endsWith("```"));
+
+  const blocks = splitMarkdownBlocks("# Title\n\npara\n\n$$\nx\n$$\n\n```\ncode\n```");
+  assert.equal(blocks.length, 4);
+
+  const raw = "Intro.<final_answer> /src/a.ts:1-2 </final_answer>The app works.Plan saved.";
+  const cleaned = stripAgentControlTags(raw);
+  assert.ok(!cleaned.includes("final_answer"));
+  const normalized = preprocessStreamingMarkdown(cleaned, false);
+  assert.ok(normalized.includes("Intro.\n\n"));
+  assert.ok(normalized.includes("The app works.\n\nPlan saved."));
+});
+
+test("readJsonWithBackupFallback recovers a truncated file from .bak", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-bak-"));
+  try {
+    const file = path.join(tmp, "graph.json");
+    fs.writeFileSync(file, "{broken", "utf8");
+    fs.writeFileSync(`${file}.bak`, JSON.stringify({ nodes: [1] }), "utf8");
+    assert.deepEqual(readJsonWithBackupFallback(file), { nodes: [1] });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a restarted broker replays saved output and never re-executes an interrupted ID", async () => {
+  await withTempEnv(async (dir) => {
+    const { initializeTurnJournal } = await import("@/lib/acp/turn-broker");
+    const input = { turnId: "interrupted-1", trackId: "track-recovery", agentId: "codex", prompt: "hello" } as const;
+    initializeTurnJournal(dir);
+    createTurn(input);
+    appendTurnEvent(input.turnId, "delta", { text: "saved before crash" });
+    appendTurnEvent(input.turnId, "permission", { requestId: "expired" });
+    resetTurnBrokerForTests();
+    initializeTurnJournal(dir);
+    try {
+      assert.equal(createTurn(input).status, "error");
+      assert.equal(getActiveTurnForTrack(input.trackId), undefined);
+      const events: TurnEvent[] = [];
+      subscribeTurn(input.turnId, 0, { onEvent: (event) => events.push(event), onEnd() {} });
+      assert.deepEqual(events.map(({ event }) => event), ["delta", "error"]);
+      assert.deepEqual(events[0].data, { text: "saved before crash" });
+      assert.match(String((events[1].data as { message: string }).message), /interrupted/i);
+    } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("two workspace editors cannot overwrite each other's tracks with stale snapshots", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    const before = readWorkspace(db);
+    const first = writeWorkspace(db, {
+      sessions: [{ id: "first-track" }],
+      expectedRevision: before.revision ?? null,
+    });
+    assert.throws(() => writeWorkspace(db, {
+      sessions: [{ id: "second-track" }],
+      expectedRevision: before.revision ?? null,
+    }), /changed in another window/i);
+    assert.notEqual(first.revision, before.revision);
+    assert.deepEqual(readWorkspace(db).sessions.map(({ id }) => id), ["first-track"]);
+    writeWorkspace(db, { draftsByTrack: { "first-track": "draft" }, expectedRevision: null });
+    assert.equal(readWorkspace(db).draftsByTrack["first-track"], "draft");
+  } finally {
+    db.close();
+  }
+});
+
+test("a corrupt workspace can be restored from a validated snapshot", async () => {
+  await withTempEnv(async (dir) => {
+    const { restoreWorkspaceDatabase } = await import("@/lib/local-db");
+    const dbPath = path.join(dir, "mellon.db");
+    const db = await openLocalDatabase({ dbPath });
+    writeWorkspace(db, { sessions: [{ id: "valuable-study-track" }] });
+    db.close();
+
+    const backupPath = backupFile(dbPath, "restore-test", dir);
+    assert.ok(backupPath);
+    fs.writeFileSync(dbPath, "damaged database");
+    await assert.rejects(openLocalDatabase({ dbPath }), /workspace database is corrupt/i);
+    await assert.rejects(restoreWorkspaceDatabase(dbPath, dbPath));
+    const preserved = await restoreWorkspaceDatabase(dbPath, backupPath);
+    assert.equal(fs.readFileSync(preserved, "utf8"), "damaged database");
+
+    const restored = await openLocalDatabase({ dbPath });
+    try {
+      assert.equal(readWorkspace(restored).sessions[0].id, "valuable-study-track");
+    } finally {
+      restored.close();
+    }
+  });
+});
+
+test("a failed SQLite migration preserves the prior schema and a restore snapshot", async () => {
+  await withTempEnv(async (dir) => {
+    const dbPath = path.join(dir, "mellon.db");
+    const db = await openLocalDatabase({ dbPath });
+    writeWorkspace(db, { sessions: [{ id: "before-failed-migration" }] });
+    db.exec("PRAGMA user_version = 2");
+    db.close();
+
+    // An existing table with the proposed name forces the v3 migration to fail.
+    const before = fs.readFileSync(dbPath);
+    await assert.rejects(openLocalDatabase({ dbPath }), /already exists/i);
+    assert.deepEqual(fs.readFileSync(dbPath), before);
+    const snapshots = fs.readdirSync(path.join(dir, "backups"));
+    const backup = snapshots.find((name) => name.includes("pre-migrate-db-v2"));
+    assert.ok(backup);
+    assert.deepEqual(fs.readFileSync(path.join(dir, "backups", backup)), before);
+  });
+});
+
+test("a SIGKILL after publishing a delta leaves that output recoverable", { timeout: 15_000 }, async () => {
+  await withTempEnv(async (dir) => {
+    const loader = pathToFileURL(path.resolve("scripts/ts-test-loader.mjs")).href;
+    const register = `import { register } from "node:module"; register(${JSON.stringify(loader)}, import.meta.url);`;
+    const code = `
+      import { appendTurnEvent, createTurn, initializeTurnJournal } from "./src/lib/acp/turn-broker.ts";
+      initializeTurnJournal(process.env.MELLON_HOME);
+      const turn = createTurn({ turnId: "kill-test", trackId: "track", prompt: "test", agentId: "codex" });
+      appendTurnEvent(turn.turnId, "delta", { text: "acknowledged delta" });
+      process.send("delta saved");
+      setInterval(() => {}, 1000);
+    `;
+    const processWithTurn = spawn(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(register)}`,
+      "--input-type=module", "--eval", code,
+    ], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    try {
+      const ready = await Promise.race([
+        once(processWithTurn, "message").then(([message]) => message),
+        once(processWithTurn, "exit").then(([code]) => { throw new Error(`Journal writer exited (${code}).`); }),
+      ]);
+      assert.equal(ready, "delta saved");
+      const killed = once(processWithTurn, "exit");
+      processWithTurn.kill("SIGKILL");
+      await killed;
+
+      const { initializeTurnJournal } = await import("@/lib/acp/turn-broker");
+      const journalDir = path.join(dir, "turn-journal");
+      const file = fs.readdirSync(journalDir)[0];
+      fs.appendFileSync(path.join(journalDir, file), '{"seq":2,"event":"del');
+      resetTurnBrokerForTests();
+      initializeTurnJournal(dir);
+      const events: TurnEvent[] = [];
+      subscribeTurn("kill-test", 0, { onEvent: (event) => events.push(event), onEnd() {} });
+      assert.deepEqual(events.map(({ seq, event }) => [seq, event]), [[1, "delta"], [2, "error"]]);
+      assert.deepEqual(events[0].data, { text: "acknowledged delta" });
+    } finally {
+      processWithTurn.kill("SIGKILL");
+      resetTurnBrokerForTests();
+    }
+  });
+});

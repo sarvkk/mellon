@@ -3,8 +3,12 @@
 import * as React from "react";
 import {
   ArrowUpRight,
+  BookOpen,
   Box,
+  Clock3,
   Layers,
+  Link2,
+  ListChecks,
   Network,
   Plus,
   Search,
@@ -21,16 +25,21 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 import {
-  KnowledgeGraphCanvas,
   MASTERY_COLORS,
-} from "@/components/harness/KnowledgeGraphCanvas";
-import {
+  getDueConcepts,
   slugifyConceptId,
   type ConceptNode,
+  type ConceptRelation,
   type KnowledgeGraphData,
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
+
+const KnowledgeGraphCanvas = dynamic(
+  () => import("@/components/harness/KnowledgeGraphCanvas").then((mod) => mod.KnowledgeGraphCanvas),
+  { ssr: false },
+);
 import type { StudySessionSummary } from "@/components/beautiful-ui/SidebarNav";
 import type { LearningMode } from "@/lib/acp/protocol";
 
@@ -42,6 +51,13 @@ const MASTERY_LABELS: Record<MasteryLevel, string> = {
 };
 
 const MASTERY_ORDER: MasteryLevel[] = ["mastered", "practiced", "introduced", "gap"];
+
+const RELATION_LABELS: Record<ConceptRelation, string> = {
+  prerequisite: "Prerequisite of",
+  part_of: "Part of",
+  relates_to: "Relates to",
+  contrasts_with: "Contrasts with",
+};
 
 export function KnowledgeGraphDialog({
   open,
@@ -65,13 +81,17 @@ export function KnowledgeGraphDialog({
   onStudyConcept: (mode: LearningMode, prompt: string) => void;
 }) {
   const [scope, setScope] = React.useState<"track" | "all">(initialScope);
-  const [viewMode, setViewMode] = React.useState<"2d" | "3d">("2d");
-  const [masteryFilter, setMasteryFilter] = React.useState<"all" | MasteryLevel>("all");
+  const [viewMode, setViewMode] = React.useState<"2d" | "3d" | "queue">("2d");
+  const [graphView, setGraphView] = React.useState<"all" | "neighborhood">("all");
+  const [masteryFilter, setMasteryFilter] = React.useState<"all" | "due" | MasteryLevel>("all");
   const [query, setQuery] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [addingOpen, setAddingOpen] = React.useState(false);
   const [newLabel, setNewLabel] = React.useState("");
   const [newSummary, setNewSummary] = React.useState("");
+  const [linkingOpen, setLinkingOpen] = React.useState(false);
+  const [linkTargetId, setLinkTargetId] = React.useState("");
+  const [linkRelation, setLinkRelation] = React.useState<ConceptRelation>("prerequisite");
 
   React.useEffect(() => {
     if (open) {
@@ -79,12 +99,27 @@ export function KnowledgeGraphDialog({
     }
   }, [open, initialScope, activeTrackId]);
 
+  const baseNodes = React.useMemo(
+    () =>
+      scope === "track" && activeTrackId
+        ? graph.nodes.filter((n) => n.trackIds.includes(activeTrackId))
+        : graph.nodes,
+    [graph.nodes, scope, activeTrackId],
+  );
+
+  const dueConcepts = React.useMemo(() => {
+    const due = getDueConcepts(graph);
+    const inScope = new Set(baseNodes.map((n) => n.id));
+    return due.filter((n) => inScope.has(n.id));
+  }, [graph, baseNodes]);
+
+  const dueIdSet = React.useMemo(() => new Set(dueConcepts.map((n) => n.id)), [dueConcepts]);
+
   const scopedNodes = React.useMemo(() => {
-    let list = graph.nodes;
-    if (scope === "track" && activeTrackId) {
-      list = list.filter((n) => n.trackIds.includes(activeTrackId));
-    }
-    if (masteryFilter !== "all") {
+    let list = baseNodes;
+    if (masteryFilter === "due") {
+      list = list.filter((n) => dueIdSet.has(n.id));
+    } else if (masteryFilter !== "all") {
       list = list.filter((n) => n.mastery === masteryFilter);
     }
     const q = query.trim().toLowerCase();
@@ -94,7 +129,7 @@ export function KnowledgeGraphDialog({
       );
     }
     return list;
-  }, [graph.nodes, scope, activeTrackId, masteryFilter, query]);
+  }, [baseNodes, masteryFilter, dueIdSet, query]);
 
   const scopedEdges = React.useMemo(() => {
     if (scope === "track" && activeTrackId) {
@@ -103,13 +138,89 @@ export function KnowledgeGraphDialog({
     return graph.edges;
   }, [graph.edges, scope, activeTrackId]);
 
+  const nodeById = React.useMemo(() => {
+    const map = new Map<string, ConceptNode>();
+    for (const n of graph.nodes) map.set(n.id, n);
+    return map;
+  }, [graph.nodes]);
+
   const selectedNode: ConceptNode | null = React.useMemo(() => {
     if (selectedId) {
-      const found = scopedNodes.find((n) => n.id === selectedId);
+      const found = scopedNodes.find((n) => n.id === selectedId) ?? nodeById.get(selectedId);
       if (found) return found;
     }
     return scopedNodes[0] ?? null;
-  }, [scopedNodes, selectedId]);
+  }, [scopedNodes, selectedId, nodeById]);
+
+  const neighborhoodIds = React.useMemo(() => {
+    if (!selectedNode) return null;
+    const ids = new Set<string>([selectedNode.id]);
+    for (const edge of scopedEdges) {
+      if (edge.source === selectedNode.id) ids.add(edge.target);
+      if (edge.target === selectedNode.id) ids.add(edge.source);
+    }
+    return ids;
+  }, [selectedNode, scopedEdges]);
+
+  const visibleNodes = React.useMemo(() => {
+    if (graphView !== "neighborhood" || !neighborhoodIds) return scopedNodes;
+    return scopedNodes.filter((node) => neighborhoodIds.has(node.id));
+  }, [graphView, neighborhoodIds, scopedNodes]);
+
+  const visibleEdges = React.useMemo(() => {
+    if (graphView !== "neighborhood" || !neighborhoodIds) return scopedEdges;
+    return scopedEdges.filter(
+      (edge) => neighborhoodIds.has(edge.source) && neighborhoodIds.has(edge.target),
+    );
+  }, [graphView, neighborhoodIds, scopedEdges]);
+
+  const selectedLinks = React.useMemo(() => {
+    if (!selectedNode) return { incoming: [] as Array<{ node: ConceptNode; relation: ConceptRelation }>, outgoing: [] as Array<{ node: ConceptNode; relation: ConceptRelation }> };
+    const incoming: Array<{ node: ConceptNode; relation: ConceptRelation }> = [];
+    const outgoing: Array<{ node: ConceptNode; relation: ConceptRelation }> = [];
+    for (const edge of scopedEdges) {
+      if (edge.target === selectedNode.id) {
+        const src = nodeById.get(edge.source);
+        if (src) incoming.push({ node: src, relation: edge.relation });
+      }
+      if (edge.source === selectedNode.id) {
+        const dst = nodeById.get(edge.target);
+        if (dst) outgoing.push({ node: dst, relation: edge.relation });
+      }
+    }
+    return { incoming, outgoing };
+  }, [selectedNode, scopedEdges, nodeById]);
+
+  // Prioritized study queue: Gaps → Due for review → Unblocked next steps → Rest.
+  const studyQueue = React.useMemo(() => {
+    const prereqMap = new Map<string, string[]>();
+    for (const edge of scopedEdges) {
+      if (edge.relation === "prerequisite") {
+        const list = prereqMap.get(edge.target) ?? [];
+        list.push(edge.source);
+        prereqMap.set(edge.target, list);
+      }
+    }
+    const score = (node: ConceptNode): { rank: number; reason: string } => {
+      if (node.mastery === "gap") return { rank: 0, reason: "Gap to resolve" };
+      if (dueIdSet.has(node.id)) return { rank: 1, reason: "Due for active recall" };
+      if (node.mastery === "introduced") {
+        const prereqs = prereqMap.get(node.id) ?? [];
+        const allPrereqsReady = prereqs.every((pid) => {
+          const p = nodeById.get(pid);
+          return p && (p.mastery === "practiced" || p.mastery === "mastered");
+        });
+        return allPrereqsReady
+          ? { rank: 2, reason: prereqs.length ? "Prerequisites ready" : "Ready to practice" }
+          : { rank: 3, reason: "Has unmastered prerequisites" };
+      }
+      if (node.mastery === "practiced") return { rank: 4, reason: "Ready for transfer check" };
+      return { rank: 5, reason: "Mastered" };
+    };
+    return scopedNodes
+      .map((node) => ({ node, ...score(node) }))
+      .sort((a, b) => a.rank - b.rank || b.node.updatedAt.localeCompare(a.node.updatedAt));
+  }, [scopedNodes, scopedEdges, dueIdSet, nodeById]);
 
   const setNodeMastery = (id: string, mastery: MasteryLevel) => {
     onUpdateGraph({
@@ -165,25 +276,57 @@ export function KnowledgeGraphDialog({
     setAddingOpen(false);
   };
 
+  const handleAddEdge = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedNode || !linkTargetId || linkTargetId === selectedNode.id) return;
+    const now = new Date().toISOString();
+    const alreadyExists = graph.edges.some(
+      (edge) =>
+        edge.source === selectedNode.id &&
+        edge.target === linkTargetId &&
+        edge.relation === linkRelation,
+    );
+    if (!alreadyExists) {
+      onUpdateGraph({
+        ...graph,
+        updatedAt: now,
+        edges: [
+          ...graph.edges,
+          {
+            source: selectedNode.id,
+            target: linkTargetId,
+            relation: linkRelation,
+            trackIds: activeTrackId ? [activeTrackId] : [],
+            weight: 1,
+          },
+        ],
+      });
+    }
+    setLinkTargetId("");
+    setLinkingOpen(false);
+  };
+
   const counts = React.useMemo(() => {
-    const base =
-      scope === "track" && activeTrackId
-        ? graph.nodes.filter((n) => n.trackIds.includes(activeTrackId))
-        : graph.nodes;
     return {
-      total: base.length,
-      mastered: base.filter((n) => n.mastery === "mastered").length,
-      practiced: base.filter((n) => n.mastery === "practiced").length,
-      introduced: base.filter((n) => n.mastery === "introduced").length,
-      gap: base.filter((n) => n.mastery === "gap").length,
+      total: baseNodes.length,
+      mastered: baseNodes.filter((n) => n.mastery === "mastered").length,
+      practiced: baseNodes.filter((n) => n.mastery === "practiced").length,
+      introduced: baseNodes.filter((n) => n.mastery === "introduced").length,
+      gap: baseNodes.filter((n) => n.mastery === "gap").length,
+      due: dueConcepts.length,
     };
-  }, [graph.nodes, scope, activeTrackId]);
+  }, [baseNodes, dueConcepts.length]);
+
+  const linkableNodes = React.useMemo(
+    () => baseNodes.filter((n) => n.id !== selectedNode?.id),
+    [baseNodes, selectedNode],
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex h-[min(740px,88vh)] max-w-[1060px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1060px]"
+        className="flex h-[min(760px,88vh)] max-w-[1080px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1080px]"
       >
         <DialogHeader className="shrink-0 border-b border-line px-5 py-3.5 pr-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -196,11 +339,31 @@ export function KnowledgeGraphDialog({
                 </span>
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
-                Concepts grow automatically from your study turns and promote as you practice or pass quizzes.
+                Track prerequisites, spot memory gaps, and launch targeted recall or teach-back drills.
               </DialogDescription>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {counts.due > 0 && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="accent"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onStudyConcept(
+                      "quiz",
+                      `/quiz Help me review these due concepts from memory: ${JSON.stringify(
+                        dueConcepts.slice(0, 5).map((n) => n.label),
+                      )}. Ask one question at a time and test transfer to a new example.`,
+                    );
+                  }}
+                >
+                  <Clock3 className="h-3 w-3" />
+                  Review {counts.due} due
+                </Button>
+              )}
+
               {activeTrackId && (
                 <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
                   <button
@@ -235,7 +398,7 @@ export function KnowledgeGraphDialog({
                   type="button"
                   onClick={() => setViewMode("2d")}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded px-2.5 py-1 transition-colors",
+                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
                     viewMode === "2d"
                       ? "bg-panel-2 font-medium text-ink"
                       : "text-dim hover:text-ink",
@@ -248,7 +411,7 @@ export function KnowledgeGraphDialog({
                   type="button"
                   onClick={() => setViewMode("3d")}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded px-2.5 py-1 transition-colors",
+                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
                     viewMode === "3d"
                       ? "bg-panel-2 font-medium text-ink"
                       : "text-dim hover:text-ink",
@@ -257,42 +420,117 @@ export function KnowledgeGraphDialog({
                   <Box className="h-3 w-3" />
                   3D
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("queue")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                    viewMode === "queue"
+                      ? "bg-panel-2 font-medium text-ink"
+                      : "text-dim hover:text-ink",
+                  )}
+                >
+                  <ListChecks className="h-3 w-3" />
+                  Study queue
+                </button>
               </div>
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1">
-              {(["all", ...MASTERY_ORDER] as const).map((level) => {
-                const active = masteryFilter === level;
-                const count = level === "all" ? counts.total : counts[level];
+          {/* Mastery progress bar */}
+          {counts.total > 0 && (
+            <div
+              className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-canvas"
+              aria-hidden
+            >
+              {MASTERY_ORDER.map((lvl) => {
+                const pct = (counts[lvl] / counts.total) * 100;
+                if (pct <= 0) return null;
                 return (
-                  <button
-                    key={level}
-                    type="button"
-                    onClick={() => setMasteryFilter(level)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors",
-                      active
-                        ? "border-brand bg-brand-soft font-medium text-ink"
-                        : "border-line bg-canvas text-dim hover:text-ink",
-                    )}
-                  >
-                    {level !== "all" && (
-                      <span
-                        aria-hidden
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: MASTERY_COLORS[level] }}
-                      />
-                    )}
-                    <span>{level === "all" ? "All" : MASTERY_LABELS[level]}</span>
-                    <span className="font-mono text-[10px] opacity-75">{count}</span>
-                  </button>
+                  <div
+                    key={lvl}
+                    style={{ width: `${pct}%`, backgroundColor: MASTERY_COLORS[lvl] }}
+                    title={`${MASTERY_LABELS[lvl]}: ${counts[lvl]}`}
+                  />
                 );
               })}
             </div>
+          )}
 
-            <div className="flex items-center gap-2">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {(["all", ...(counts.due > 0 ? (["due"] as const) : []), ...MASTERY_ORDER] as const).map(
+                (level) => {
+                  const active = masteryFilter === level;
+                  const count =
+                    level === "all"
+                      ? counts.total
+                      : level === "due"
+                        ? counts.due
+                        : counts[level];
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setMasteryFilter(level)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors",
+                        active
+                          ? "border-brand bg-brand-soft font-medium text-ink"
+                          : "border-line bg-canvas text-dim hover:text-ink",
+                      )}
+                    >
+                      {level === "due" ? (
+                        <Clock3 className="h-2.5 w-2.5 text-brand" aria-hidden />
+                      ) : level !== "all" ? (
+                        <span
+                          aria-hidden
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MASTERY_COLORS[level] }}
+                        />
+                      ) : null}
+                      <span>
+                        {level === "all" ? "All" : level === "due" ? "Due" : MASTERY_LABELS[level]}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-80">{count}</span>
+                    </button>
+                  );
+                },
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {viewMode !== "queue" && (
+                <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setGraphView("all")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none",
+                      graphView === "all"
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                    title="Show every concept in scope"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGraphView("neighborhood")}
+                    disabled={!selectedNode}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none disabled:opacity-40",
+                      graphView === "neighborhood"
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                    title="Focus selected concept and its 1-hop prerequisites/dependents"
+                  >
+                    Neighborhood
+                  </button>
+                </div>
+              )}
               <div className="relative w-44">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" />
                 <Input
@@ -328,7 +566,7 @@ export function KnowledgeGraphDialog({
               <Input
                 value={newSummary}
                 onChange={(e) => setNewSummary(e.target.value)}
-                placeholder="One-line summary (optional)"
+                placeholder="One-line invariant or summary (optional)"
                 className="h-7 flex-[1.5] border-line bg-panel text-xs text-ink"
               />
               <Button type="submit" size="xs" variant="accent">
@@ -338,8 +576,8 @@ export function KnowledgeGraphDialog({
           )}
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_290px]">
-          <div className="relative min-h-[280px] border-b border-line md:border-r md:border-b-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_310px]">
+          <div className="relative min-h-[280px] overflow-hidden border-b border-line md:border-r md:border-b-0">
             {scopedNodes.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <Network className="h-7 w-7 text-dim/60" />
@@ -353,12 +591,85 @@ export function KnowledgeGraphDialog({
                   add one manually above.
                 </p>
               </div>
+            ) : viewMode === "queue" ? (
+              <div className="h-full overflow-y-auto bg-canvas p-4">
+                <div className="space-y-2">
+                  {studyQueue.map(({ node, reason }) => {
+                    const isSelected = selectedNode?.id === node.id;
+                    return (
+                      <div
+                        key={node.id}
+                        onClick={() => setSelectedId(node.id)}
+                        className={cn(
+                          "flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                          isSelected
+                            ? "border-brand bg-brand-soft/45"
+                            : "border-line bg-panel hover:border-line-strong",
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                            />
+                            <span className="truncate text-[13px] font-medium text-ink">
+                              {node.label}
+                            </span>
+                            <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-dim">
+                              {reason}
+                            </span>
+                          </div>
+                          {node.summary && (
+                            <p className="mt-1 line-clamp-1 text-[11.5px] text-dim">
+                              {node.summary}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenChange(false);
+                              onStudyConcept(
+                                "quiz",
+                                `/quiz Test my understanding of ${node.label} with a prediction and transfer question.`,
+                              );
+                            }}
+                          >
+                            Quiz
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenChange(false);
+                              onStudyConcept(
+                                "feynman",
+                                `/feynman Let me explain ${node.label} in plain words and probe my mental model.`,
+                              );
+                            }}
+                          >
+                            Teach-back
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             ) : (
               <KnowledgeGraphCanvas
-                nodes={scopedNodes}
-                edges={scopedEdges}
+                nodes={visibleNodes}
+                edges={visibleEdges}
                 mode={viewMode}
                 selectedId={selectedNode?.id ?? null}
+                dueIds={dueIdSet}
                 onSelectNode={setSelectedId}
               />
             )}
@@ -371,18 +682,27 @@ export function KnowledgeGraphDialog({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-[14px] font-semibold text-ink">{selectedNode.label}</h3>
-                    <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-dim">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: MASTERY_COLORS[selectedNode.mastery] }}
-                      />
-                      <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-dim">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: MASTERY_COLORS[selectedNode.mastery] }}
+                        />
+                        <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
+                      </span>
+                      {dueIdSet.has(selectedNode.id) && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 text-[10px] font-medium text-ink">
+                          <Clock3 className="h-2.5 w-2.5 text-brand" />
+                          Due for review
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => deleteNode(selectedNode.id)}
                     title="Delete concept"
+                    aria-label={`Delete ${selectedNode.label}`}
                     className="rounded p-1 text-dim transition-colors hover:bg-danger/10 hover:text-danger"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -458,7 +778,127 @@ export function KnowledgeGraphDialog({
                     >
                       Feynman teach-back
                     </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onStudyConcept(
+                          "explain",
+                          `/explain Walk me through ${selectedNode.label} from first principles with one concrete example.`,
+                        );
+                      }}
+                      className="w-full justify-start text-xs"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Explain from first principles
+                    </Button>
                   </div>
+                </div>
+
+                {/* Connected concepts & prerequisite linking */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
+                      Connections ({selectedLinks.incoming.length + selectedLinks.outgoing.length})
+                    </span>
+                    {linkableNodes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setLinkingOpen((o) => !o)}
+                        className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        <span>{linkingOpen ? "Cancel" : "Link"}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {linkingOpen && linkableNodes.length > 0 && (
+                    <form
+                      onSubmit={handleAddEdge}
+                      className="space-y-1.5 rounded-md border border-line bg-canvas p-2"
+                    >
+                      <select
+                        aria-label="Relation type"
+                        value={linkRelation}
+                        onChange={(e) => setLinkRelation(e.target.value as ConceptRelation)}
+                        className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
+                      >
+                        {(Object.keys(RELATION_LABELS) as ConceptRelation[]).map((rel) => (
+                          <option key={rel} value={rel}>
+                            {RELATION_LABELS[rel]}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Target concept"
+                        value={linkTargetId}
+                        onChange={(e) => setLinkTargetId(e.target.value)}
+                        className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
+                      >
+                        <option value="">Choose concept…</option>
+                        {linkableNodes.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.label}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="submit"
+                        size="xs"
+                        variant="accent"
+                        disabled={!linkTargetId}
+                        className="w-full"
+                      >
+                        Add link
+                      </Button>
+                    </form>
+                  )}
+
+                  {(selectedLinks.incoming.length > 0 || selectedLinks.outgoing.length > 0) && (
+                    <div className="space-y-1">
+                      {selectedLinks.incoming.map(({ node, relation }) => (
+                        <button
+                          key={`in-${node.id}-${relation}`}
+                          type="button"
+                          onClick={() => setSelectedId(node.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                            />
+                            <span className="truncate">{node.label}</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] text-dim">
+                            {relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →
+                          </span>
+                        </button>
+                      ))}
+                      {selectedLinks.outgoing.map(({ node, relation }) => (
+                        <button
+                          key={`out-${node.id}-${relation}`}
+                          type="button"
+                          onClick={() => setSelectedId(node.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
+                            />
+                            <span className="truncate">{node.label}</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] text-dim">
+                            → {relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {selectedNode.evidence.length > 0 && (
@@ -479,7 +919,14 @@ export function KnowledgeGraphDialog({
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
                           >
-                            <span className="truncate">{sess?.title || ev.trackId}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate">{sess?.title || ev.trackId}</span>
+                              {ev.outcome && ev.note && (
+                                <span className="mt-0.5 block text-[10.5px] text-dim">
+                                  {ev.note}
+                                </span>
+                              )}
+                            </span>
                             <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-dim">
                               /{ev.mode}
                               <ArrowUpRight className="h-3 w-3" />
@@ -492,7 +939,9 @@ export function KnowledgeGraphDialog({
                 )}
               </div>
             ) : (
-              <p className="text-[12px] text-dim">Select a node to inspect mastery and jump to its turns.</p>
+              <p className="text-[12px] text-dim">
+                Select a concept to inspect mastery, prerequisites, and launch a drill.
+              </p>
             )}
           </aside>
         </div>

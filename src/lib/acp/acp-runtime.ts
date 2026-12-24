@@ -1,151 +1,30 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { getLocalDatabase } from "@/lib/local-db";
+import { configuredMcpServers } from "./mcp-config";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import readline from "node:readline";
 import { resolveAcpBinary } from "./binaries";
+import { getAcpAgentConfig } from "./registry";
+import { AcpRpcError } from "./errors";
+import { cancelPendingPermissionsForSession, waitForPermissionDecision } from "./permission-broker";
+import type { LivePermissionOption } from "./permission-broker";
 import {
-  ACP_AGENTS,
   type AcpAgentId,
   type AcpAttachment,
   type AcpConfigOption,
   type AcpSessionInfo,
   type AcpSessionMode,
-  type JsonRpcRequest,
   type JsonRpcResponse,
-  type UsageSnapshot,
 } from "./protocol";
+import { AcpSessionManager, type SessionRequest } from "./session-manager";
+import { AcpStdioTransport } from "./transport";
+import { parseAcpUsagePayload } from "./usage-parser";
+import { parseAcpV2ToolEvent } from "./v2-events";
+import type { AcpProviderHooks, LiveAcpCallbacks, LiveToolEvent } from "./provider-hooks";
 
-export interface LiveToolEvent {
-  id: string;
-  title: string;
-  kind?: string;
-  status: "running" | "done" | "error";
-  detail?: string;
-}
-
-export interface LivePermissionOption {
-  optionId: string;
-  kind?: string;
-  name: string;
-}
-
-export interface LivePermissionRequest {
-  requestId: string;
-  sessionId?: string;
-  title: string;
-  description?: string;
-  toolKind?: string;
-  options: LivePermissionOption[];
-}
-
-export interface LiveAcpCallbacks {
-  onWire: (direction: "out" | "in", payload: unknown) => void;
-  onThinking: (text: string) => void;
-  onTextDelta: (chunk: string) => void;
-  onToolEvent: (event: LiveToolEvent) => void;
-  onPermissionRequest?: (request: LivePermissionRequest) => void;
-  onSession?: (info: AcpSessionInfo) => void;
-  onUsage?: (usage: Partial<UsageSnapshot>) => void;
-  onDone: () => void;
-  onError: (message: string) => void;
-}
-
-export interface AcpProviderHooks {
-  /** Extra environment variables passed to the spawned ACP child process */
-  env?: Record<string, string>;
-  /** Extra _meta sent inside initialize.params.clientCapabilities */
-  clientCapabilitiesMeta?: Record<string, unknown>;
-  /** Always explicitly apply selected model on each turn (e.g. Copilot CLI) */
-  alwaysSetModel?: boolean;
-  /** Return true when a session/prompt error means the runtime lost its session and should restart */
-  shouldRestartAfterError?: (err: AcpRpcError) => boolean;
-  /** Optional provider-specific normalization for tool_call / tool_call_update */
-  normalizeToolEvent?: (update: Record<string, unknown>, base: LiveToolEvent) => LiveToolEvent;
-}
-
-export class AcpRpcError extends Error {
-  code?: number;
-  method: string;
-  data?: unknown;
-
-  constructor(method: string, message: string, code?: number, data?: unknown) {
-    super(message);
-    this.name = "AcpRpcError";
-    this.method = method;
-    this.code = code;
-    this.data = data;
-  }
-}
-
-type PendingRequest = {
-  resolve: (msg: JsonRpcResponse) => void;
-  reject: (err: Error) => void;
-  method: string;
-};
-
-interface TrackSessionEntry {
-  sessionId: string;
-  info: AcpSessionInfo;
-}
-
-function num(v: unknown): number | undefined {
-  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
-}
-
-function parseAcpUsagePayload(raw: Record<string, unknown>): Partial<UsageSnapshot> | null {
-  const usage = (
-    typeof raw.usage === "object" && raw.usage ? raw.usage : raw
-  ) as Record<string, unknown>;
-  const costObj =
-    typeof raw.cost === "object" && raw.cost
-      ? (raw.cost as Record<string, unknown>)
-      : typeof usage.cost === "object" && usage.cost
-        ? (usage.cost as Record<string, unknown>)
-        : undefined;
-
-  const inputTokens = num(usage.inputTokens) ?? num(usage.input_tokens) ?? num(usage.promptTokens);
-  const outputTokens =
-    num(usage.outputTokens) ?? num(usage.output_tokens) ?? num(usage.completionTokens);
-  const reasoningTokens =
-    num(usage.thoughtTokens) ?? num(usage.reasoningTokens) ?? num(usage.reasoning_tokens);
-  const cachedReadTokens =
-    num(usage.cachedReadTokens) ?? num(usage.cacheReadTokens) ?? num(usage.cached_read_tokens);
-  const totalTokens = num(usage.totalTokens) ?? num(usage.total_tokens);
-  const contextUsed = num(raw.used) ?? num(usage.used) ?? totalTokens;
-  const contextLimit =
-    num(raw.size) ?? num(usage.size) ?? num(raw.limit) ?? num(usage.contextWindow);
-  const costUsd =
-    num(costObj?.amount) ??
-    num(raw.costUsd) ??
-    (typeof raw.cost === "number" ? raw.cost : undefined) ??
-    (typeof usage.cost === "number" ? usage.cost : undefined);
-  const currency = typeof costObj?.currency === "string" ? costObj.currency : undefined;
-
-  if (
-    inputTokens === undefined &&
-    outputTokens === undefined &&
-    totalTokens === undefined &&
-    contextUsed === undefined &&
-    contextLimit === undefined &&
-    costUsd === undefined
-  ) {
-    return null;
-  }
-
-  return {
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {}),
-    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
-    ...(cachedReadTokens !== undefined ? { cachedReadTokens } : {}),
-    ...(totalTokens !== undefined ? { totalTokens } : {}),
-    ...(contextUsed !== undefined ? { contextUsed } : {}),
-    ...(contextLimit !== undefined ? { contextLimit } : {}),
-    ...(costUsd !== undefined ? { costUsd } : {}),
-    ...(currency ? { currency } : {}),
-    estimated: false,
-  };
-}
+export { AcpRpcError };
+export { resolveAcpPermissionRequest } from "./permission-broker";
+export type { AcpProviderHooks, LiveAcpCallbacks, LiveToolEvent };
 
 function normalizeToolStatus(status: unknown): "running" | "done" | "error" {
   const s = String(status || "pending").toLowerCase();
@@ -154,130 +33,62 @@ function normalizeToolStatus(status: unknown): "running" | "done" | "error" {
   return "running";
 }
 
-function findModeId(
-  sessionMode: AcpSessionMode,
-  modes: { id: string; name: string }[],
-): string | undefined {
-  const pick = (patterns: RegExp[]) => {
-    for (const pattern of patterns) {
-      const found = modes.find((m) => pattern.test(m.id) || pattern.test(m.name));
-      if (found) return found.id;
-    }
-    return undefined;
-  };
-  if (sessionMode === "plan") return pick([/plan/i]);
-  if (sessionMode === "accept-edits") {
-    return (
-      pick([/accept[-_ ]?edits/i, /#autopilot/i, /autopilot/i, /\bauto\b/i]) ??
-      pick([/default/i, /#agent/i, /\bbuild\b/i])
-    );
-  }
-  return pick([/\bdefault\b/i, /#agent/i, /\bbuild\b/i]);
-}
-
-function findModeConfigValue(
-  sessionMode: AcpSessionMode,
-  options: { value: string; name: string }[],
-): string | undefined {
-  const pick = (patterns: RegExp[]) => {
-    for (const pattern of patterns) {
-      const found = options.find((o) => pattern.test(o.value) || pattern.test(o.name));
-      if (found) return found.value;
-    }
-    return undefined;
-  };
-  if (sessionMode === "plan") return pick([/plan/i]);
-  if (sessionMode === "accept-edits") {
-    return (
-      pick([/accept[-_ ]?edits/i, /#autopilot/i, /autopilot/i, /\bauto\b/i]) ??
-      pick([/default/i, /#agent/i, /\bbuild\b/i])
-    );
-  }
-  return pick([/\bdefault\b/i, /#agent/i, /\bbuild\b/i]);
-}
-
 /**
- * Persistent stdio ACP process manager for a single (agentId, cwd) pair.
- * Reuses the child process and keeps per-track sessionIds alive across turns.
+ * Persistent stdio ACP runtime for a single (agentId, cwd) pair. Delegates
+ * process framing to AcpStdioTransport, session state to AcpSessionManager,
+ * permissions to the permission broker, and usage parsing to usage-parser.
  */
 export class PersistentAcpRuntime {
   readonly agentId: AcpAgentId;
   readonly cwd: string;
   private readonly hooks: AcpProviderHooks;
-  private child: ChildProcessWithoutNullStreams | null = null;
+  private readonly transport: AcpStdioTransport;
+  private readonly sessions = new AcpSessionManager();
+  private canLoadSession = false;
+  private mcpServers: ReturnType<typeof configuredMcpServers> = [];
   private initPromise: Promise<void> | null = null;
-  private nextId = 1;
-  private pending = new Map<number, PendingRequest>();
-  private sessionsByTrack = new Map<string, TrackSessionEntry>();
-  private trackBySessionId = new Map<string, string>();
-  private primedSessionIds = new Set<string>();
-  private activeCallbacks = new Map<string, LiveAcpCallbacks>();
   private activeTracks = new Set<string>();
-  private lastKnownSessionInfo: AcpSessionInfo | null = null;
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
 
   constructor(agentId: AcpAgentId, cwd: string, hooks: AcpProviderHooks = {}) {
     this.agentId = agentId;
     this.cwd = cwd;
     this.hooks = hooks;
+    this.transport = new AcpStdioTransport({
+      onWire: (direction, payload) => this.emitWire(direction, payload),
+      onNotification: (msg) => {
+        if (msg.method === "session/update" && msg.params) {
+          this.handleSessionUpdate(msg.params as Record<string, unknown>);
+        }
+      },
+      onServerRequest: (msg) => {
+        void this.handleServerRequest(msg);
+      },
+      onProcessClosed: () => {
+        this.resetState();
+      },
+    });
+  }
+
+  private readonly sendRequest: SessionRequest = (method, params, timeoutMs) =>
+    this.transport.request(method, params, timeoutMs);
+
+  private normalizeInfo(info: AcpSessionInfo): AcpSessionInfo {
+    return this.hooks.normalizeSessionInfo ? this.hooks.normalizeSessionInfo(info) : info;
   }
 
   private emitWire(direction: "out" | "in", payload: unknown) {
+    const message = payload as { method?: string; params?: Record<string, unknown> } | null;
+    const inspected = message?.method === "session/new" && message.params?.mcpServers
+      ? { ...message, params: { ...message.params, mcpServers: "[omitted]" } }
+      : payload;
     for (const listener of this.wireListeners) {
       try {
-        listener(direction, payload);
+        listener(direction, inspected);
       } catch {
         // ignore
       }
     }
-  }
-
-  private isAlive(): boolean {
-    return this.child !== null && this.child.exitCode === null && !this.child.killed;
-  }
-
-  private writeRaw(payload: unknown) {
-    if (!this.isAlive() || !this.child) return;
-    try {
-      this.child.stdin.write(JSON.stringify(payload) + "\n");
-    } catch {
-      // process already gone
-    }
-  }
-
-  private sendNotification(method: string, params?: Record<string, unknown>) {
-    const msg = { jsonrpc: "2.0" as const, method, params };
-    this.emitWire("out", msg);
-    this.writeRaw(msg);
-  }
-
-  private sendRequest(
-    method: string,
-    params?: Record<string, unknown>,
-    timeoutMs = 30_000,
-  ): Promise<JsonRpcResponse> {
-    const id = this.nextId++;
-    const req: JsonRpcRequest = { jsonrpc: "2.0", id, method, params };
-    this.emitWire("out", req);
-    this.writeRaw(req);
-    return new Promise<JsonRpcResponse>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (!this.pending.has(id)) return;
-        this.pending.delete(id);
-        reject(new AcpRpcError(method, `ACP request "${method}" timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      this.pending.set(id, {
-        method,
-        resolve: (msg) => {
-          clearTimeout(timer);
-          resolve(msg);
-        },
-        reject: (err) => {
-          clearTimeout(timer);
-          reject(err);
-        },
-      });
-    });
   }
 
   private async handleServerRequest(msg: JsonRpcResponse) {
@@ -307,9 +118,7 @@ export class PersistentAcpRuntime {
               ? params.description
               : undefined;
 
-        const cb =
-          (sid && this.activeCallbacks.get(sid)) ||
-          (this.activeCallbacks.size === 1 ? Array.from(this.activeCallbacks.values())[0] : undefined);
+        const cb = this.sessions.resolveCallbacks(sid);
 
         let chosenOptionId: string | null = null;
         if (cb?.onPermissionRequest && options.length > 0) {
@@ -329,9 +138,7 @@ export class PersistentAcpRuntime {
         const result = chosenOptionId
           ? { outcome: { outcome: "selected", optionId: chosenOptionId } }
           : { outcome: { outcome: "cancelled" } };
-        const resp = { jsonrpc: "2.0", id, result };
-        this.emitWire("out", resp);
-        this.writeRaw(resp);
+        this.transport.sendResponse(id, { result });
         return;
       }
       if (method === "fs/read_text_file") {
@@ -346,29 +153,19 @@ export class PersistentAcpRuntime {
         const start = typeof params.line === "number" ? Math.max(0, params.line - 1) : 0;
         const limit = typeof params.limit === "number" ? params.limit : lines.length;
         const sliced = lines.slice(start, start + limit).join("\n");
-        const resp = { jsonrpc: "2.0", id, result: { content: sliced } };
-        this.emitWire("out", resp);
-        this.writeRaw(resp);
+        this.transport.sendResponse(id, { result: { content: sliced } });
         return;
       }
-      const resp = {
-        jsonrpc: "2.0",
-        id,
+      this.transport.sendResponse(id, {
         error: { code: -32601, message: `Client method not supported: ${method}` },
-      };
-      this.emitWire("out", resp);
-      this.writeRaw(resp);
+      });
     } catch (err) {
-      const resp = {
-        jsonrpc: "2.0",
-        id,
+      this.transport.sendResponse(id, {
         error: {
           code: -32000,
           message: err instanceof Error ? err.message : "Client method failed",
         },
-      };
-      this.emitWire("out", resp);
-      this.writeRaw(resp);
+      });
     }
   }
 
@@ -377,44 +174,35 @@ export class PersistentAcpRuntime {
     const update = (params.update ?? params) as Record<string, unknown>;
     const kind = String(update.sessionUpdate || update.type || update.kind || "");
 
-    const trackId = this.trackBySessionId.get(sid);
-    const cb =
-      (sid && this.activeCallbacks.get(sid)) ||
-      (this.activeCallbacks.size === 1 ? Array.from(this.activeCallbacks.values())[0] : undefined);
-
     if (kind === "config_option_update" && Array.isArray(update.configOptions)) {
-      const configOptions = update.configOptions as AcpConfigOption[];
-      if (trackId) {
-        const entry = this.sessionsByTrack.get(trackId);
-        if (entry) {
-          entry.info = { ...entry.info, configOptions };
-          this.lastKnownSessionInfo = entry.info;
-          cb?.onSession?.(entry.info);
-        }
-      } else if (this.lastKnownSessionInfo) {
-        this.lastKnownSessionInfo = { ...this.lastKnownSessionInfo, configOptions };
-        cb?.onSession?.(this.lastKnownSessionInfo);
-      }
+      this.sessions.handleConfigOptionUpdate(sid, update.configOptions as AcpConfigOption[]);
       return;
     }
 
     if (kind === "current_mode_update" && typeof update.currentModeId === "string") {
-      if (trackId) {
-        const entry = this.sessionsByTrack.get(trackId);
-        if (entry) {
-          entry.info = { ...entry.info, currentModeId: update.currentModeId };
-          this.lastKnownSessionInfo = entry.info;
-          cb?.onSession?.(entry.info);
-        }
-      }
+      this.sessions.handleCurrentModeUpdate(sid, update.currentModeId);
       return;
     }
 
+    const cb = this.sessions.resolveCallbacks(sid);
     if (!cb) return;
 
     if (kind === "usage_update") {
       const parsed = parseAcpUsagePayload(update);
       if (parsed) cb.onUsage?.(parsed);
+      return;
+    }
+
+    // ACP v2 lifecycle events (subagents, background shells, terminals).
+    const v2Event = parseAcpV2ToolEvent(
+      update,
+      `v2-${crypto.randomUUID().slice(0, 8)}`,
+    );
+    if (v2Event) {
+      const normalized = this.hooks.normalizeToolEvent
+        ? this.hooks.normalizeToolEvent(update, v2Event)
+        : v2Event;
+      cb.onToolEvent(normalized);
       return;
     }
 
@@ -430,7 +218,7 @@ export class PersistentAcpRuntime {
       return;
     }
     if (kind === "tool_call" || kind === "tool_call_update") {
-      const id = String(update.toolCallId || update.id || `tool-${this.nextId++}`);
+      const id = String(update.toolCallId || update.id || `tool-${crypto.randomUUID().slice(0, 8)}`);
       const title = String(update.title || update.kind || update.toolCallId || "tool");
       const kindLabel = String(update.kind || "tool");
       const status = normalizeToolStatus(update.status);
@@ -448,20 +236,14 @@ export class PersistentAcpRuntime {
     }
   }
 
-  private resetState(reason: string) {
-    for (const [, p] of this.pending) {
-      p.reject(new AcpRpcError(p.method, reason));
-    }
-    this.pending.clear();
-    for (const sid of this.trackBySessionId.keys()) {
+  private resetState(reason?: string) {
+    const sessionIds = this.sessions.sessionIds();
+    for (const sid of sessionIds) {
       cancelPendingPermissionsForSession(sid);
     }
-    this.sessionsByTrack.clear();
-    this.trackBySessionId.clear();
-    this.primedSessionIds.clear();
-    this.lastKnownSessionInfo = null;
+    this.sessions.resetAll();
     this.initPromise = null;
-    this.child = null;
+    if (reason) this.transport.rejectAllPending(reason);
   }
 
   async ensureStarted(): Promise<void> {
@@ -470,7 +252,7 @@ export class PersistentAcpRuntime {
     }
 
     const startPromise = (async () => {
-      const cfg = ACP_AGENTS[this.agentId];
+      const cfg = getAcpAgentConfig(this.agentId);
       const resolved = await resolveAcpBinary(this.agentId);
       if (!resolved.installed) {
         throw new Error(
@@ -478,72 +260,16 @@ export class PersistentAcpRuntime {
         );
       }
 
-      if (this.isAlive()) return;
+      if (this.transport.isAlive()) return;
 
-      const child = spawn(resolved.bin, cfg.args, {
+      const agentEnvironment = { ...process.env, ...this.hooks.env, ...cfg.env };
+      delete agentEnvironment.MELLON_ACP_MCP_BEARER_TOKEN;
+      delete agentEnvironment.MELLON_SESSION_TOKEN;
+      this.transport.start({
+        bin: resolved.bin,
+        args: [...(resolved.prefixArgs ?? []), ...cfg.args],
         cwd: this.cwd,
-        env: { ...process.env, ...(this.hooks.env ?? {}) },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      this.child = child;
-
-      child.stderr.on("data", (chunk: Buffer) => {
-        const text = chunk.toString("utf8").trim();
-        if (text) this.emitWire("in", { stderr: text.slice(0, 4000) });
-      });
-
-      const rl = readline.createInterface({ input: child.stdout });
-      rl.on("line", (line) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        let msg: JsonRpcResponse;
-        try {
-          msg = JSON.parse(trimmed) as JsonRpcResponse;
-        } catch {
-          this.emitWire("in", { raw: trimmed.slice(0, 4000) });
-          return;
-        }
-
-        this.emitWire("in", msg);
-
-        if (msg.method && msg.id !== undefined) {
-          void this.handleServerRequest(msg);
-          return;
-        }
-
-        if (msg.id !== undefined && this.pending.has(msg.id)) {
-          const entry = this.pending.get(msg.id)!;
-          this.pending.delete(msg.id);
-          if (msg.error) {
-            entry.reject(
-              new AcpRpcError(
-                entry.method,
-                msg.error.message || `ACP ${entry.method} failed`,
-                msg.error.code,
-                msg.error.data,
-              ),
-            );
-          } else {
-            entry.resolve(msg);
-          }
-          return;
-        }
-
-        if (msg.method === "session/update" && msg.params) {
-          this.handleSessionUpdate(msg.params as Record<string, unknown>);
-        }
-      });
-
-      child.on("close", () => {
-        if (this.child === child) {
-          this.resetState(`ACP process for ${this.agentId} exited`);
-        }
-      });
-
-      child.on("error", (err) => {
-        if (this.child === child) {
-          this.resetState(`Failed to spawn ${resolved.bin}: ${err.message}`);
-        }
+        env: agentEnvironment,
       });
 
       const clientCapabilities: Record<string, unknown> = {
@@ -553,7 +279,7 @@ export class PersistentAcpRuntime {
       if (this.hooks.clientCapabilitiesMeta) {
         clientCapabilities._meta = this.hooks.clientCapabilitiesMeta;
       }
-      const initRes = await this.sendRequest("initialize", {
+      const initRes = await this.transport.request("initialize", {
         protocolVersion: 1,
         clientCapabilities,
         clientInfo: { name: "Mellon", version: "0.2.0" },
@@ -561,6 +287,10 @@ export class PersistentAcpRuntime {
       if (initRes.error) {
         throw new AcpRpcError("initialize", initRes.error.message || "ACP initialize failed");
       }
+      this.mcpServers = configuredMcpServers(initRes.result);
+      const capabilities = (initRes.result as { agentCapabilities?: { loadSession?: boolean } } | undefined)
+        ?.agentCapabilities;
+      this.canLoadSession = capabilities?.loadSession === true;
     })();
 
     this.initPromise = startPromise;
@@ -575,53 +305,54 @@ export class PersistentAcpRuntime {
     }
   }
 
-  private async ensureSession(trackId: string): Promise<TrackSessionEntry> {
+  private async ensureSession(trackId: string) {
     await this.ensureStarted();
-    const existing = this.sessionsByTrack.get(trackId);
+    const existing = this.sessions.getSessionForTrack(trackId);
     if (existing) return existing;
 
-    const sessionRes = await this.sendRequest("session/new", {
-      cwd: this.cwd,
-      mcpServers: [],
-    });
-    const result = (sessionRes.result || {}) as Record<string, unknown>;
-    const sessionId = String(result.sessionId || result.session_id || `session-${Date.now()}`);
-    const configOptions = (
-      Array.isArray(result.configOptions) ? result.configOptions : []
-    ) as AcpConfigOption[];
-    const modesObj = result.modes as
-      | { currentModeId?: string; availableModes?: { id: string; name: string; description?: string }[] }
-      | undefined;
-    const availableModes = modesObj?.availableModes || [];
-    const currentModeId = modesObj?.currentModeId;
-    const info: AcpSessionInfo = { sessionId, configOptions, currentModeId, availableModes };
+    const mcpServers = this.mcpServers;
+    const db = this.canLoadSession && trackId !== "__probe__" ? await getLocalDatabase() : null;
+    const key = `acpSession:${JSON.stringify([this.agentId, this.cwd, trackId])}`;
+    const saved = db?.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [key]);
+    if (saved) {
+      const restored = await this.transport.request("session/load", {
+        cwd: this.cwd,
+        sessionId: saved.value,
+        mcpServers,
+      });
+      if (!restored.error) {
+        const result = (restored.result ?? {}) as Record<string, unknown>;
+        return this.sessions.registerSession(trackId, { ...result, sessionId: saved.value });
+      }
+    }
 
-    const entry: TrackSessionEntry = { sessionId, info };
-    this.sessionsByTrack.set(trackId, entry);
-    this.trackBySessionId.set(sessionId, trackId);
-    this.lastKnownSessionInfo = info;
-    return entry;
+    const sessionRes = await this.transport.request("session/new", { cwd: this.cwd, mcpServers });
+    if (sessionRes.error) {
+      throw new AcpRpcError("session/new", sessionRes.error.message || "ACP session creation failed");
+    }
+    const result = (sessionRes.result ?? {}) as Record<string, unknown>;
+    const sessionId = result.sessionId ?? result.session_id;
+    if (typeof sessionId !== "string" || !sessionId) throw new Error("ACP agent returned no session ID.");
+    db?.run(
+      `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [key, sessionId, new Date().toISOString()],
+    );
+    return this.sessions.registerSession(trackId, result);
   }
 
   async probeSessionInfo(trackId = "__probe__"): Promise<AcpSessionInfo> {
-    if (this.lastKnownSessionInfo && this.isAlive()) {
-      return this.lastKnownSessionInfo;
+    const lastKnown = this.sessions.getLastKnownSessionInfo();
+    if (lastKnown && this.transport.isAlive()) {
+      return this.normalizeInfo(lastKnown);
     }
     const entry = await this.ensureSession(trackId);
     // Give async config_option_update notifications a brief beat to arrive (e.g. Copilot CLI).
     if (!entry.info.configOptions.some((c) => c.id === "model" || c.category === "model")) {
       await new Promise((r) => setTimeout(r, 350));
     }
-    return this.sessionsByTrack.get(trackId)?.info ?? entry.info;
-  }
-
-  private async applyConfigOption(sessionId: string, configId: string, value: string): Promise<boolean> {
-    try {
-      await this.sendRequest("session/set_config_option", { sessionId, configId, value }, 15_000);
-      return true;
-    } catch {
-      return false;
-    }
+    const info = this.sessions.getSessionForTrack(trackId)?.info ?? entry.info;
+    return this.normalizeInfo(info);
   }
 
   async runPrompt(options: {
@@ -658,84 +389,27 @@ export class PersistentAcpRuntime {
         const entry = await this.ensureSession(trackId);
         const sessionId = entry.sessionId;
         usedSessionIds.add(sessionId);
-        this.activeCallbacks.set(sessionId, callbacks);
-        callbacks.onSession?.(entry.info);
+        const normalizedCallbacks: LiveAcpCallbacks = {
+          ...callbacks,
+          onSession: callbacks.onSession
+            ? (info) => callbacks.onSession?.(this.normalizeInfo(info))
+            : undefined,
+        };
+        this.sessions.setActiveCallbacks(sessionId, normalizedCallbacks);
+        normalizedCallbacks.onSession?.(entry.info);
 
-        const { configOptions, availableModes, currentModeId } = entry.info;
-
-        // Apply requested mode via session/set_mode or config option "mode".
-        if (availableModes.length > 0) {
-          const targetModeId = findModeId(sessionMode, availableModes);
-          if (targetModeId && targetModeId !== currentModeId) {
-            try {
-              const modeRes = await this.sendRequest(
-                "session/set_mode",
-                { sessionId, modeId: targetModeId },
-                15_000,
-              );
-              if (modeRes.error) throw new Error(modeRes.error.message);
-              entry.info = { ...entry.info, currentModeId: targetModeId };
-            } catch {
-              const modeConfig = configOptions.find((c) => c.id === "mode" || c.category === "mode");
-              const matchingVal = modeConfig?.options
-                ? findModeConfigValue(sessionMode, modeConfig.options)
-                : undefined;
-              if (modeConfig && matchingVal) {
-                await this.applyConfigOption(sessionId, modeConfig.id, matchingVal);
-              }
-            }
-          }
-        } else {
-          const modeConfig = configOptions.find((c) => c.id === "mode" || c.category === "mode");
-          const matchingVal = modeConfig?.options
-            ? findModeConfigValue(sessionMode, modeConfig.options)
-            : undefined;
-          if (modeConfig && matchingVal && modeConfig.currentValue !== matchingVal) {
-            await this.applyConfigOption(sessionId, modeConfig.id, matchingVal);
-          }
-        }
-
+        await this.sessions.applyMode(trackId, sessionId, sessionMode, this.sendRequest);
         if (sessionMode === "accept-edits") {
-          const permissions = configOptions.find((c) => c.category === "permissions");
-          const assisted = permissions?.options?.find((o) => /auto|allow/i.test(o.value));
-          if (permissions && permissions.currentValue === "off" && assisted) {
-            await this.applyConfigOption(sessionId, permissions.id, assisted.value);
-          }
+          await this.sessions.applyAcceptEditsPermissions(sessionId, this.sendRequest);
         }
-
-        // Apply requested model via ACP config options or session/set_model.
-        if (model && model !== "auto") {
-          const modelConfig = configOptions.find((c) => c.id === "model" || c.category === "model");
-          const needsApply =
-            this.hooks.alwaysSetModel || !modelConfig || modelConfig.currentValue !== model;
-          if (needsApply) {
-            const ok = modelConfig
-              ? await this.applyConfigOption(sessionId, modelConfig.id, model)
-              : false;
-            if (!ok) {
-              try {
-                await this.sendRequest("session/set_model", { sessionId, modelId: model }, 15_000);
-              } catch {
-                // Model switching is best-effort.
-              }
-            }
-          }
-        }
-
-        // Apply requested reasoning effort via ACP config options (opencode, agy, etc.).
-        if (effort && effort !== "default") {
-          const effortConfig = configOptions.find(
-            (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-          );
-          if (effortConfig && effortConfig.currentValue !== effort) {
-            await this.applyConfigOption(sessionId, effortConfig.id, effort);
-          }
-        }
+        await this.sessions.applyModel(sessionId, model, this.sendRequest, this.hooks.alwaysSetModel);
+        await this.sessions.applyEffort(sessionId, effort, this.sendRequest);
 
         let effectivePrompt = prompt;
-        if (systemContext?.trim() && !this.primedSessionIds.has(sessionId)) {
-          this.primedSessionIds.add(sessionId);
-          effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${systemContext.trim()}\n\n[Learner Prompt]\n${prompt}`;
+        const contextKey = systemContext?.trim();
+        if (contextKey && !this.sessions.isPrimed(sessionId, contextKey)) {
+          this.sessions.markPrimed(sessionId, contextKey);
+          effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${contextKey}\n\n[Learner Prompt]\n${prompt}`;
         }
         const promptBlocks: unknown[] = [{ type: "text", text: effectivePrompt }];
         for (const attachment of attachments) {
@@ -748,7 +422,9 @@ export class PersistentAcpRuntime {
             });
           } else if (
             attachment.mimeType.startsWith("text/") ||
-            /\.(txt|md|markdown|json|csv|yaml|yml|xml|html|css|js|jsx|ts|tsx|py|go|rs|java|c|cpp|h|sql)$/i.test(attachment.name)
+            /\.(txt|md|markdown|json|csv|yaml|yml|xml|html|css|js|jsx|ts|tsx|py|go|rs|java|c|cpp|h|sql)$/i.test(
+              attachment.name,
+            )
           ) {
             const text = Buffer.from(attachment.data, "base64").toString("utf8");
             promptBlocks.push({
@@ -771,7 +447,7 @@ export class PersistentAcpRuntime {
           }
         }
 
-        const promptRes = await this.sendRequest(
+        const promptRes = await this.transport.request(
           "session/prompt",
           { sessionId, prompt: promptBlocks },
           10 * 60_000,
@@ -796,6 +472,11 @@ export class PersistentAcpRuntime {
         if (err instanceof AcpRpcError && this.hooks.shouldRestartAfterError?.(err)) {
           // Recover from lost session (e.g., Copilot CLI session lock timeout / session not found).
           this.dispose();
+          if (this.canLoadSession) {
+            const db = await getLocalDatabase();
+            const key = `acpSession:${JSON.stringify([this.agentId, this.cwd, trackId])}`;
+            db.run("DELETE FROM app_state WHERE key = ?", [key]);
+          }
           await executeOnce();
         } else {
           throw err;
@@ -807,7 +488,7 @@ export class PersistentAcpRuntime {
       callbacks.onError(err instanceof Error ? err.message : "Live ACP bridge error");
     } finally {
       for (const sid of usedSessionIds) {
-        this.activeCallbacks.delete(sid);
+        this.sessions.removeActiveCallbacks(sid);
         cancelPendingPermissionsForSession(sid);
       }
       this.activeTracks.delete(trackId);
@@ -816,96 +497,32 @@ export class PersistentAcpRuntime {
   }
 
   cancelTrack(trackId: string): boolean {
-    const entry = this.sessionsByTrack.get(trackId);
-    if (!entry || !this.isAlive()) return false;
+    const entry = this.sessions.getSessionForTrack(trackId);
+    if (!entry || !this.transport.isAlive()) return false;
     cancelPendingPermissionsForSession(entry.sessionId);
-    this.sendNotification("session/cancel", { sessionId: entry.sessionId });
+    this.transport.notify("session/cancel", { sessionId: entry.sessionId });
     return true;
   }
 
   resetTrack(trackId: string): void {
-    const entry = this.sessionsByTrack.get(trackId);
-    if (entry) {
-      this.trackBySessionId.delete(entry.sessionId);
-      this.primedSessionIds.delete(entry.sessionId);
-      this.sessionsByTrack.delete(trackId);
-    }
+    this.sessions.resetTrack(trackId);
   }
 
   dispose(): void {
-    const child = this.child;
-    this.resetState("ACP runtime disposed");
-    if (child && child.exitCode === null && !child.killed) {
-      try {
-        child.stdin.end();
-      } catch {
-        // ignore
-      }
-      child.kill("SIGTERM");
-    }
+    const sessionIds = this.sessions.sessionIds();
+    for (const sid of sessionIds) cancelPendingPermissionsForSession(sid);
+    this.sessions.resetAll();
+    this.initPromise = null;
+    this.transport.dispose("ACP runtime disposed");
+  }
+
+  /** Live child process pid, or null when the runtime is not running. */
+  childPid(): number | null {
+    return this.transport.pid();
   }
 }
 
 const GLOBAL_POOL_KEY = "__mellon_acp_pool_v1__";
-const GLOBAL_PERMISSIONS_KEY = "__mellon_acp_permissions_v1__";
-
-interface PendingPermissionEntry {
-  sessionId: string;
-  resolve: (optionId: string | null) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-function getPendingPermissions(): Map<string, PendingPermissionEntry> {
-  const g = globalThis as Record<string, unknown>;
-  if (!g[GLOBAL_PERMISSIONS_KEY]) {
-    g[GLOBAL_PERMISSIONS_KEY] = new Map<string, PendingPermissionEntry>();
-  }
-  return g[GLOBAL_PERMISSIONS_KEY] as Map<string, PendingPermissionEntry>;
-}
-
-function waitForPermissionDecision(
-  requestId: string,
-  sessionId: string,
-  emit: () => void,
-  timeoutMs = 120_000,
-): Promise<string | null> {
-  const map = getPendingPermissions();
-  return new Promise<string | null>((resolve) => {
-    const timer = setTimeout(() => {
-      if (!map.has(requestId)) return;
-      map.delete(requestId);
-      resolve(null);
-    }, timeoutMs);
-    map.set(requestId, {
-      sessionId,
-      timer,
-      resolve: (optionId) => {
-        clearTimeout(timer);
-        resolve(optionId);
-      },
-    });
-    emit();
-  });
-}
-
-function cancelPendingPermissionsForSession(sessionId: string): void {
-  const map = getPendingPermissions();
-  for (const [reqId, entry] of map.entries()) {
-    if (entry.sessionId === sessionId) {
-      map.delete(reqId);
-      entry.resolve(null);
-    }
-  }
-}
-
-export function resolveAcpPermissionRequest(requestId: string, optionId: string | null): boolean {
-  const map = getPendingPermissions();
-  const entry = map.get(requestId);
-  if (!entry) return false;
-  map.delete(requestId);
-  entry.resolve(optionId);
-  return true;
-}
 
 function getPool(): Map<string, PersistentAcpRuntime> {
   const g = globalThis as Record<string, unknown>;
@@ -927,13 +544,19 @@ export function getPersistentAcpRuntime(
   agentId: AcpAgentId,
   cwd: string,
   hooks: AcpProviderHooks = {},
+  trackId?: string,
 ): PersistentAcpRuntime {
   const pool = getPool();
-  const key = `${agentId}::${cwd}`;
+  const key = JSON.stringify([agentId, cwd, trackId]);
   let runtime = pool.get(key);
   if (!runtime) {
     runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
     pool.set(key, runtime);
   }
   return runtime;
+}
+
+/** Snapshot of every warm runtime in the process pool (for resource inspection). */
+export function listPersistentAcpRuntimes(): PersistentAcpRuntime[] {
+  return Array.from(getPool().values());
 }

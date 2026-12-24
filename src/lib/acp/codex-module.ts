@@ -4,6 +4,7 @@ import {
   type LiveToolEvent,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
+import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 
 function normalizeCodexToolEvent(
   update: Record<string, unknown>,
@@ -19,11 +20,13 @@ function normalizeCodexToolEvent(
   return base;
 }
 
-const CODEX_HOOKS: AcpProviderHooks = {
+export const CODEX_HOOKS: AcpProviderHooks = {
   alwaysSetModel: false,
   normalizeToolEvent: normalizeCodexToolEvent,
+  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
+    defaultEstimateTurnCostUsd("codex", model, inputTokens, outputTokens),
 };
 
-export function getCodexRuntime(cwd: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("codex", cwd, CODEX_HOOKS);
+export function getCodexRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
+  return getPersistentAcpRuntime("codex", cwd, CODEX_HOOKS, trackId);
 }

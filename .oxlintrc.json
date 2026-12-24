@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "import",
+    "unicorn",
+    "oxc"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2022": true
+  },
+  "ignorePatterns": [
+    ".next/**",
+    ".next-dev/**",
+    "node_modules/**",
+    "release/**",
+    "public/**",
+    ".agents/**",
+    "docs/**",
+    "src/components/ui/**"
+  ],
+  "rules": {
+    "typescript/no-explicit-any": "off",
+    "react/no-unknown-property": "off",
+    "react/purity": "warn",
+    "react/refs": "warn",
+    "react/set-state-in-effect": "warn",
+    "react/exhaustive-effect-dependencies": "warn",
+    "react/memo-dependencies": "warn",
+    "unicorn/consistent-function-scoping": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react-hooks/exhaustive-deps": "warn",
+    "react/incompatible-library": "off"
+  }
+}

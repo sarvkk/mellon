@@ -9,6 +9,9 @@ import {
   validateProviderBaseUrl,
   type HttpProviderConfig,
 } from "@/lib/llm/providers";
+import { buildStudySystemPrompt } from "@/lib/llm/providers/config";
+import { stripLearningSlashCommand } from "@/lib/acp/turn-service";
+import { learningModeSchema } from "@/lib/wire";
 import { executeHttpTool } from "@/lib/llm/tools";
 import { matchesCombo } from "@/lib/keybinds";
 import { formatTrackAsMarkdown, slugifyFilename } from "@/lib/track-export";
@@ -21,6 +24,7 @@ import {
   EMPTY_KNOWLEDGE_GRAPH,
   extractConceptsFromAnswer,
   mergeConceptsIntoGraph,
+  getDueConcepts,
 } from "@/lib/knowledge-graph";
 
 test("resolveEnvApiKey only attaches env keys to official provider hosts", () => {
@@ -163,7 +167,7 @@ test("compileLearnerSystemPrompt builds structured prompt and honors custom over
 
 test("knowledge graph extracts hidden concept tags and enforces mastery promotion rules", () => {
   const raw =
-    'KV caching avoids recomputing past keys and values.\n\n<mellon-concepts>{"concepts":[{"label":"KV Cache","summary":"Caches past K/V tensors","mastery":"mastered"}],"edges":[{"from":"Attention","to":"KV Cache","relation":"prerequisite"}]}</mellon-concepts>';
+    'KV caching avoids recomputing past keys and values.\n\n<mellon-concepts>{"concepts":[{"label":"KV Cache","summary":"Caches past K/V tensors","mastery":"mastered","outcome":"transferred","evidence":"Applied caching to incremental inference"}],"edges":[{"from":"Attention","to":"KV Cache","relation":"prerequisite"}]}</mellon-concepts>';
   const { cleanMarkdown, extracted } = extractConceptsFromAnswer(raw);
   assert.equal(cleanMarkdown, "KV caching avoids recomputing past keys and values.");
   assert.ok(extracted);
@@ -188,4 +192,28 @@ test("knowledge graph extracts hidden concept tags and enforces mastery promotio
   const kvNode2 = afterQuiz.nodes.find((n) => n.id === "kv-cache");
   assert.equal(kvNode2?.mastery, "mastered");
   assert.equal(afterQuiz.edges.length, 1);
+});
+
+test("recall reviews become due on schedule and mastery requires transfer evidence", () => {
+  const graph = mergeConceptsIntoGraph(EMPTY_KNOWLEDGE_GRAPH, {
+    concepts: [{ label: "Working memory", mastery: "mastered" }], edges: [],
+  }, { trackId: "track", turnId: "asked-only", mode: "quiz" });
+  const node = graph.nodes[0];
+  assert.equal(node.mastery, "introduced");
+  const started = Date.parse(node.evidence[0].timestamp);
+  assert.equal(getDueConcepts(graph, started + 60_000).length, 0);
+  assert.deepEqual(getDueConcepts(graph, started + 24 * 60 * 60 * 1000).map(({ label }) => label), ["Working memory"]);
+});
+
+test("crucible mode is accepted by schema, stripped as a slash command, prompted, and reaches practiced mastery", () => {
+  assert.equal(learningModeSchema.parse("crucible"), "crucible");
+  assert.equal(stripLearningSlashCommand("/crucible Reinvent Raft"), "Reinvent Raft");
+  assert.match(buildStudySystemPrompt("crucible"), /Crucible day-zero adversarial reinvention/);
+
+  const graph = mergeConceptsIntoGraph(
+    EMPTY_KNOWLEDGE_GRAPH,
+    { concepts: [{ label: "Raft log commit", mastery: "mastered" }], edges: [] },
+    { trackId: "track-c", turnId: "turn-c", mode: "crucible" },
+  );
+  assert.equal(graph.nodes[0]?.mastery, "practiced");
 });

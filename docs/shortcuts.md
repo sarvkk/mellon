@@ -1,14 +1,20 @@
 # Keyboard Shortcuts
 
-All built-in shortcuts are rebindable in **Settings → Shortcuts** (click to record, `Backspace` to unbind, `Esc` to cancel). You can also add custom shortcuts to send a prompt, prefill a slash command, switch learning mode, or switch runtime.
+To change any shortcut, open **Settings → Shortcuts**, click the binding, and
+press the new keys. Press `Backspace` to clear the binding or `Esc` to cancel.
+
+You can also create shortcuts to send a prompt, prefill a slash command,
+switch learning modes, or switch runtimes.
 
 | Action | Default |
 | --- | --- |
 | Command palette | `⌘/Ctrl + K` |
 | New track / stash draft | `Alt + N` (or `⌘/Ctrl + Shift + O`) |
+| Filter sidebar tracks | `⌘/Ctrl + Shift + F` |
 | Toggle sidebar | `⌘/Ctrl + B` |
 | Previous / next track | `Alt + ↑` / `Alt + ↓` |
 | Focus prompt box | `⌘/Ctrl + /` (or `/` outside inputs) |
+| Stash / pop draft message | `⌘/Ctrl + S` |
 | Model picker | `⌘/Ctrl + M` |
 | Cycle learning mode | `Alt + M` |
 | Track setup | `⌘/Ctrl + Shift + S` |

@@ -1,26 +1,15 @@
 "use client";
 
+import { Cpu, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AcpAgentId } from "@/lib/acp/protocol";
 
-const LETTERS: Record<AcpAgentId, string> = {
-  agy: "A",
-  claude: "Cl",
-  codex: "Cx",
-  opencode: "OC",
-  copilot: "Cp",
-  local: "Lo",
-  api: "API",
-};
-
-const TINTS: Record<AcpAgentId, string> = {
-  agy: "border-[#6ba7d6]/30 bg-[#6ba7d6]/12 text-[#7db8e6]",
-  claude: "border-[#d98a6c]/30 bg-[#d98a6c]/12 text-[#e09a7f]",
-  codex: "border-[#59b896]/30 bg-[#59b896]/12 text-[#6cc6a5]",
-  opencode: "border-[#5db5ad]/30 bg-[#5db5ad]/12 text-[#72c3bb]",
-  copilot: "border-[#a28ad9]/30 bg-[#a28ad9]/12 text-[#b49fe3]",
-  local: "border-[#c9a86a]/30 bg-[#c9a86a]/12 text-[#d4b67d]",
-  api: "border-line-strong bg-panel-2 text-ink",
+const BRAND_ASSETS: Partial<Record<AcpAgentId, { src: string; invertInDark?: boolean }>> = {
+  agy: { src: "/brands/antigravity.svg" },
+  claude: { src: "/brands/claude.svg" },
+  codex: { src: "/brands/codex.svg", invertInDark: true },
+  opencode: { src: "/brands/opencode.svg", invertInDark: true },
+  copilot: { src: "/brands/copilot.svg", invertInDark: true },
 };
 
 export function AgentAvatar({
@@ -34,24 +23,37 @@ export function AgentAvatar({
   size?: "xs" | "sm" | "md";
   className?: string;
 }) {
-  const dims =
-    size === "xs"
-      ? "h-5 w-5 rounded-[5px] text-[9.5px] tracking-tight"
-      : size === "sm"
-        ? "h-7 w-7 rounded-md text-[11px] tracking-tight"
-        : "h-10 w-10 rounded-lg text-[13px] tracking-tight";
+  const containerDims =
+    size === "xs" ? "h-5 w-5" : size === "sm" ? "h-7 w-7" : "h-9 w-9";
+  const iconDims =
+    size === "xs" ? "h-4 w-4" : size === "sm" ? "h-5 w-5" : "h-6 w-6";
+
+  const asset = BRAND_ASSETS[agentId];
 
   return (
-    <div className={cn("relative inline-flex shrink-0 items-center justify-center", className)}>
-      <span
-        className={cn(
-          "inline-flex items-center justify-center border font-mono font-semibold",
-          TINTS[agentId] ?? TINTS.api,
-          dims,
-        )}
-      >
-        {LETTERS[agentId]}
-      </span>
+    <div
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center",
+        containerDims,
+        className,
+      )}
+    >
+      {asset ? (
+        <img
+          src={asset.src}
+          alt=""
+          aria-hidden="true"
+          className={cn(
+            "object-contain select-none",
+            iconDims,
+            asset.invertInDark && "dark:invert",
+          )}
+        />
+      ) : agentId === "local" ? (
+        <Cpu className={cn(iconDims, "text-dim")} strokeWidth={1.75} aria-hidden="true" />
+      ) : (
+        <Globe className={cn(iconDims, "text-dim")} strokeWidth={1.75} aria-hidden="true" />
+      )}
       {state !== "idle" && (
         <span
           className={cn(
