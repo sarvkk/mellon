@@ -13,6 +13,12 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["lucide-react", "motion"],
     reactCompiler: true,
+    // Packaged macOS apps are code-signed bundles. Keep ISR/route cache in
+    // memory instead of promoting seed files into .next/server/route-cache on
+    // first request, which mutates the app bundle and invalidates its seal.
+    ...(process.platform === "darwin" && process.env.NODE_ENV === "production"
+      ? { isrFlushToDisk: false }
+      : {}),
   },
   // Keep sql.js-fts5 and @cursor/sdk external so the standalone server requires
   // the on-disk packages (wasm / native platform binaries) at runtime.
