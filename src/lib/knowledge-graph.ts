@@ -915,3 +915,17 @@ export const MASTERY_COLORS: Record<MasteryLevel, string> = {
   introduced: "#94a3b8",
   gap: "#f87171",
 };
+
+export const MASTERY_COLORS_LIGHT: Record<MasteryLevel, string> = {
+  mastered: "#15733c",
+  practiced: "#845c12",
+  introduced: "#606676",
+  gap: "#ac3921",
+};
+
+export const MASTERY_COLOR_VARS: Record<MasteryLevel, string> = {
+  mastered: "var(--kg-mastered)",
+  practiced: "var(--kg-practiced)",
+  introduced: "var(--kg-introduced)",
+  gap: "var(--kg-gap)",
+};

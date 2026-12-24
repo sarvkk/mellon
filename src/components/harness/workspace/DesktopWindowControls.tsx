@@ -46,6 +46,50 @@ export function useDesktopPlatform() {
   };
 }
 
+let macFullScreen = false;
+let macFullScreenUnsub: (() => void) | undefined;
+const macFullScreenListeners = new Set<() => void>();
+
+function applyMacFullScreen(value: boolean) {
+  macFullScreen = value;
+  if (typeof document !== "undefined") {
+    document.body.toggleAttribute("data-window-fullscreen", value);
+    document.body.toggleAttribute("data-mac-window-buttons", !value);
+  }
+  for (const listener of macFullScreenListeners) listener();
+}
+
+function subscribeMacFullScreen(listener: () => void) {
+  macFullScreenListeners.add(listener);
+  if (macFullScreenListeners.size === 1 && typeof window !== "undefined") {
+    const bridge = window.mellonDesktop;
+    if (bridge?.platform === "darwin") {
+      bridge.isWindowFullScreen?.().then((value) => applyMacFullScreen(Boolean(value))).catch(() => {});
+      macFullScreenUnsub = bridge.onWindowFullScreenChange?.((value) => applyMacFullScreen(Boolean(value)));
+    }
+  }
+  return () => {
+    macFullScreenListeners.delete(listener);
+    if (macFullScreenListeners.size === 0) {
+      macFullScreenUnsub?.();
+      macFullScreenUnsub = undefined;
+      applyMacFullScreen(false);
+    }
+  };
+}
+
+export function useMacTrafficLightInset() {
+  const { isMacDesktop } = useDesktopPlatform();
+  React.useSyncExternalStore(
+    subscribeMacFullScreen,
+    () => macFullScreen,
+    () => false,
+  );
+  // Traffic lights stay in the custom header in both windowed and fullscreen
+  // modes, matching T3 Code. Fullscreen still needs the left inset.
+  return isMacDesktop;
+}
+
 export function handleTitlebarDoubleClick(e: React.MouseEvent<HTMLElement>) {
   const bridge = typeof window !== "undefined" ? window.mellonDesktop : undefined;
   if (!bridge?.isDesktop || !bridge.toggleMaximizeWindow) return;

@@ -18,6 +18,7 @@ import { useSidebarState } from "@/components/harness/sidebar/useSidebarState";
 import {
   handleTitlebarDoubleClick,
   useDesktopPlatform,
+  useMacTrafficLightInset,
 } from "@/components/harness/workspace/DesktopWindowControls";
 
 // Platform is stable for the lifetime of a window. Hydrate with the server label.
@@ -156,7 +157,8 @@ export function SidebarNav({
   const mac = React.useSyncExternalStore(
     subscribePlatform, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false,
   );
-  const { isDesktop, isMacDesktop } = useDesktopPlatform();
+  const { isDesktop } = useDesktopPlatform();
+  const reserveTrafficLights = useMacTrafficLightInset();
   const shortcut = (id: BuiltinShortcutAction) => {
     const combo = getEffectiveCombo(keybinds, id);
     if (!combo) return "";
@@ -207,7 +209,7 @@ export function SidebarNav({
       <aside
         style={{ width: `${sidebarWidth}px` }}
         className={cn(
-          "relative flex h-dvh shrink-0 flex-col border-r border-line bg-[var(--sidebar)]",
+          "relative flex h-full shrink-0 flex-col border-r border-line bg-[var(--sidebar)]",
           !isResizing && "transition-[width,opacity] duration-150",
           willCollapse && "opacity-55",
         )}
@@ -235,19 +237,22 @@ export function SidebarNav({
           className={cn(
             "flex h-12 shrink-0 items-center justify-between px-3",
             isDesktop && "app-drag-region",
-            isMacDesktop && "pl-[76px]",
+            reserveTrafficLights && "pl-[92px]",
           )}
         >
-          <button
-            type="button"
-            onClick={createTrack}
-            className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-panel-2"
-            title="Open a new track"
-          >
-            <img src="/brand/app-icon.png" alt="" className="h-5 w-5 shrink-0 rounded-[5px]" />
-            <span className="truncate text-[13px] font-semibold tracking-tight text-ink">Mellon</span>
-          </button>
-          <div className="ml-auto flex items-center gap-0.5">
+          {!reserveTrafficLights && (
+            <button
+              type="button"
+              onClick={createTrack}
+              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-panel-2"
+              title="Open a new track"
+            >
+              <img src="/brand/mark-light.svg" alt="" className="h-5 w-5 shrink-0 dark:hidden" />
+              <img src="/brand/mark-dark.svg" alt="" className="hidden h-5 w-5 shrink-0 dark:block" />
+              <span className="truncate text-[14px] font-[680] tracking-[-0.055em] text-ink">mellon</span>
+            </button>
+          )}
+          <div className={cn("flex items-center", !reserveTrafficLights && "ml-auto")}>
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
