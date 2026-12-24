@@ -15,6 +15,10 @@ import { TrackTree } from "@/components/harness/sidebar/TrackTree";
 import { RenameDialog, SnoozeDialog } from "@/components/harness/sidebar/SidebarDialogs";
 import { StoredTracksSections } from "@/components/harness/sidebar/StoredTracksSections";
 import { useSidebarState } from "@/components/harness/sidebar/useSidebarState";
+import {
+  handleTitlebarDoubleClick,
+  useDesktopPlatform,
+} from "@/components/harness/workspace/DesktopWindowControls";
 
 // Platform is stable for the lifetime of a window. Hydrate with the server label.
 const subscribePlatform = () => () => {};
@@ -152,6 +156,7 @@ export function SidebarNav({
   const mac = React.useSyncExternalStore(
     subscribePlatform, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false,
   );
+  const { isDesktop, isMacDesktop } = useDesktopPlatform();
   const shortcut = (id: BuiltinShortcutAction) => {
     const combo = getEffectiveCombo(keybinds, id);
     if (!combo) return "";
@@ -225,7 +230,14 @@ export function SidebarNav({
           )}
         />
         {/* Workspace header */}
-        <div className={cn("flex h-12 shrink-0 items-center", "justify-between px-3")}>
+        <div
+          onDoubleClick={handleTitlebarDoubleClick}
+          className={cn(
+            "flex h-12 shrink-0 items-center justify-between px-3",
+            isDesktop && "app-drag-region",
+            isMacDesktop && "pl-[76px]",
+          )}
+        >
           <button
             type="button"
             onClick={createTrack}

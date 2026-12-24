@@ -102,6 +102,23 @@ body {
   position: relative;
 }
 
+/* Electron frameless window drag regions */
+.app-drag-region {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.app-no-drag,
+.app-drag-region button,
+.app-drag-region a,
+.app-drag-region input,
+.app-drag-region select,
+.app-drag-region textarea,
+.app-drag-region [role="button"],
+.app-drag-region [data-no-drag="true"] {
+  -webkit-app-region: no-drag;
+}
+
 pre,
 code {
   white-space: var(--code-wrap, pre-wrap);

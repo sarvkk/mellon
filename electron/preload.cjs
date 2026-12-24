@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("mellonDesktop", {
   isDesktop: true,
   platform: process.platform,
+  customTitlebar: process.platform !== "darwin",
   notify: (payload) => ipcRenderer.invoke("mellon:notify", payload),
   getVersion: () => ipcRenderer.invoke("mellon:get-version"),
   updaterStatus: () => ipcRenderer.invoke("mellon:updater-status"),
@@ -14,4 +15,15 @@ contextBridge.exposeInMainWorld("mellonDesktop", {
     ipcRenderer.on("mellon:updater-state", listener);
     return () => ipcRenderer.removeListener("mellon:updater-state", listener);
   },
+  minimizeWindow: () => ipcRenderer.invoke("mellon:window-minimize"),
+  toggleMaximizeWindow: () => ipcRenderer.invoke("mellon:window-toggle-maximize"),
+  closeWindow: () => ipcRenderer.invoke("mellon:window-close"),
+  isWindowMaximized: () => ipcRenderer.invoke("mellon:window-is-maximized"),
+  onWindowMaximizedChange: (handler) => {
+    if (typeof handler !== "function") return () => {};
+    const listener = (_event, maximized) => handler(Boolean(maximized));
+    ipcRenderer.on("mellon:window-maximized-changed", listener);
+    return () => ipcRenderer.removeListener("mellon:window-maximized-changed", listener);
+  },
+  setWindowTheme: (payload) => ipcRenderer.invoke("mellon:window-set-theme", payload),
 });
