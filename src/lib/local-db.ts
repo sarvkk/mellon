@@ -6,7 +6,7 @@ import { writeFileAtomicSync } from "./fs-atomic";
 
 export type SqlParam = string | number | null | Uint8Array;
 
-const DB_SCHEMA_VERSION = 3;
+const DB_SCHEMA_VERSION = 4;
 
 export class UnsupportedDbSchemaError extends Error {
   readonly foundVersion: number;
@@ -94,6 +94,57 @@ const DB_MIGRATIONS: Record<number, string[]> = {
     `CREATE TABLE turn_receipts (
       turn_id TEXT PRIMARY KEY,
       end_seq INTEGER NOT NULL
+    )`,
+  ],
+  4: [
+    `CREATE TABLE IF NOT EXISTS knowledge_concepts (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      mastery TEXT NOT NULL DEFAULT 'introduced',
+      stability REAL NOT NULL DEFAULT 1.0,
+      difficulty REAL NOT NULL DEFAULT 5.0,
+      reps INTEGER NOT NULL DEFAULT 0,
+      lapses INTEGER NOT NULL DEFAULT 0,
+      due_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      data TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_knowledge_concepts_due ON knowledge_concepts(due_at)`,
+    `CREATE TABLE IF NOT EXISTS knowledge_edges (
+      source TEXT NOT NULL,
+      target TEXT NOT NULL,
+      relation TEXT NOT NULL,
+      weight INTEGER NOT NULL DEFAULT 1,
+      data TEXT NOT NULL,
+      PRIMARY KEY (source, target, relation)
+    )`,
+    `CREATE TABLE IF NOT EXISTS recall_prompts (
+      id TEXT PRIMARY KEY,
+      concept_id TEXT NOT NULL,
+      question TEXT NOT NULL,
+      hint TEXT,
+      expected_invariant TEXT,
+      source TEXT NOT NULL DEFAULT 'tutor',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_recall_prompts_concept ON recall_prompts(concept_id)`,
+    `CREATE TABLE IF NOT EXISTS quick_captures (
+      id TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      source_title TEXT,
+      source_url TEXT,
+      project_id TEXT,
+      status TEXT NOT NULL DEFAULT 'inbox',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_quick_captures_status ON quick_captures(status, created_at)`,
+    `CREATE TABLE IF NOT EXISTS study_packs (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'crucible',
+      data TEXT NOT NULL,
+      installed_at TEXT NOT NULL
     )`,
   ],
 };

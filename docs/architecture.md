@@ -47,8 +47,13 @@
     │   │   ├── diagnostics/         # snapshot + copyable text
     │   │   ├── search/              # FTS5 + notes + concepts unified search
     │   │   ├── mcp/                 # MCP JSON-RPC passthrough gateway
-    │   │   ├── knowledge-graph/     # concept graph GET/POST
+    │   │   ├── knowledge-graph/     # concept graph GET/POST (reconciled against SQLite)
+    │   │   ├── review/              # FSRS + FIRe triage (GET /triage) and grading (POST /grade)
+    │   │   ├── packs/               # built-in & custom .mellon-pack.json CRUD
+    │   │   ├── captures/            # quick capture inbox CRUD
+    │   │   ├── reader/              # project-allowlisted file & SSRF-guarded URL section loader
     │   │   └── release/             # Offline changelog + optional GitHub update check
+    │   ├── micro-drill/             # Standalone compact 60s recall & capture popover route
     │   ├── globals.css              # Tailwind v4 tokens, theme palettes, KaTeX & hljs styles
     │   ├── icon.png                 # App favicon
     │   ├── layout.tsx               # Root layout, theme init script, TooltipProvider, Sonner
@@ -78,7 +83,14 @@
     │   ├── wire.ts / wire-version.ts# Zod request/response schemas and workspace RPC version
     │   ├── store-schema.ts          # Versioned JSON store schemas/migrations
     │   ├── project-registry.ts      # Server-side ~/.mellon/projects.json allowlist
-    │   └── track-export.ts          # Markdown track export helpers
+    │   ├── track-export.ts          # Markdown track export helpers
+    │   ├── fsrs.ts                  # Pure FSRS v5, FIRe propagation, and backlog triage engine
+    │   ├── knowledge-graph-store.ts # Authoritative SQLite + atomic JSON mirror persistence
+    │   ├── study-packs.ts / study-packs-store.ts # .mellon-pack.json schema, built-ins, SQLite store
+    │   ├── scar-tissue.ts           # Generational Crucible lineage extraction and SVG renderer
+    │   ├── quick-captures-store.ts  # SQLite quick capture inbox store
+    │   ├── mnemonic-reader.ts       # Sectioning, arXiv HTML normalization, AI export audit
+    │   └── interactive-labs.ts      # TODO(human) parser, sandboxed micro-sim & referee iframe builders
     └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
 ```
 
@@ -88,9 +100,10 @@ Mellon uses `node:sqlite` when available (Electron 45 or Node >= 22.5). On
 older Node hosts it uses `sql.js-fts5`, a WebAssembly build with FTS5 support.
 The standalone bundle includes `sql-wasm.wasm`.
 
-Schema v2 stores workspace data in the normalized `tracks`, `turns`, `drafts`,
-and `app_state` tables. Mellon backs up the database before migrations and
-runs them in order.
+Schema v4 stores workspace data in the normalized `tracks`, `turns`, `drafts`,
+`turn_receipts`, and `app_state` tables, alongside `knowledge_concepts`,
+`knowledge_edges`, `recall_prompts`, `quick_captures`, and `study_packs`.
+Mellon backs up the database before migrations and runs them in order.
 
 The `search_fts` virtual table uses FTS5 with `unicode61 remove_diacritics 2`.
 Both `writeWorkspace` and the legacy importer update the index in the same
@@ -114,7 +127,14 @@ available and search falls back to LIKE.
   workspace, project, and agent artifact roots (25 MiB cap, `nosniff`).
   `/api/fonts` checks font magic bytes before accepting uploads (10 MiB cap).
 - Electron denies Chromium permission requests and blocks top-level
-  navigation outside the local origin.
+  navigation outside the local origin in both the main window and the tray
+  micro-drill popover.
+- Interactive micro-simulations (`mellon-sim`) and executable Crucible referees
+  (`mellon-lab`) execute inside `<iframe sandbox="allow-scripts">` with strict
+  `default-src 'none'; script-src 'unsafe-inline'` CSP (no `'unsafe-eval'`, no
+  network, no storage, no parent DOM access) and a 2-second execution timeout.
+- `/api/reader/load` validates file paths against `~/.mellon/projects.json`
+  with symlink-escape checks and blocks loopback/private/RFC1918 hosts for URLs.
 - The MCP gateway uses the same API middleware, defaults to read-only
   `plan` mode, and checks `cwd` against the project registry.
 

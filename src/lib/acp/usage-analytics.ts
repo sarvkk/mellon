@@ -87,6 +87,7 @@ export const PROVIDER_CHART_COLORS: Record<AcpAgentId, string> = {
   codex: "#34d399",
   opencode: "#38bdf8",
   copilot: "#c084fc",
+  grok: "#64748b",
   local: "#84cc16",
   api: "#fb923c",
 };

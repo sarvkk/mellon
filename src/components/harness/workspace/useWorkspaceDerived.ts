@@ -14,7 +14,7 @@ import {
   type LearningMode,
 } from "@/lib/acp/protocol";
 import {aggregateTrackUsage} from "@/lib/acp/usage-analytics";
-import {getDueConcepts, type KnowledgeGraphData} from "@/lib/knowledge-graph";
+import {getDueConcepts, getGraphTriagePlan, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import {buildProjectStarters, type StudyStarter} from "@/lib/study-starters";
 import type {LearnerProfile} from "@/lib/learner-profile";
 import type {ProjectSummary} from "@/lib/projects";
@@ -121,6 +121,17 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     () => (inspectorOpen ? turns.flatMap((t) => t.rawWireEvents) : EMPTY_WIRE_EVENTS),
     [inspectorOpen, turns],
   );
+  const triagePlan = React.useMemo(() => {
+    const scopeNodeIds = activeProject
+      ? new Set(
+          knowledgeGraph.nodes
+            .filter((node) => node.projectIds.includes(activeProject.id))
+            .map((node) => node.id),
+        )
+      : undefined;
+    return getGraphTriagePlan(knowledgeGraph, { scopeNodeIds, maxTargets: 5 });
+  }, [knowledgeGraph, activeProject]);
+
   const dueReviewConcepts = React.useMemo(
     () =>
       getDueConcepts(knowledgeGraph)
@@ -168,6 +179,7 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     isStreaming,
     allWireEvents,
     dueReviewConcepts,
+    triagePlan,
     activeModelConfig,
     liveModels,
     activeModels,

@@ -15,6 +15,7 @@ import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {buildModalContext, buildShellContext} from "./buildWorkspaceContexts";
 import {useDesktopNotifications} from "./useDesktopNotifications";
+import {subscribeLabSubmission} from "@/lib/interactive-labs";
 
 /**
  * Composition root extracted from page.tsx: wires runtime state, workspace
@@ -23,7 +24,8 @@ import {useDesktopNotifications} from "./useDesktopNotifications";
 export function useMellonWorkspace() {
   const [runtime] = React.useState(() => createClientRuntime(createBrowserTransport()));
   const ui = useWorkspaceUiState();
-  const ws = useWorkspaceRuntime({runtime, ui});
+  const preservePromptRef = React.useRef(false);
+  const ws = useWorkspaceRuntime({runtime, ui, preservePromptRef});
   const {runtimeState: rs, agentState, workspace} = ws;
 
   const derived = useWorkspaceDerived({
@@ -92,6 +94,44 @@ export function useMellonWorkspace() {
     },
     [actions],
   );
+
+  React.useEffect(() => {
+    return subscribeLabSubmission((promptText) => {
+      setComposerForced(promptText);
+      ui.promptTextareaRef.current?.focus();
+    });
+  }, [setComposerForced, ui.promptTextareaRef]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const queuedPrompt = params.get("prompt");
+    if (queuedPrompt && queuedPrompt.trim()) {
+      preservePromptRef.current = true;
+      setComposerForced(queuedPrompt.trim());
+      params.delete("prompt");
+      const rest = params.toString();
+      window.history.replaceState(null, "", rest ? `/?${rest}` : "/");
+      window.requestAnimationFrame(() => ui.promptTextareaRef.current?.focus());
+    }
+  }, [setComposerForced, ui.promptTextareaRef]);
+
+  React.useEffect(() => {
+    const desktop = (
+      window as unknown as {
+        mellonDesktop?: {
+          onInjectPrompt?: (handler: (prompt: string) => void) => () => void;
+        };
+      }
+    ).mellonDesktop;
+    if (!desktop?.onInjectPrompt) return;
+    return desktop.onInjectPrompt((prompt) => {
+      if (!prompt.trim()) return;
+      preservePromptRef.current = true;
+      setComposerForced(prompt.trim());
+      window.requestAnimationFrame(() => ui.promptTextareaRef.current?.focus());
+    });
+  }, [setComposerForced, ui.promptTextareaRef]);
 
   const stashedMessages = stashedByTrack[stashKey] ?? [];
 
@@ -225,6 +265,11 @@ export function useMellonWorkspace() {
     setupOpen: ui.setupOpen,
     onboardingOpen: ui.onboardingOpen,
     graphOpen: ui.graphOpen,
+    packsOpen: ui.packsOpen,
+    scarCardOpen: ui.scarCardOpen,
+    auditOpen: ui.auditOpen,
+    microDrillOpen: ui.microDrillOpen,
+    handoffOpen: ui.handoffOpen,
     modelPickerOpen: ui.modelPickerOpen,
     snoozedOpen: ui.snoozedOpen,
     notesOpen: ui.notesOpen,

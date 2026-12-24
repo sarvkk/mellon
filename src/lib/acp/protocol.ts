@@ -1,4 +1,4 @@
-export type AcpAgentId = "agy" | "claude" | "codex" | "opencode" | "copilot" | "local" | "api";
+export type AcpAgentId = "agy" | "claude" | "codex" | "opencode" | "copilot" | "grok" | "local" | "api";
 
 export const ACP_AGENT_IDS: AcpAgentId[] = [
   "agy",
@@ -6,11 +6,12 @@ export const ACP_AGENT_IDS: AcpAgentId[] = [
   "codex",
   "opencode",
   "copilot",
+  "grok",
   "local",
   "api",
 ];
 
-export const ACP_CLI_AGENT_IDS: AcpAgentId[] = ["agy", "claude", "codex", "opencode", "copilot"];
+export const ACP_CLI_AGENT_IDS: AcpAgentId[] = ["agy", "claude", "codex", "opencode", "copilot", "grok"];
 
 export type AcpSessionMode = "default" | "plan" | "accept-edits";
 
@@ -100,6 +101,12 @@ export const DEFAULT_MODELS_BY_AGENT: Record<AcpAgentId, AcpConfigOptionValue[]>
     { value: "gpt-5.4", name: "GPT-5.4", description: "OpenAI flagship via Copilot" },
     { value: "gpt-5.2-codex", name: "GPT-5.2 Codex", description: "Code-specialized via Copilot" },
     { value: "gemini-2.5-pro", name: "Gemini 2.5 Pro", description: "Google reasoning via Copilot" },
+  ],
+  grok: [
+    { value: "composer-2", name: "Composer 2", description: "Grok Build default coding & reasoning model" },
+    { value: "grok-build", name: "Grok Build", description: "xAI flagship coding & reasoning model" },
+    { value: "grok-code-fast-1", name: "Grok Code Fast", description: "Low-latency coding & study drills" },
+    { value: "grok-4", name: "Grok 4", description: "General-purpose flagship reasoning" },
   ],
   local: [
     { value: "llama3.2", name: "llama3.2", description: "Ollama local model" },
@@ -234,6 +241,7 @@ export function contextLimitForModel(agentId: AcpAgentId, model?: string): numbe
   if (m.includes("gemini")) return 1_000_000;
   if (m.includes("claude")) return 200_000;
   if (m.includes("gpt-5") || m.includes("codex")) return 272_000;
+  if (m.includes("grok") || agentId === "grok") return 256_000;
   if (m.includes("deepseek")) return 128_000;
   if (agentId === "agy") return 1_000_000;
   if (agentId === "claude" || agentId === "copilot") return 200_000;
@@ -411,6 +419,29 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
       supportsPermissionRequests: true,
       supportsToolEvents: true,
       supportsSubagentEvents: true,
+    },
+  },
+  grok: {
+    id: "grok",
+    label: "Grok Build (@cursor/sdk)",
+    shortLabel: "Grok Build",
+    command: "@cursor/sdk",
+    args: [],
+    transport: "stdio",
+    modes: ["default", "plan", "accept-edits"],
+    accent: "#111827",
+    description: "Grok Build powered by the official Cursor Agents SDK (@cursor/sdk).",
+    installHint: "Bundled via @cursor/sdk — no separate CLI binary needed",
+    loginHint: "Set GROK_BUILD_API_KEY or CURSOR_API_KEY, or POST /api/acp/grok-login for browser sign-in",
+    envVar: "GROK_BUILD_API_KEY",
+    capabilities: {
+      supportsLiveModelSwitch: true,
+      supportsEffort: true,
+      supportsRollback: false,
+      supportsAttachments: true,
+      supportsAcpV2: false,
+      supportsPermissionRequests: true,
+      supportsToolEvents: true,
     },
   },
   local: {

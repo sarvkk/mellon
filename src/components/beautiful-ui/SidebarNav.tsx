@@ -467,10 +467,10 @@ export function SidebarNav({
                 type="button"
                 onClick={onOpenKnowledgeGraph}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-                aria-label="Open knowledge graph"
                 title={`Knowledge Graph${knowledgeNodeCount > 0 ? ` · ${knowledgeNodeCount} concepts` : ""}`}
               >
-                <Network className="h-4 w-4 text-brand" />
+                <Network className="h-4 w-4 text-brand" aria-hidden />
+                <span className="sr-only">Open knowledge graph</span>
                 {knowledgeNodeCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 font-mono text-[8.5px] tabular-nums text-dim">
                     {knowledgeNodeCount > 99 ? "99+" : knowledgeNodeCount}

@@ -26,15 +26,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
+import NumberFlow from "@number-flow/react";
 import {
+  FSRS_RATING_OPTIONS,
   MASTERY_COLORS,
+  ensureNodeFsrs,
   getDueConcepts,
+  getGraphTriagePlan,
+  getNodeRetrievability,
+  gradeConceptInGraph,
   slugifyConceptId,
   type ConceptNode,
   type ConceptRelation,
+  type FsrsRating,
   type KnowledgeGraphData,
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
+import { toast } from "sonner";
 
 const KnowledgeGraphCanvas = dynamic(
   () => import("@/components/harness/KnowledgeGraphCanvas").then((mod) => mod.KnowledgeGraphCanvas),
@@ -112,6 +120,15 @@ export function KnowledgeGraphDialog({
     const inScope = new Set(baseNodes.map((n) => n.id));
     return due.filter((n) => inScope.has(n.id));
   }, [graph, baseNodes]);
+
+  const triagePlan = React.useMemo(
+    () =>
+      getGraphTriagePlan(graph, {
+        scopeNodeIds: new Set(baseNodes.map((n) => n.id)),
+        maxTargets: 5,
+      }),
+    [graph, baseNodes],
+  );
 
   const dueIdSet = React.useMemo(() => new Set(dueConcepts.map((n) => n.id)), [dueConcepts]);
 
@@ -232,6 +249,21 @@ export function KnowledgeGraphDialog({
           : n,
       ),
     });
+  };
+
+  const quickRateNode = (id: string, rating: FsrsRating) => {
+    const result = gradeConceptInGraph(graph, { conceptId: id, rating });
+    if (!result.updatedNode) return;
+    onUpdateGraph(result.graph);
+    const meta = FSRS_RATING_OPTIONS.find((opt) => opt.rating === rating);
+    const label = meta?.toastLabel ?? String(rating);
+    if (result.knockedOutIds.length > 0) {
+      toast.success(
+        `Rated ${result.updatedNode.label}: ${label} · FIRe refreshed ${result.knockedOutIds.length} due prerequisite${result.knockedOutIds.length === 1 ? "" : "s"}`,
+      );
+    } else {
+      toast.success(`Rated ${result.updatedNode.label}: ${label}`);
+    }
   };
 
   const deleteNode = (id: string) => {
@@ -576,8 +608,8 @@ export function KnowledgeGraphDialog({
           )}
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_310px]">
-          <div className="relative min-h-[280px] overflow-hidden border-b border-line md:border-r md:border-b-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(220px,48%)_minmax(220px,1fr)] md:grid-cols-[1fr_310px] md:grid-rows-1">
+          <div className="relative min-h-0 overflow-hidden border-b border-line md:border-r md:border-b-0">
             {scopedNodes.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <Network className="h-7 w-7 text-dim/60" />
@@ -593,28 +625,69 @@ export function KnowledgeGraphDialog({
               </div>
             ) : viewMode === "queue" ? (
               <div className="h-full overflow-y-auto bg-canvas p-4">
+                {triagePlan.targets.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-brand/25 bg-brand-soft/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[12.5px] font-semibold text-ink">
+                          Guilt-Free Triage: {triagePlan.targets.length} frontier check{triagePlan.targets.length === 1 ? "" : "s"}
+                          {triagePlan.eliminatedByFire > 0
+                            ? ` (knocks out ${triagePlan.eliminatedByFire} overdue prerequisite${triagePlan.eliminatedByFire === 1 ? "" : "s"} via FIRe)`
+                            : ""}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-dim">
+                          Passing high-level concepts implicitly refreshes their prerequisites so overdue debt compresses automatically.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="accent"
+                        onClick={() => {
+                          onOpenChange(false);
+                          onStudyConcept(
+                            "quiz",
+                            `/quiz Run a compressed 5-minute triage on these frontier concepts: ${JSON.stringify(
+                              triagePlan.targets.map((t) => t.label),
+                            )}. Ask one question at a time and test transfer to a new example.`,
+                          );
+                        }}
+                      >
+                        Start triage
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-2">
                   {studyQueue.map(({ node, reason }) => {
                     const isSelected = selectedNode?.id === node.id;
+                    const retr = Math.round(getNodeRetrievability(node) * 100);
                     return (
                       <div
                         key={node.id}
-                        onClick={() => setSelectedId(node.id)}
                         className={cn(
-                          "flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
                           isSelected
                             ? "border-brand bg-brand-soft/45"
                             : "border-line bg-panel hover:border-line-strong",
                         )}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(node.id)}
+                          aria-pressed={isSelected}
+                          className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
                             <span
                               className="h-2 w-2 shrink-0 rounded-full"
                               style={{ backgroundColor: MASTERY_COLORS[node.mastery] }}
                             />
                             <span className="truncate text-[13px] font-medium text-ink">
                               {node.label}
+                            </span>
+                            <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
+                              {retr}% mem
                             </span>
                             <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-dim">
                               {reason}
@@ -625,14 +698,13 @@ export function KnowledgeGraphDialog({
                               {node.summary}
                             </p>
                           )}
-                        </div>
+                        </button>
                         <div className="flex shrink-0 items-center gap-1">
                           <Button
                             type="button"
                             size="xs"
                             variant="outline"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               onOpenChange(false);
                               onStudyConcept(
                                 "quiz",
@@ -646,8 +718,7 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="ghost"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               onOpenChange(false);
                               onStudyConcept(
                                 "feynman",
@@ -662,6 +733,30 @@ export function KnowledgeGraphDialog({
                     );
                   })}
                 </div>
+                {triagePlan.frontier.length > 0 && (
+                  <div className="mt-4 rounded-lg border border-line bg-panel/70 p-3">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-dim">
+                      Knowledge Frontier — ready to advance
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {triagePlan.frontier.map((item) => (
+                        <button
+                          key={item.conceptId}
+                          type="button"
+                          onClick={() => setSelectedId(item.conceptId)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11.5px] text-ink transition-colors hover:border-brand hover:bg-brand-soft/40"
+                        >
+                          <span className="font-medium">{item.label}</span>
+                          {item.prerequisiteCount > 0 && (
+                            <span className="font-mono text-[10px] text-dim">
+                              {item.prerequisiteCount} prereq{item.prerequisiteCount === 1 ? "" : "s"} met
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <KnowledgeGraphCanvas
@@ -714,6 +809,62 @@ export function KnowledgeGraphDialog({
                     {selectedNode.summary}
                   </p>
                 )}
+
+                {(() => {
+                  const fsrs = ensureNodeFsrs(selectedNode);
+                  const retrPct = Math.round(getNodeRetrievability(selectedNode) * 100);
+                  const targetMatch = triagePlan.targets.find((t) => t.conceptId === selectedNode.id);
+                  return (
+                    <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
+                      <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
+                        <span>FSRS memory</span>
+                        <span className="font-mono tabular-nums text-ink">
+                          <NumberFlow value={retrPct} suffix="%" /> recall
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px] tabular-nums">
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Stability</div>
+                          <div className="text-ink">{fsrs.stability.toFixed(1)}d</div>
+                        </div>
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Difficulty</div>
+                          <div className="text-ink">{fsrs.difficulty.toFixed(1)}</div>
+                        </div>
+                        <div className="rounded border border-line bg-panel px-1.5 py-1">
+                          <div className="text-[9.5px] text-dim">Reps / Gap</div>
+                          <div className="text-ink">{fsrs.reps}/{fsrs.lapses}</div>
+                        </div>
+                      </div>
+                      {targetMatch && targetMatch.knocksOutIds.length > 0 && (
+                        <p className="text-[11px] text-brand">
+                          FIRe: passing refreshes {targetMatch.knocksOutIds.length} due prerequisite{targetMatch.knocksOutIds.length === 1 ? "" : "s"}.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-4 gap-1 pt-0.5">
+                        {FSRS_RATING_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.rating}
+                            type="button"
+                            onClick={() => quickRateNode(selectedNode.id, opt.rating)}
+                            aria-label={`Rate ${selectedNode.label} as ${opt.label} (${opt.sublabel})`}
+                            title={opt.sublabel}
+                            className={cn(
+                              "rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors",
+                              opt.rating === 1
+                                ? "hover:border-danger/60 hover:bg-danger/10"
+                                : opt.rating === 4
+                                  ? "hover:border-ok/60 hover:bg-ok/10"
+                                  : "hover:border-brand hover:bg-brand-soft/50",
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-1.5">
                   <div className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">

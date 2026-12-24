@@ -1,4 +1,23 @@
 import type { LearningMode } from "@/lib/acp/protocol";
+import {
+  DAY_MS,
+  FSRS_RATING_OPTIONS,
+  applyImplicitRepetition,
+  buildFallbackRecallPrompt,
+  buildTriagePlan,
+  computePrerequisiteWeights,
+  createInitialFsrsState,
+  getStateRetrievability,
+  outcomeToFsrsRating,
+  scheduleFsrsReview,
+  type ConceptFsrsState,
+  type FsrsRating,
+  type RecallPromptItem,
+  type TriagePlan,
+} from "@/lib/fsrs";
+
+export { FSRS_RATING_OPTIONS };
+export type { ConceptFsrsState, FsrsRating, RecallPromptItem, TriagePlan };
 
 type ReviewOutcome = "recalled" | "transferred" | "gap";
 
@@ -12,6 +31,7 @@ export interface ConceptEvidence {
   timestamp: string;
   note?: string;
   outcome?: ReviewOutcome;
+  confidence?: 1 | 2 | 3 | 4;
 }
 
 export interface ConceptNode {
@@ -24,6 +44,10 @@ export interface ConceptNode {
   projectIds: string[];
   evidence: ConceptEvidence[];
   updatedAt: string;
+  /** FSRS v5 scheduling state (migrated lazily from evidence when absent). */
+  fsrs?: ConceptFsrsState;
+  /** Pre-baked recall prompts for <100ms micro-drills and triage sessions. */
+  recallPrompts?: RecallPromptItem[];
 }
 
 export interface ConceptEdge {
@@ -37,6 +61,9 @@ export interface ConceptEdge {
 export interface KnowledgeGraphData {
   version: 1;
   updatedAt: string;
+  revision?: string;
+  /** Deleted concept IDs mapped to their ISO deletion timestamp to block stale cross-window resurrections. */
+  tombstones?: Record<string, string>;
   nodes: ConceptNode[];
   edges: ConceptEdge[];
 }
@@ -52,7 +79,7 @@ export const EMPTY_KNOWLEDGE_GRAPH: KnowledgeGraphData = {
 
 export const KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION = [
   "At the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):",
-  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
+  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated","prompt":"Crisp 1-sentence recall question to test this later"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
   "Ground explanations in any project files actually inspected, using file and line references when available.",
   "Include outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.",
   'Rules: include 1–4 key concepts max; use "introduced" when explaining/planning, "practiced" after a teach-back or code exercise, "mastered" ONLY after the learner passes a quiz/transfer check, and "gap" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.',
@@ -85,6 +112,7 @@ export interface ExtractedConceptsPayload {
     mastery?: MasteryLevel;
     outcome?: ReviewOutcome;
     evidence?: string;
+    prompt?: string;
   }>;
   edges: Array<{
     from: string;
@@ -132,7 +160,8 @@ export function extractConceptsFromAnswer(markdown: string): {
           const outcome = obj.outcome === "recalled" || obj.outcome === "transferred" || obj.outcome === "gap"
             ? obj.outcome : undefined;
           const evidence = typeof obj.evidence === "string" ? obj.evidence.trim().slice(0, 220) : undefined;
-          concepts.push({ label, summary, mastery, outcome, evidence });
+          const prompt = typeof obj.prompt === "string" ? obj.prompt.trim().slice(0, 280) : undefined;
+          concepts.push({ label, summary, mastery, outcome, evidence, prompt });
         }
       }
       if (Array.isArray(parsed.edges)) {
@@ -194,12 +223,92 @@ function capMasteryForMode(
   return MASTERY_RANK[candidate] <= MASTERY_RANK[maxForMode] ? candidate : maxForMode;
 }
 
-export function mergeConceptsIntoGraph(
+/**
+ * Lazily computes a valid FSRS state for legacy nodes that predate FSRS
+ * by replaying their timestamped evidence outcomes.
+ */
+export function ensureNodeFsrs(node: ConceptNode, nowMs = Date.now()): ConceptFsrsState {
+  if (node.fsrs && Number.isFinite(Date.parse(node.fsrs.dueAt))) {
+    return node.fsrs;
+  }
+  const firstTs = Date.parse(node.evidence[0]?.timestamp ?? node.updatedAt);
+  let state = createInitialFsrsState(Number.isFinite(firstTs) ? firstTs : nowMs);
+  for (const ev of node.evidence) {
+    if (!ev.outcome) continue;
+    const ts = Date.parse(ev.timestamp);
+    if (!Number.isFinite(ts)) continue;
+    state = scheduleFsrsReview(state, outcomeToFsrsRating(ev.outcome), ts);
+  }
+  return state;
+}
+
+export function getNodeRetrievability(node: ConceptNode, nowMs = Date.now()): number {
+  return getStateRetrievability(ensureNodeFsrs(node, nowMs), nowMs);
+}
+
+export function getNodePrimaryPrompt(node: ConceptNode): RecallPromptItem {
+  const existing = node.recallPrompts?.find((p) => p.question.trim().length > 0);
+  if (existing) return existing;
+  return buildFallbackRecallPrompt(node.id, node.label, node.summary);
+}
+
+function appendRecallPrompt(
+  existing: RecallPromptItem[] | undefined,
+  promptText: string | undefined,
+  conceptId: string,
+  summary: string | undefined,
+  nowIso: string,
+): RecallPromptItem[] | undefined {
+  const trimmed = promptText?.trim();
+  if (!trimmed) return existing;
+  const list = existing ? [...existing] : [];
+  if (list.some((p) => p.question.toLowerCase() === trimmed.toLowerCase())) {
+    return list;
+  }
+  list.unshift({
+    id: `rp-${conceptId}-${Date.now().toString(36)}`,
+    question: trimmed,
+    expectedInvariant: summary?.trim() || undefined,
+    createdAt: nowIso,
+    source: "tutor",
+  });
+  return list.slice(0, 4);
+}
+
+/**
+ * Grades a concept explicitly (from Quick Review, Micro-Drill, or Triage),
+ * updates its FSRS schedule, and propagates FIRe fractional credit down
+ * `prerequisite` edges so advanced recall knocks out prerequisite review debt.
+ *
+ * Productive-friction invariant: self-rated reviews cap automatic mastery at
+ * `practiced` unless `verifiedTransfer` is explicitly true.
+ */
+export function gradeConceptInGraph(
   graph: KnowledgeGraphData,
-  extracted: ExtractedConceptsPayload,
-  meta: { trackId: string; turnId: string; mode: LearningMode; projectId?: string },
-): KnowledgeGraphData {
-  const now = new Date().toISOString();
+  input: {
+    conceptId: string;
+    rating: FsrsRating;
+    verifiedTransfer?: boolean;
+    nowMs?: number;
+    note?: string;
+    confidence?: 1 | 2 | 3 | 4;
+    trackId?: string;
+    turnId?: string;
+    mode?: LearningMode;
+  },
+): {
+  graph: KnowledgeGraphData;
+  updatedNode: ConceptNode | null;
+  knockedOutIds: string[];
+  propagatedIds: string[];
+} {
+  const nowMs = input.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const target = graph.nodes.find((n) => n.id === input.conceptId);
+  if (!target) {
+    return { graph, updatedNode: null, knockedOutIds: [], propagatedIds: [] };
+  }
+
   const nodeMap = new Map<string, ConceptNode>();
   for (const n of graph.nodes) {
     nodeMap.set(n.id, {
@@ -207,10 +316,96 @@ export function mergeConceptsIntoGraph(
       trackIds: [...n.trackIds],
       projectIds: [...n.projectIds],
       evidence: [...n.evidence],
+      recallPrompts: n.recallPrompts ? [...n.recallPrompts] : undefined,
+      fsrs: ensureNodeFsrs(n, nowMs),
+    });
+  }
+
+  const primary = nodeMap.get(input.conceptId)!;
+  const nextFsrs = scheduleFsrsReview(primary.fsrs, input.rating, nowMs);
+  primary.fsrs = nextFsrs;
+  primary.updatedAt = nowIso;
+
+  const outcome: ReviewOutcome =
+    input.rating === 1
+      ? "gap"
+      : input.rating === 4 && input.verifiedTransfer
+        ? "transferred"
+        : "recalled";
+
+  if (!primary.manualOverride) {
+    if (outcome === "gap") {
+      primary.mastery = "gap";
+    } else if (outcome === "transferred") {
+      primary.mastery = "mastered";
+    } else if (MASTERY_RANK.practiced > MASTERY_RANK[primary.mastery]) {
+      primary.mastery = "practiced";
+    }
+  }
+
+  primary.evidence.push({
+    trackId: input.trackId ?? primary.trackIds[0] ?? "micro-drill",
+    turnId: input.turnId ?? `review-${nowMs}`,
+    mode: input.mode ?? "quiz",
+    timestamp: nowIso,
+    note: input.note?.trim() || (outcome === "gap" ? "Missed during recall check" : "Passed recall check"),
+    outcome,
+    confidence: input.confidence,
+  });
+
+  // FIRe propagation along prerequisite edges when the concept was passed.
+  const knockedOutIds: string[] = [];
+  const propagatedIds: string[] = [];
+  if (input.rating >= 2) {
+    const baseDecay = input.rating === 4 ? 0.65 : input.rating === 3 ? 0.55 : 0.35;
+    const weights = computePrerequisiteWeights(primary.id, graph.edges, baseDecay, 4);
+    for (const [prereqId, weight] of weights.entries()) {
+      const prereq = nodeMap.get(prereqId);
+      if (!prereq) continue;
+      const { state: nextPrereqFsrs, knockedOutDue } = applyImplicitRepetition(
+        prereq.fsrs,
+        weight,
+        nowMs,
+      );
+      prereq.fsrs = nextPrereqFsrs;
+      propagatedIds.push(prereqId);
+      if (knockedOutDue) knockedOutIds.push(prereqId);
+    }
+  }
+
+  return {
+    graph: {
+      ...graph,
+      updatedAt: nowIso,
+      nodes: Array.from(nodeMap.values()),
+    },
+    updatedNode: primary,
+    knockedOutIds,
+    propagatedIds,
+  };
+}
+
+export function mergeConceptsIntoGraph(
+  graph: KnowledgeGraphData,
+  extracted: ExtractedConceptsPayload,
+  meta: { trackId: string; turnId: string; mode: LearningMode; projectId?: string; nowMs?: number },
+): KnowledgeGraphData {
+  const nowMs = meta.nowMs ?? Date.now();
+  const now = new Date(nowMs).toISOString();
+  const nodeMap = new Map<string, ConceptNode>();
+  for (const n of graph.nodes) {
+    nodeMap.set(n.id, {
+      ...n,
+      trackIds: [...n.trackIds],
+      projectIds: [...n.projectIds],
+      evidence: [...n.evidence],
+      recallPrompts: n.recallPrompts ? [...n.recallPrompts] : undefined,
+      fsrs: ensureNodeFsrs(n, nowMs),
     });
   }
 
   const touchedIds: string[] = [];
+  const passedOutcomes: Array<{ id: string; rating: FsrsRating }> = [];
 
   for (const c of extracted.concepts.slice(0, 6)) {
     const id = slugifyConceptId(c.label);
@@ -239,8 +434,26 @@ export function mergeConceptsIntoGraph(
       if (!existing.evidence.some((e) => e.turnId === meta.turnId)) {
         existing.evidence.push(evidence);
       }
+      if (outcome) {
+        const rating = outcomeToFsrsRating(outcome);
+        existing.fsrs = scheduleFsrsReview(existing.fsrs, rating, nowMs);
+        if (rating >= 2) passedOutcomes.push({ id, rating });
+      }
+      existing.recallPrompts = appendRecallPrompt(
+        existing.recallPrompts,
+        c.prompt,
+        id,
+        c.summary || existing.summary,
+        now,
+      );
       existing.updatedAt = now;
     } else {
+      let fsrs = createInitialFsrsState(nowMs);
+      if (outcome) {
+        const rating = outcomeToFsrsRating(outcome);
+        fsrs = scheduleFsrsReview(fsrs, rating, nowMs);
+        if (rating >= 2) passedOutcomes.push({ id, rating });
+      }
       nodeMap.set(id, {
         id,
         label: c.label,
@@ -250,6 +463,8 @@ export function mergeConceptsIntoGraph(
         projectIds: meta.projectId ? [meta.projectId] : [],
         evidence: [evidence],
         updatedAt: now,
+        fsrs,
+        recallPrompts: appendRecallPrompt(undefined, c.prompt, id, c.summary, now),
       });
     }
     touchedIds.push(id);
@@ -275,6 +490,7 @@ export function mergeConceptsIntoGraph(
         projectIds: meta.projectId ? [meta.projectId] : [],
         evidence: [],
         updatedAt: now,
+        fsrs: createInitialFsrsState(nowMs),
       });
     }
     if (!nodeMap.has(target)) {
@@ -287,6 +503,7 @@ export function mergeConceptsIntoGraph(
         projectIds: meta.projectId ? [meta.projectId] : [],
         evidence: [],
         updatedAt: now,
+        fsrs: createInitialFsrsState(nowMs),
       });
     }
     const key = edgeKey(source, target);
@@ -324,30 +541,66 @@ export function mergeConceptsIntoGraph(
     }
   }
 
+  const nextEdges = Array.from(edgeMap.values());
+
+  // Apply FIRe fractional credit along prerequisite edges for passed quiz outcomes.
+  for (const passed of passedOutcomes) {
+    const baseDecay = passed.rating === 4 ? 0.65 : 0.55;
+    const weights = computePrerequisiteWeights(passed.id, nextEdges, baseDecay, 4);
+    for (const [prereqId, weight] of weights.entries()) {
+      const prereq = nodeMap.get(prereqId);
+      if (!prereq) continue;
+      const { state } = applyImplicitRepetition(prereq.fsrs, weight, nowMs);
+      prereq.fsrs = state;
+    }
+  }
+
   return {
     version: 1,
     updatedAt: now,
+    ...(graph.revision ? { revision: graph.revision } : {}),
     nodes: Array.from(nodeMap.values()),
-    edges: Array.from(edgeMap.values()),
+    edges: nextEdges,
   };
 }
 
-const REVIEW_DELAYS_DAYS = [1, 3, 7, 14, 30];
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export function getDueConcepts(graph: KnowledgeGraphData, now = Date.now()): ConceptNode[] {
-  return graph.nodes.flatMap((node) => {
-    let lastReview = Date.parse(node.evidence[0]?.timestamp ?? node.updatedAt);
-    let passed = 0;
-    for (const evidence of node.evidence) {
-      if (!evidence.outcome || !Number.isFinite(Date.parse(evidence.timestamp))) continue;
-      lastReview = Date.parse(evidence.timestamp);
-      passed = evidence.outcome === "gap" ? 0 : passed + 1;
-    }
-    const delay = REVIEW_DELAYS_DAYS[Math.min(Math.max(0, passed - 1), REVIEW_DELAYS_DAYS.length - 1)];
-    const due = lastReview + delay * DAY_MS;
-    return due <= now ? [{ node, due }] : [];
-  }).toSorted((a, b) => a.due - b.due).map(({ node }) => node);
+  return graph.nodes
+    .flatMap((node) => {
+      const fsrs = ensureNodeFsrs(node, now);
+      const dueMs = Date.parse(fsrs.dueAt);
+      const isDue = node.mastery === "gap" || (Number.isFinite(dueMs) && dueMs <= now);
+      return isDue ? [{ node, dueMs: Number.isFinite(dueMs) ? dueMs : now - DAY_MS }] : [];
+    })
+    .toSorted((a, b) => a.dueMs - b.dueMs)
+    .map(({ node }) => node);
+}
+
+/**
+ * Builds a guilt-free compressed TriagePlan + Knowledge Frontier for `graph`.
+ */
+export function getGraphTriagePlan(
+  graph: KnowledgeGraphData,
+  options?: { nowMs?: number; maxTargets?: number; scopeNodeIds?: Set<string> },
+): TriagePlan {
+  const nowMs = options?.nowMs ?? Date.now();
+  const nodes = (
+    options?.scopeNodeIds
+      ? graph.nodes.filter((n) => options.scopeNodeIds!.has(n.id))
+      : graph.nodes
+  ).map((n) => ({
+    id: n.id,
+    label: n.label,
+    summary: n.summary,
+    mastery: n.mastery,
+    fsrs: ensureNodeFsrs(n, nowMs),
+    recallPrompt: getNodePrimaryPrompt(n),
+  }));
+
+  return buildTriagePlan(nodes, graph.edges, {
+    nowMs,
+    maxTargets: options?.maxTargets ?? 5,
+  });
 }
 
 export function loadKnowledgeGraph(): KnowledgeGraphData {
@@ -374,6 +627,286 @@ export function saveKnowledgeGraph(graph: KnowledgeGraphData): void {
   } catch {
     // ignore storage errors
   }
+}
+
+const KNOWLEDGE_GRAPH_CHANNEL = "mellon-knowledge-graph-sync:v1";
+
+/**
+ * Notifies sibling windows/tabs (e.g., Electron main window + tray micro-drill)
+ * that the authoritative knowledge graph changed on the server.
+ */
+export function broadcastKnowledgeGraphUpdate(graph: KnowledgeGraphData): void {
+  if (typeof window === "undefined") return;
+  saveKnowledgeGraph(graph);
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      const ch = new BroadcastChannel(KNOWLEDGE_GRAPH_CHANNEL);
+      ch.postMessage({ type: "graph-updated", graph });
+      ch.close();
+    } catch {
+      // ignore unsupported channel errors
+    }
+  }
+}
+
+export function subscribeKnowledgeGraphSync(
+  handler: (graph: KnowledgeGraphData) => void,
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      channel = new BroadcastChannel(KNOWLEDGE_GRAPH_CHANNEL);
+      channel.onmessage = (event: MessageEvent) => {
+        const data = event.data as { type?: string; graph?: KnowledgeGraphData } | undefined;
+        if (data?.type === "graph-updated" && data.graph && Array.isArray(data.graph.nodes)) {
+          handler(data.graph);
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== KNOWLEDGE_GRAPH_STORAGE_KEY || !event.newValue) return;
+    try {
+      const parsed = JSON.parse(event.newValue) as KnowledgeGraphData;
+      if (parsed && Array.isArray(parsed.nodes)) handler(parsed);
+    } catch {
+      // ignore corrupt storage value
+    }
+  };
+  window.addEventListener("storage", onStorage);
+
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    if (channel) {
+      try {
+        channel.close();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
+
+function pickFresherFsrs(
+  serverFsrs: ConceptFsrsState,
+  incomingFsrs: ConceptFsrsState,
+): ConceptFsrsState {
+  const sRev = serverFsrs.reps + serverFsrs.lapses;
+  const iRev = incomingFsrs.reps + incomingFsrs.lapses;
+  const sTime = Date.parse(serverFsrs.lastReviewAt || "");
+  const iTime = Date.parse(incomingFsrs.lastReviewAt || "");
+  if (iRev > sRev) return incomingFsrs;
+  if (sRev > iRev) return serverFsrs;
+  if (Number.isFinite(iTime) && Number.isFinite(sTime) && iTime !== sTime) {
+    return iTime > sTime ? incomingFsrs : serverFsrs;
+  }
+  // Equal explicit review counts and equal timestamps (e.g. non-due FIRe implicit
+  // credit): preserve whichever state accumulated more stability/credit or a later due date.
+  const sDue = Date.parse(serverFsrs.dueAt || "");
+  const iDue = Date.parse(incomingFsrs.dueAt || "");
+  if (
+    serverFsrs.stability > incomingFsrs.stability ||
+    serverFsrs.implicitCredit > incomingFsrs.implicitCredit ||
+    (Number.isFinite(sDue) && Number.isFinite(iDue) && sDue > iDue)
+  ) {
+    return serverFsrs;
+  }
+  return incomingFsrs;
+}
+
+function getNodeLatestTimestampMs(node: ConceptNode): number {
+  let maxMs = Number.NEGATIVE_INFINITY;
+  const consider = (iso?: string) => {
+    if (!iso) return;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+  };
+  consider(node.updatedAt);
+  consider(node.fsrs?.lastReviewAt);
+  for (const ev of node.evidence ?? []) {
+    consider(ev.timestamp);
+  }
+  return maxMs;
+}
+
+const MAX_TOMBSTONES = 500;
+const TOMBSTONE_TTL_MS = 90 * DAY_MS;
+
+function pruneTombstones(
+  tombstones: Record<string, string>,
+  nowMs: number,
+): Record<string, string> | undefined {
+  const entries = Object.entries(tombstones)
+    .filter(([, iso]) => {
+      const ts = Date.parse(iso);
+      return Number.isFinite(ts) && nowMs - ts <= TOMBSTONE_TTL_MS;
+    })
+    .toSorted((a, b) => Date.parse(b[1]) - Date.parse(a[1]))
+    .slice(0, MAX_TOMBSTONES);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function mergeTwoConceptNodes(
+  server: ConceptNode,
+  incoming: ConceptNode,
+  nowMs: number,
+): ConceptNode {
+  const sFsrs = ensureNodeFsrs(server, nowMs);
+  const iFsrs = ensureNodeFsrs(incoming, nowMs);
+  const fsrs = pickFresherFsrs(sFsrs, iFsrs);
+
+  const trackIds = Array.from(new Set([...server.trackIds, ...incoming.trackIds]));
+  const projectIds = Array.from(new Set([...server.projectIds, ...incoming.projectIds]));
+
+  const evByTurn = new Map<string, ConceptEvidence>();
+  for (const ev of server.evidence) evByTurn.set(`${ev.trackId}:${ev.turnId}`, ev);
+  for (const ev of incoming.evidence) evByTurn.set(`${ev.trackId}:${ev.turnId}`, ev);
+  const evidence = Array.from(evByTurn.values()).toSorted(
+    (a, b) => Date.parse(a.timestamp || "") - Date.parse(b.timestamp || ""),
+  );
+
+  const promptByQuestion = new Map<string, RecallPromptItem>();
+  for (const p of server.recallPrompts ?? []) promptByQuestion.set(p.question.toLowerCase(), p);
+  for (const p of incoming.recallPrompts ?? []) promptByQuestion.set(p.question.toLowerCase(), p);
+  const recallPrompts = Array.from(promptByQuestion.values()).slice(0, 6);
+
+  const sUpdated = Date.parse(server.updatedAt || "");
+  const iUpdated = Date.parse(incoming.updatedAt || "");
+  const incomingIsNewer =
+    Number.isFinite(iUpdated) && (!Number.isFinite(sUpdated) || iUpdated >= sUpdated);
+
+  let mastery: MasteryLevel;
+  let manualOverride = Boolean(server.manualOverride || incoming.manualOverride);
+  if (incoming.manualOverride && incomingIsNewer) {
+    mastery = incoming.mastery;
+    manualOverride = true;
+  } else if (server.manualOverride && !incomingIsNewer) {
+    mastery = server.mastery;
+    manualOverride = true;
+  } else if (fsrs === sFsrs && sFsrs.reps + sFsrs.lapses > iFsrs.reps + iFsrs.lapses) {
+    mastery = server.mastery;
+  } else if (fsrs === iFsrs && iFsrs.reps + iFsrs.lapses > sFsrs.reps + sFsrs.lapses) {
+    mastery = incoming.mastery;
+  } else {
+    mastery = incomingIsNewer ? incoming.mastery : server.mastery;
+  }
+
+  return {
+    ...server,
+    ...incoming,
+    summary:
+      incoming.summary && incoming.summary.length >= (server.summary?.length ?? 0)
+        ? incoming.summary
+        : server.summary,
+    mastery,
+    manualOverride: manualOverride || undefined,
+    trackIds,
+    projectIds,
+    evidence,
+    recallPrompts: recallPrompts.length > 0 ? recallPrompts : undefined,
+    fsrs,
+    updatedAt: incomingIsNewer ? incoming.updatedAt : server.updatedAt,
+  };
+}
+
+/**
+ * Reconciles an incoming client graph against the authoritative SQLite graph so
+ * concurrent updates (e.g., grading in the micro-drill popover while a study
+ * track updates in the main window) never silently erase review progress.
+ */
+export function reconcileKnowledgeGraphs(
+  server: KnowledgeGraphData,
+  incoming: KnowledgeGraphData,
+  deletedNodeIds: readonly string[] = [],
+  nowMs = Date.now(),
+): KnowledgeGraphData {
+  const deleted = new Set(deletedNodeIds);
+  const tombstones: Record<string, string> = { ...server.tombstones };
+  const serverById = new Map<string, ConceptNode>();
+  for (const node of server.nodes) serverById.set(node.id, node);
+
+  for (const id of deleted) {
+    const existing = serverById.get(id);
+    const existingTs = existing ? getNodeLatestTimestampMs(existing) : Number.NEGATIVE_INFINITY;
+    const prevTombTs = tombstones[id] ? Date.parse(tombstones[id]) : Number.NEGATIVE_INFINITY;
+    const deleteMs = Math.max(
+      nowMs,
+      Number.isFinite(existingTs) ? existingTs : nowMs,
+      Number.isFinite(prevTombTs) ? prevTombTs : nowMs,
+    );
+    tombstones[id] = new Date(deleteMs).toISOString();
+  }
+
+  const incomingObservedServerRev = Boolean(
+    server.revision && incoming.revision && incoming.revision === server.revision,
+  );
+  const suppressedIds = new Set<string>(deleted);
+  const nodeMap = new Map<string, ConceptNode>();
+
+  for (const node of server.nodes) {
+    if (deleted.has(node.id)) continue;
+    nodeMap.set(node.id, node);
+  }
+  for (const node of incoming.nodes) {
+    if (deleted.has(node.id)) continue;
+    const existing = nodeMap.get(node.id);
+    if (existing) {
+      nodeMap.set(node.id, mergeTwoConceptNodes(existing, node, nowMs));
+      delete tombstones[node.id];
+      continue;
+    }
+    const tombIso = tombstones[node.id];
+    if (tombIso) {
+      const tombMs = Date.parse(tombIso);
+      const incomingMs = getNodeLatestTimestampMs(node);
+      const isIntentionalRelearn =
+        incomingObservedServerRev ||
+        (Number.isFinite(incomingMs) && Number.isFinite(tombMs) && incomingMs > tombMs);
+      if (!isIntentionalRelearn) {
+        suppressedIds.add(node.id);
+        continue;
+      }
+      delete tombstones[node.id];
+    }
+    nodeMap.set(node.id, { ...node, fsrs: ensureNodeFsrs(node, nowMs) });
+  }
+
+  const edgeKey = (e: ConceptEdge) => `${e.source}-->${e.target}::${e.relation}`;
+  const edgeMap = new Map<string, ConceptEdge>();
+  for (const edge of [...server.edges, ...incoming.edges]) {
+    if (
+      suppressedIds.has(edge.source) ||
+      suppressedIds.has(edge.target) ||
+      (tombstones[edge.source] && !nodeMap.has(edge.source)) ||
+      (tombstones[edge.target] && !nodeMap.has(edge.target))
+    ) {
+      continue;
+    }
+    const key = edgeKey(edge);
+    const existing = edgeMap.get(key);
+    if (existing) {
+      edgeMap.set(key, {
+        ...existing,
+        weight: Math.max(existing.weight, edge.weight),
+        trackIds: Array.from(new Set([...existing.trackIds, ...edge.trackIds])),
+      });
+    } else {
+      edgeMap.set(key, { ...edge, trackIds: [...edge.trackIds] });
+    }
+  }
+
+  const nextTombstones = pruneTombstones(tombstones, nowMs);
+  return {
+    version: 1,
+    updatedAt: new Date(nowMs).toISOString(),
+    ...(nextTombstones ? { tombstones: nextTombstones } : {}),
+    nodes: Array.from(nodeMap.values()),
+    edges: Array.from(edgeMap.values()),
+  };
 }
 
 export const MASTERY_COLORS: Record<MasteryLevel, string> = {

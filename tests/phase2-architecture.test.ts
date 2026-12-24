@@ -18,6 +18,11 @@ import {
 import { estimateTurnCostUsdForAgent } from "@/lib/acp/manager";
 import { OPENCODE_HOOKS } from "@/lib/acp/opencode-module";
 import { COPILOT_HOOKS } from "@/lib/acp/copilot-module";
+import {
+  formatToolApprovalRequest,
+  mapGrokSdkModelsToSessionInfo,
+  normalizeGrokSdkToolKind,
+} from "@/lib/acp/grok-sdk-runtime";
 import { AcpStdioTransport } from "@/lib/acp/transport";
 import {
   cancelPendingPermissionsForSession,
@@ -270,6 +275,24 @@ test("agents expose explicit capabilities and provider hooks normalize sessions/
     availableModes: [],
   });
   assert.ok(copilotInfo?.configOptions.some((c) => c.id === "model"));
+
+  // Grok Build runs through @cursor/sdk and normalizes models, tools, and approvals.
+  assert.equal(ACP_AGENTS.grok.command, "@cursor/sdk");
+  const grokFallbackInfo = mapGrokSdkModelsToSessionInfo([]);
+  assert.ok(grokFallbackInfo.configOptions.some((c) => c.id === "model" && c.currentValue === "composer-2"));
+  const grokLiveInfo = mapGrokSdkModelsToSessionInfo([
+    { id: "grok-build", displayName: "Grok Build", description: "Flagship" },
+  ]);
+  assert.equal(grokLiveInfo.configOptions[0].options?.[0]?.value, "grok-build");
+  assert.equal(normalizeGrokSdkToolKind("shell"), "terminal");
+  assert.equal(normalizeGrokSdkToolKind("grep"), "search");
+  const approval = formatToolApprovalRequest("req-1", "sess-1", {
+    kind: "shell",
+    command: "pnpm test",
+    workingDirectory: "/tmp/repo",
+  });
+  assert.equal(approval.toolKind, "terminal");
+  assert.equal(approval.options.length, 2);
 
   // Pricing/free-tier logic lives behind provider hooks instead of the route.
   assert.equal(estimateTurnCostUsdForAgent("copilot", "claude-opus-4.5", 1000, 1000), 0);
