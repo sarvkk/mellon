@@ -5,6 +5,14 @@ name: release
 # per commit on main, uncomment the push trigger below.
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms to package"
+        type: choice
+        default: linux
+        options:
+          - linux
+          - all
   # push:
   #   branches: [main]
 
@@ -22,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +41,15 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - id: targets
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          if [ "$PLATFORMS" = "all" ]; then
+            echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"},{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"}]}' >> "$GITHUB_OUTPUT"
+          fi
       - id: version
         run: node scripts/release-plan.mjs
         env:
@@ -46,17 +64,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-            builder_args: --linux
-          - os: macos-latest
-            platform: mac
-            builder_args: --mac
-          - os: windows-latest
-            platform: win
-            builder_args: --win
+      matrix: ${{ fromJSON(needs.plan.outputs.targets) }}
     steps:
       - uses: actions/checkout@v4
 
