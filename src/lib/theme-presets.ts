@@ -1,11 +1,24 @@
 export const THEME_CHANGE_EVENT = "mellon-theme-change";
 
 // The first paint and the Settings previews use the same palette.
-function palette(canvas: string, surface: string, sidebar: string, line: string, fg: string, brand: string) {
-  return { canvas, surface, sidebar, line, fg, brand };
+function palette(
+  canvas: string,
+  surface: string,
+  sidebar: string,
+  line: string,
+  fg: string,
+  brand: string,
+  brandContrast?: string,
+) {
+  return { canvas, surface, sidebar, line, fg, brand, brandContrast };
 }
 
 export const THEME_PRESETS = [
+  {
+    id: "mellon", label: "Mellon", radius: 10,
+    dark: palette("#090b0e", "#111419", "#0d1015", "#2a2e34", "#f5f6f7", "#d5f46a", "#151910"),
+    light: palette("#fafbf7", "#f0f3eb", "#f0f3eb", "#d9ddd4", "#171b15", "#537008", "#ffffff"),
+  },
   {
     id: "slate", label: "Slate", radius: 8,
     dark: palette("#12151a", "#191e25", "#161b22", "#2b3441", "#e1e7ef", "#83bded"),
@@ -49,7 +62,7 @@ export const presetStyles = THEME_PRESETS.flatMap(({ id, dark, light, radius }) 
     return `${selector}[data-theme="${id}"] {
       --bg:${p.canvas}; --surface:${p.surface}; --sidebar:${p.sidebar};
       --line-base:${p.line}; --fg:${p.fg}; --brand:${p.brand};
-      --brand-contrast:${index ? p.canvas : "#ffffff"}; --radius:${radius / 16}rem;
+      --brand-contrast:${p.brandContrast ?? (index ? p.canvas : "#ffffff")}; --radius:${radius / 16}rem;
     }`;
   }),
 ).join("\n");

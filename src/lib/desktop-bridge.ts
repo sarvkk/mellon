@@ -33,6 +33,8 @@ export interface MellonDesktopBridge {
   closeWindow?: () => Promise<void>;
   isWindowMaximized?: () => Promise<boolean>;
   onWindowMaximizedChange?: (handler: (maximized: boolean) => void) => () => void;
+  isWindowFullScreen?: () => Promise<boolean>;
+  onWindowFullScreenChange?: (handler: (fullScreen: boolean) => void) => () => void;
   setWindowTheme?: (payload: { backgroundColor: string; dark: boolean }) => Promise<void>;
 }
 

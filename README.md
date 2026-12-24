@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/brand/banner.png" alt="Mellon — The Active Learning Workbench" width="640" />
+  <img src="public/brand/banner.png" alt="Mellon — Keep the hard part. An open-source tutor for code, papers, and technical concepts." width="720" />
 </p>
 
 <p align="center">

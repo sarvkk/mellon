@@ -468,6 +468,9 @@ function registerDesktopIpc() {
   ipcMain.handle("mellon:window-is-maximized", () => {
     return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
   });
+  ipcMain.handle("mellon:window-is-fullscreen", () => {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen());
+  });
   ipcMain.handle("mellon:window-set-theme", (_event, payload) => {
     const hex = normalizeHexColor(payload?.backgroundColor);
     if (!hex) return;
@@ -699,7 +702,12 @@ function createWindow(url) {
     title: "Mellon",
     icon: appIcon.isEmpty() ? iconPath : appIcon,
     ...(isMac
-      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 16 } }
+      ? {
+          // `hidden` keeps the native title text off the window, including the
+          // extra title strip macOS draws above custom chrome in fullscreen.
+          titleBarStyle: "hidden",
+          trafficLightPosition: { x: 16, y: 18 },
+        }
       : { frame: false }),
     autoHideMenuBar: true,
     show: false,
@@ -723,6 +731,25 @@ function createWindow(url) {
   };
   mainWindow.on("maximize", notifyMaximized);
   mainWindow.on("unmaximize", notifyMaximized);
+
+  const notifyFullScreen = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("mellon:window-fullscreen-changed", mainWindow.isFullScreen());
+    }
+  };
+  mainWindow.on("enter-full-screen", () => {
+    if (process.platform === "darwin" && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setWindowButtonVisibility(true);
+    }
+    notifyFullScreen();
+  });
+  mainWindow.on("leave-full-screen", () => {
+    if (process.platform === "darwin" && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setWindowButtonVisibility(true);
+      mainWindow.setWindowButtonPosition({ x: 16, y: 18 });
+    }
+    notifyFullScreen();
+  });
 
   mainWindow.webContents.on("dom-ready", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {

@@ -75,6 +75,12 @@
   --mode-quiz: #a26b1f;
   --mode-code: #3d7a5c;
   --mode-crucible: #a8443a;
+
+  /* Knowledge graph concept-state colors (WCAG AA on light panels). */
+  --kg-introduced: #606676;
+  --kg-practiced: #845c12;
+  --kg-mastered: #15733c;
+  --kg-gap: #ac3921;
 }
 
 .dark {
@@ -83,6 +89,11 @@
   --mode-quiz: #d6a45a;
   --mode-code: #77b594;
   --mode-crucible: #de7d73;
+
+  --kg-introduced: #94a3b8;
+  --kg-practiced: #c9a86a;
+  --kg-mastered: #4ade80;
+  --kg-gap: #f87171;
 }
 
 [data-slot="dialog-overlay"], [data-slot="drawer-overlay"] {
@@ -97,6 +108,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* T3-style iOS / standalone chrome: keep the titlebar below the status area. */
+.app-shell {
+  box-sizing: border-box;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
 /* Base UI Drawer overlay needs a positioned body on iOS Safari. */
 body {
   position: relative;
@@ -106,6 +127,10 @@ body {
 .app-drag-region {
   -webkit-app-region: drag;
   user-select: none;
+}
+
+[data-window-fullscreen] .app-drag-region {
+  -webkit-app-region: initial;
 }
 
 .app-no-drag,

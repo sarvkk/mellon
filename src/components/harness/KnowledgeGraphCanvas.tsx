@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Maximize2 } from "lucide-react";
 import {
   MASTERY_COLORS,
+  MASTERY_COLORS_LIGHT,
   type ConceptEdge,
   type ConceptNode,
   type MasteryLevel,
@@ -74,13 +75,19 @@ export function KnowledgeGraphCanvas({
   const [size, setSize] = React.useState({ width: 640, height: 480 });
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
   const [labelColor, setLabelColor] = React.useState("#94a3b8");
+  const [brandColor, setBrandColor] = React.useState("#537008");
+  const [isDarkTheme, setIsDarkTheme] = React.useState(false);
 
   React.useEffect(() => {
     const readColor = () => {
       const el = containerRef.current;
       if (!el) return;
-      const color = getComputedStyle(el).getPropertyValue("--fg").trim();
+      const styles = getComputedStyle(el);
+      const color = styles.getPropertyValue("--fg").trim();
+      const brand = styles.getPropertyValue("--brand").trim();
       if (color) setLabelColor(color);
+      if (brand) setBrandColor(brand);
+      setIsDarkTheme(document.documentElement.classList.contains("dark"));
     };
     readColor();
     const observer = new MutationObserver(readColor);
@@ -207,7 +214,8 @@ export function KnowledgeGraphCanvas({
               const isDimmed = Boolean(neighbors && !neighbors.has(node.id));
               const isSelected = node.id === selectedId;
               const isDue = Boolean(dueIds?.has(node.id));
-              const ringColor = MASTERY_COLORS[node.mastery] ?? MASTERY_COLORS.introduced;
+              const masteryPalette = isDarkTheme ? MASTERY_COLORS : MASTERY_COLORS_LIGHT;
+              const ringColor = masteryPalette[node.mastery] ?? masteryPalette.introduced;
               const ringAlpha = MASTERY_RING_ALPHA[node.mastery] ?? 0.62;
               const ringWidth = MASTERY_RING_WIDTH[node.mastery] ?? 1.5;
 
@@ -239,7 +247,7 @@ export function KnowledgeGraphCanvas({
                 ctx.arc(x, y, radius + 5 / globalScale, 0, 2 * Math.PI, false);
                 ctx.globalAlpha = 0.9;
                 ctx.lineWidth = 1.2 / globalScale;
-                ctx.strokeStyle = isSelected ? "#6ba7d6" : "#94a3b8";
+                ctx.strokeStyle = isSelected ? brandColor : "#94a3b8";
                 ctx.stroke();
               }
 
