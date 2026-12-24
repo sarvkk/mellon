@@ -9,9 +9,11 @@ on:
       platforms:
         description: "Platforms to package"
         type: choice
-        default: linux
+        default: linux-mac
         options:
+          - linux-mac
           - linux
+          - mac
           - all
   # push:
   #   branches: [main]
@@ -45,11 +47,20 @@ jobs:
         env:
           PLATFORMS: ${{ inputs.platforms }}
         run: |
-          if [ "$PLATFORMS" = "all" ]; then
-            echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"},{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"}]}' >> "$GITHUB_OUTPUT"
-          fi
+          case "$PLATFORMS" in
+            all)
+              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"},{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            linux)
+              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            mac)
+              echo 'targets={"include":[{"os":"macos-latest","platform":"mac","builder_args":"--mac"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
       - id: version
         run: node scripts/release-plan.mjs
         env:
@@ -81,6 +92,8 @@ jobs:
           path: |
             ~/.cache/electron
             ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
           key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-${{ runner.os }}-
 
@@ -108,17 +121,21 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
-      - name: Package signed macOS installers
+      - name: Package macOS installers (signed if cert set, otherwise free ad-hoc)
         if: matrix.platform == 'mac'
-        run: pnpm exec electron-builder --mac --publish never -c.forceCodeSigning=true
+        run: node scripts/package-mac.mjs
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           CSC_LINK: ${{ secrets.MAC_CERTS_P12 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
-          # Optional notarization credentials.
+          # Optional notarization credentials (only used when CSC_LINK is set).
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Smoke test packaged macOS app
+        if: matrix.platform == 'mac'
+        run: pnpm smoke:mac
 
       - name: Package signed Windows installer
         if: matrix.platform == 'win'

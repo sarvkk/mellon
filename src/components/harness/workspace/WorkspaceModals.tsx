@@ -57,6 +57,10 @@ const LiveLabDialog = dynamic(
   () => import("@/components/harness/LiveLabDialog").then((m) => m.LiveLabDialog),
   { ssr: false },
 );
+const FlightSimDialog = dynamic(
+  () => import("@/components/harness/FlightSimDialog").then((m) => m.FlightSimDialog),
+  { ssr: false },
+);
 const HandoffDialog = dynamic(
   () => import("@/components/harness/HandoffDialog").then((m) => m.HandoffDialog),
   { ssr: false },
@@ -115,11 +119,13 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     scarCardOpen,
     auditOpen,
     microDrillOpen,
+    flightSimOpen,
     setPacksOpen,
     setScarCardOpen,
     setReaderOpen,
     setAuditOpen,
     setMicroDrillOpen,
+    setFlightSimOpen,
     handleAgentChange,
     handleForkAndRevert,
     handleHandoffConfirm,
@@ -216,6 +222,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenReader={() => setReaderOpen((prev: boolean) => !prev)}
           onOpenAudit={() => setAuditOpen(true)}
           onOpenMicroDrill={() => setMicroDrillOpen(true)}
+          onOpenFlightSim={() => setFlightSimOpen(true)}
           onSelectAgent={handleAgentChange}
           dueReviewConcepts={getDueConcepts(knowledgeGraph)
             .filter((node) => !activeProject || node.projectIds.includes(activeProject.id))
@@ -374,6 +381,19 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenChange={setMicroDrillOpen}
           onStartPrompt={(prompt) => {
             void runPrompt(prompt);
+          }}
+        />
+      )}
+
+      {flightSimOpen && (
+        <FlightSimDialog
+          open={flightSimOpen}
+          onOpenChange={setFlightSimOpen}
+          activeProject={activeProject}
+          onGraphSynced={(synced) => handleUpdateKnowledgeGraph(synced)}
+          onDebriefInChat={(prompt) => {
+            setLearningMode("crucible");
+            void runPrompt(prompt, "crucible");
           }}
         />
       )}

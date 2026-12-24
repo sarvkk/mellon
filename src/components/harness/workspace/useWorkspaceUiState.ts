@@ -52,6 +52,7 @@ export function useWorkspaceUiState() {
   const [readerOpen, setReaderOpen] = React.useState(false);
   const [auditOpen, setAuditOpen] = React.useState(false);
   const [microDrillOpen, setMicroDrillOpen] = React.useState(false);
+  const [flightSimOpen, setFlightSimOpen] = React.useState(false);
   const [handoffOpen, setHandoffOpen] = React.useState(false);
   const [revertTarget, setRevertTarget] = React.useState<RevertTarget | null>(null);
   const [revertingCheckpoint, setRevertingCheckpoint] = React.useState(false);
@@ -136,6 +137,8 @@ export function useWorkspaceUiState() {
     setAuditOpen,
     microDrillOpen,
     setMicroDrillOpen,
+    flightSimOpen,
+    setFlightSimOpen,
     handoffOpen,
     setHandoffOpen,
     revertTarget,

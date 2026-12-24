@@ -42,6 +42,7 @@ import {
   type KnowledgeGraphData,
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
+import { computeCalibrationStats } from "@/lib/learner-memory";
 import { toast } from "sonner";
 
 const KnowledgeGraphCanvas = dynamic(
@@ -129,6 +130,8 @@ export function KnowledgeGraphDialog({
       }),
     [graph, baseNodes],
   );
+
+  const calibration = React.useMemo(() => computeCalibrationStats(graph), [graph]);
 
   const dueIdSet = React.useMemo(() => new Set(dueConcepts.map((n) => n.id)), [dueConcepts]);
 
@@ -625,6 +628,54 @@ export function KnowledgeGraphDialog({
               </div>
             ) : viewMode === "queue" ? (
               <div className="h-full overflow-y-auto bg-canvas p-4">
+                {calibration.sampleCount > 0 && (
+                  <div className="mb-3 rounded-lg border border-line bg-panel p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[12px] font-semibold text-ink">
+                          Epistemic Calibration ·{" "}
+                          <span className="font-mono tabular-nums text-brand">
+                            <NumberFlow value={calibration.calibrationScore ?? 0} suffix="%" />
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-dim">
+                          {calibration.sampleCount} calibrated check{calibration.sampleCount === 1 ? "" : "s"}
+                          {calibration.overconfidencePct !== null
+                            ? ` · ${calibration.overconfidencePct}% high-confidence misses`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[10px] tabular-nums">
+                        {calibration.buckets
+                          .filter((b) => b.count > 0)
+                          .map((b) => (
+                            <span
+                              key={b.level}
+                              className="rounded border border-line bg-canvas px-1.5 py-0.5 text-dim"
+                              title={`Expected ~${b.expectedPct}%, actual ${b.actualPct}% (${b.passedCount}/${b.count})`}
+                            >
+                              {b.label}: <strong className="text-ink">{b.actualPct}%</strong>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                    {calibration.blindSpots.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2 text-[11px]">
+                        <span className="font-medium text-danger">Overconfident blind spots:</span>
+                        {calibration.blindSpots.slice(0, 3).map((spot) => (
+                          <button
+                            key={spot.conceptId}
+                            type="button"
+                            onClick={() => setSelectedId(spot.conceptId)}
+                            className="rounded-full border border-danger/35 bg-danger/10 px-2 py-0.5 text-[10.5px] font-medium text-danger transition-colors hover:bg-danger/20"
+                          >
+                            {spot.label} ({spot.overconfidentMisses})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {triagePlan.targets.length > 0 && (
                   <div className="mb-3 rounded-lg border border-brand/25 bg-brand-soft/40 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

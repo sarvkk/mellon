@@ -6,8 +6,8 @@ from the same commit on `main`.
 > **Manual releases only.** Run the release workflow on `main` in GitHub
 > Actions. The existing baseline is `v0.0.0` and the first release was
 > `v0.1.0`. Leave both tags in place. The `platforms` input defaults to
-> `linux`; choose `all` after configuring the macOS and Windows signing
-> secrets.
+> `linux-mac` (Linux + free ad-hoc signed macOS); choose `all` once Windows
+> signing secrets are configured.
 
 ## How it works
 
@@ -45,13 +45,15 @@ workflow_dispatch on main
 | `.github/workflows/release.yml` | Trigger, Linux/macOS/Windows build matrix, artifact handoff, permissions |
 | `electron-builder.yml` | App contents, Linux AppImage/deb, macOS dmg/zip, Windows NSIS targets |
 
-The release matrix requires macOS and Windows signing credentials. Configure
-Apple notarization credentials for notarized macOS builds.
+The macOS job builds **for free using ad-hoc code signing** (`scripts/package-mac.mjs`)
+when no Apple Developer certificate is configured, and automatically switches
+to Developer ID signing + notarization as soon as the Apple secrets below are
+set. The Windows job still requires signing credentials.
 
 | Secret | Platform | Notes |
 | --- | --- | --- |
-| `MAC_CERTS_P12` / `MAC_CERTS_PASSWORD` | macOS | Base64 Developer ID Application `.p12` + password (`CSC_LINK`/`CSC_KEY_PASSWORD`) |
-| `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` | macOS | Notarization credentials |
+| `MAC_CERTS_P12` / `MAC_CERTS_PASSWORD` | macOS (optional) | Base64 Developer ID Application `.p12` + password (`CSC_LINK`/`CSC_KEY_PASSWORD`) |
+| `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` | macOS (optional) | Notarization credentials (used when `MAC_CERTS_P12` is set) |
 | `WIN_CERTS_PFX` / `WIN_CERTS_PASSWORD` | Windows | Base64 code-signing `.pfx` + password |
 
 The toolchain is pinned to Node 20-compatible majors (semantic-release 24.x and
@@ -141,9 +143,23 @@ appear in the already built installers.
 ```bash
 pnpm typecheck                 # same gate CI runs
 pnpm package                   # next build + electron-builder → release/
+pnpm package:mac               # macOS build (free ad-hoc unless CSC_LINK is set)
+pnpm smoke:mac                 # verify codesign + read-only launch of Mellon.app
 pnpm package:dir               # unpacked build in release/linux-unpacked (fast)
 pnpm release:dry               # semantic-release --dry-run: prints the version it would cut
 ```
+
+On macOS, when installing a free ad-hoc signed `.dmg` (built without a paid
+Apple Developer ID), remove the download quarantine attribute once after
+copying `Mellon.app` to `/Applications`:
+
+```bash
+xattr -cr /Applications/Mellon.app
+```
+
+You can also run the **ci** workflow (`workflow_dispatch` or any PR) on GitHub
+Actions to build and smoke-test `Mellon.app` on `macos-latest` for free and
+download the `mellon-mac-preview` `.dmg` artifact.
 
 `pnpm release:dry` needs `GH_TOKEN` in the environment and a clean checkout on
 `main`. It makes no changes and publishes nothing.
@@ -197,9 +213,10 @@ under the same version, and the changelog would no longer match it.
 
 ## Known gaps
 
-- The macOS and Windows jobs require signing certificates. Apple notarization
-  is optional. macOS Gatekeeper and Windows SmartScreen warn users about
-  unsigned installers.
+- Free ad-hoc macOS builds work without an Apple Developer account, but
+  macOS Gatekeeper requires `xattr -cr /Applications/Mellon.app` on first
+  install and `electron-updater` auto-updates require a Developer ID signature.
+- The Windows job still requires signing certificates (`WIN_CERTS_PFX`).
 - There is no commitlint hook. A malformed subject can silently skip a release.
 - React Compiler is experimental. Run `pnpm perf` after dependency or
   component changes to catch regressions.

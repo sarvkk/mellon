@@ -18,6 +18,10 @@ const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
+const { hydrateMacProcessPath } = require("./mac-env.cjs");
+
+// Hydrate PATH early on macOS so Finder-launched apps discover Homebrew and user ACP CLIs.
+hydrateMacProcessPath();
 
 // GNOME's native Wayland compositor chooses window positions. Use XWayland
 // for coordinate-based placement unless the launcher explicitly chose a backend.
@@ -504,7 +508,7 @@ function registerDesktopIpc() {
 let tray = null;
 let microDrillWindow = null;
 
-function centeredDrillBounds(size = { width: 520, height: 580 }) {
+function centeredDrillBounds(size = { width: 620, height: 390 }) {
   let { workArea } = screen.getPrimaryDisplay();
   try {
     workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
@@ -517,21 +521,27 @@ function centeredDrillBounds(size = { width: 520, height: 580 }) {
     width,
     height,
     x: workArea.x + Math.round((workArea.width - width) / 2),
-    y: workArea.y + Math.round((workArea.height - height) / 2),
+    // Sit slightly above vertical center (Raycast/Spotlight HUD ergonomics).
+    y: workArea.y + Math.round((workArea.height - height) * 0.36),
   };
 }
 
+let microDrillLastUrl = null;
+
 function createMicroDrillWindow(targetUrl) {
+  microDrillLastUrl = targetUrl;
   microDrillWindow = new BrowserWindow({
     ...centeredDrillBounds(),
-    minWidth: 340,
-    minHeight: 380,
+    minWidth: 460,
+    minHeight: 300,
     frame: false,
     resizable: true,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
+    hasShadow: true,
+    roundedCorners: true,
     show: false,
     backgroundColor: currentBackgroundColor || "#0b111b",
     title: "Mellon Micro-Drill",
@@ -568,8 +578,16 @@ function createMicroDrillWindow(targetUrl) {
       microDrillWindow.hide();
     }
   });
+  // Keep the HUD warm on Esc/close so Ctrl+Shift+M reopens instantaneously like Raycast.
+  microDrillWindow.on("close", (event) => {
+    if (!quitting && microDrillWindow && !microDrillWindow.isDestroyed()) {
+      event.preventDefault();
+      microDrillWindow.hide();
+    }
+  });
   microDrillWindow.on("closed", () => {
     microDrillWindow = null;
+    microDrillLastUrl = null;
   });
   microDrillWindow.once("ready-to-show", () => {
     microDrillWindow?.show();
@@ -594,7 +612,10 @@ function toggleMicroDrillPopover(opts = {}) {
       return;
     }
     microDrillWindow.setBounds(centeredDrillBounds(microDrillWindow.getBounds()));
-    microDrillWindow.loadURL(targetUrl);
+    if (microDrillLastUrl !== targetUrl) {
+      microDrillLastUrl = targetUrl;
+      microDrillWindow.loadURL(targetUrl);
+    }
     microDrillWindow.show();
     microDrillWindow.focus();
     return;
