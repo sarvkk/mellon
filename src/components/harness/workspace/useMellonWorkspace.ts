@@ -269,6 +269,7 @@ export function useMellonWorkspace() {
     scarCardOpen: ui.scarCardOpen,
     auditOpen: ui.auditOpen,
     microDrillOpen: ui.microDrillOpen,
+    flightSimOpen: ui.flightSimOpen,
     handoffOpen: ui.handoffOpen,
     modelPickerOpen: ui.modelPickerOpen,
     snoozedOpen: ui.snoozedOpen,

@@ -49,6 +49,7 @@ interface BuildModalContextParams {
   readerOpen: boolean;
   auditOpen: boolean;
   microDrillOpen: boolean;
+  flightSimOpen: boolean;
   handleAgentChange: (id: AcpAgentId) => void;
   handleForkAndRevert: () => Promise<void>;
   handleHandoffConfirm: (toAgentId: AcpAgentId, note: string) => void;
@@ -97,6 +98,7 @@ interface BuildModalContextParams {
   setReaderOpen: (open: boolean) => void;
   setAuditOpen: (open: boolean) => void;
   setMicroDrillOpen: (open: boolean) => void;
+  setFlightSimOpen: (open: boolean) => void;
   setHandoffOpen: (open: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
   setLearningMode: (mode: LearningMode) => void;
@@ -164,6 +166,7 @@ export function buildModalContext(params: BuildModalContextParams): WorkspaceMod
     readerOpen: params.readerOpen,
     auditOpen: params.auditOpen,
     microDrillOpen: params.microDrillOpen,
+    flightSimOpen: params.flightSimOpen,
     handleAgentChange: params.handleAgentChange,
     handleForkAndRevert: params.handleForkAndRevert,
     handleHandoffConfirm: params.handleHandoffConfirm,
@@ -204,6 +207,7 @@ export function buildModalContext(params: BuildModalContextParams): WorkspaceMod
     setReaderOpen: params.setReaderOpen,
     setAuditOpen: params.setAuditOpen,
     setMicroDrillOpen: params.setMicroDrillOpen,
+    setFlightSimOpen: params.setFlightSimOpen,
     setHandoffOpen: params.setHandoffOpen,
     setInspectorOpen: params.setInspectorOpen,
     setLearningMode: params.setLearningMode,
@@ -274,6 +278,7 @@ interface BuildShellContextParams {
   setReaderOpen: (open: boolean) => void;
   setAuditOpen: (open: boolean) => void;
   setMicroDrillOpen: (open: boolean) => void;
+  setFlightSimOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSnoozedOpen: (open: boolean) => void;
@@ -331,6 +336,7 @@ export function buildShellContext(params: BuildShellContextParams): WorkspaceShe
     setReaderOpen: params.setReaderOpen,
     setAuditOpen: params.setAuditOpen,
     setMicroDrillOpen: params.setMicroDrillOpen,
+    setFlightSimOpen: params.setFlightSimOpen,
     setOnboardingOpen: params.setOnboardingOpen,
     setSidebarCollapsed: params.setSidebarCollapsed,
     setSnoozedOpen: params.setSnoozedOpen,

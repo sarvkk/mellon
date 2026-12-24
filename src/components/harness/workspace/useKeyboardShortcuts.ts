@@ -24,6 +24,7 @@ interface UseKeyboardShortcutsParams {
   scarCardOpen: boolean;
   auditOpen: boolean;
   microDrillOpen: boolean;
+  flightSimOpen: boolean;
   handoffOpen: boolean;
   modelPickerOpen: boolean;
   snoozedOpen: boolean;
@@ -66,6 +67,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     scarCardOpen,
     auditOpen,
     microDrillOpen,
+    flightSimOpen,
     handoffOpen,
     modelPickerOpen,
     snoozedOpen,
@@ -125,6 +127,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       scarCardOpen ||
       auditOpen ||
       microDrillOpen ||
+      flightSimOpen ||
       handoffOpen ||
       modelPickerOpen ||
       snoozedOpen ||

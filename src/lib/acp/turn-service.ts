@@ -22,6 +22,8 @@ import { getHttpToolDefinitions, executeHttpTool } from "@/lib/llm/tools";
 import { buildStudySystemPrompt } from "@/lib/llm/providers/config";
 import { hydrateProviderConfig } from "@/lib/secrets";
 import { KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION } from "@/lib/knowledge-graph";
+import { loadKnowledgeGraphFromStore } from "@/lib/knowledge-graph-store";
+import { buildGraphMemoryContext } from "@/lib/learner-memory";
 import {
   appendTurnEvent,
   cancelTurnForTrack,
@@ -362,7 +364,23 @@ export async function openAcpTurn(
     typeof body.learnerPrompt === "string" && body.learnerPrompt.trim()
       ? body.learnerPrompt.trim().slice(0, 4000)
       : undefined;
-  const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION, buildNotesSystemInstruction(cwd)]
+  let graphMemorySection: string | undefined;
+  try {
+    const graph = await loadKnowledgeGraphFromStore();
+    const projectId =
+      typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
+    const brief = buildGraphMemoryContext(graph, { prompt, projectId });
+    graphMemorySection = brief?.promptSection;
+  } catch {
+    // Non-fatal: proceed without memory brief if graph store is unavailable.
+  }
+
+  const combinedExtraPrompt = [
+    learnerPrompt,
+    graphMemorySection,
+    KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION,
+    buildNotesSystemInstruction(cwd),
+  ]
     .filter(Boolean)
     .join("\n\n");
   if (cwd && !isAllowedProjectPath(cwd)) {
