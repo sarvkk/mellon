@@ -143,22 +143,41 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
   ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
 }
 
+function isExecutableFile(candidate: string): boolean {
+  try {
+    const stat = fs.statSync(candidate);
+    if (!stat.isFile()) return false;
+    if (process.platform !== "win32") {
+      fs.accessSync(candidate, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function resolveOnPath(command: string): Promise<string | undefined> {
   if (command.includes("/") || command.includes("\\")) {
-    return fs.existsSync(command) ? command : undefined;
+    return isExecutableFile(command) ? command : undefined;
   }
-  const checker = process.platform === "win32" ? "where" : "which";
-  try {
-    const { stdout } = await execFileAsync(checker, [command], { timeout: 2500 });
-    const firstLine = stdout.trim().split(/\r?\n/)[0];
-    if (firstLine) return firstLine;
-  } catch {
-    // fall through to platform-specific standard locations
-  }
+  const pathEnv = process.env.PATH || "";
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
   if (process.platform === "darwin") {
-    for (const dir of ["/opt/homebrew/bin", "/usr/local/bin", expandHome("~/.local/bin")]) {
-      const candidate = path.join(dir, command);
-      if (fs.existsSync(candidate)) return candidate;
+    for (const extra of ["/opt/homebrew/bin", "/usr/local/bin", expandHome("~/.local/bin")]) {
+      if (!dirs.includes(extra)) dirs.push(extra);
+    }
+  }
+  const extensions =
+    process.platform === "win32"
+      ? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+          .split(";")
+          .filter(Boolean)
+      : [""];
+
+  for (const dir of dirs) {
+    for (const ext of extensions) {
+      const candidate = path.join(dir, ext ? `${command}${ext}` : command);
+      if (isExecutableFile(candidate)) return candidate;
     }
   }
   return undefined;

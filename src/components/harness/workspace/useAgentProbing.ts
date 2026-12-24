@@ -153,6 +153,46 @@ export function useAgentProbing({
     [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors],
   );
 
+  const hydrateWarmSessions = React.useCallback(
+    (warmSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>, serverCwd?: string) => {
+      if (effectiveCwd && serverCwd && effectiveCwd !== serverCwd) return;
+      const entries = Object.entries(warmSessions) as Array<[AcpAgentId, AcpSessionInfo | undefined]>;
+      const valid = entries.filter((pair): pair is [AcpAgentId, AcpSessionInfo] => Boolean(pair[1]));
+      if (valid.length === 0) return;
+      for (const [id] of valid) {
+        probedAgentsRef.current.add(id);
+      }
+      setAgentSessions((prev) => {
+        const next = {...prev};
+        for (const [id, info] of valid) {
+          if (!next[id]) next[id] = info;
+        }
+        return next;
+      });
+      setSelectedModels((prev) => {
+        let next = prev;
+        for (const [id, info] of valid) {
+          const currentModel = modelConfigFor(info)?.currentValue;
+          if (currentModel && !next[id]) {
+            next = next === prev ? {...prev, [id]: currentModel} : {...next, [id]: currentModel};
+          }
+        }
+        return next;
+      });
+      setSelectedEfforts((prev) => {
+        let next = prev;
+        for (const [id, info] of valid) {
+          const currentEffort = effortConfigFor(info)?.currentValue;
+          if (currentEffort && !next[id]) {
+            next = next === prev ? {...prev, [id]: currentEffort} : {...next, [id]: currentEffort};
+          }
+        }
+        return next;
+      });
+    },
+    [effectiveCwd, setAgentSessions, setSelectedModels, setSelectedEfforts],
+  );
+
   // Pre-load live models & effort options as soon as an installed runtime is selected
   React.useEffect(() => {
     probeAgent(agentId);
@@ -167,5 +207,6 @@ export function useAgentProbing({
     probeAgent,
     probeHttpProvider,
     clearProbeCache,
+    hydrateWarmSessions,
   };
 }

@@ -1,16 +1,17 @@
 import crypto from "node:crypto";
-import {
-  Agent,
-  Cursor,
-  type AgentModeOption,
-  type ModelSelection,
-  type Run,
-  type SDKAgent,
-  type SDKImage,
-  type SDKMessage,
-  type SDKModel,
-  type ToolApprovalDecision,
-  type ToolApprovalRequest,
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type {
+  AgentModeOption,
+  ModelSelection,
+  Run,
+  SDKAgent,
+  SDKImage,
+  SDKMessage,
+  SDKModel,
+  ToolApprovalDecision,
+  ToolApprovalRequest,
 } from "@cursor/sdk";
 import {
   cancelPendingPermissionsForSession,
@@ -26,6 +27,18 @@ import {
   type AcpSessionMode,
 } from "./protocol";
 import type { LiveAcpCallbacks } from "./provider-hooks";
+
+let cursorSdkPromise: Promise<typeof import("@cursor/sdk")> | null = null;
+
+function loadCursorSdk(): Promise<typeof import("@cursor/sdk")> {
+  if (!cursorSdkPromise) {
+    cursorSdkPromise = import("@cursor/sdk").catch((err) => {
+      cursorSdkPromise = null;
+      throw err;
+    });
+  }
+  return cursorSdkPromise;
+}
 
 interface GrokSessionEntry {
   agent: SDKAgent;
@@ -71,18 +84,22 @@ export async function probeGrokSdkBinaryStatus(): Promise<{
       installed: true,
     };
   }
-  try {
-    const auth = await Cursor.auth.status();
-    if (auth.status === "logged-in") {
-      return {
-        bin: "@cursor/sdk",
-        path: "@cursor/sdk",
-        version: auth.email ? `sdk (${auth.email})` : "sdk (signed in)",
-        installed: true,
-      };
+  const authPath = path.join(os.homedir(), ".cursor", "sdk", "auth.json");
+  if (fs.existsSync(authPath)) {
+    try {
+      const { Cursor } = await loadCursorSdk();
+      const auth = await Cursor.auth.status();
+      if (auth.status === "logged-in") {
+        return {
+          bin: "@cursor/sdk",
+          path: "@cursor/sdk",
+          version: auth.email ? `sdk (${auth.email})` : "sdk (signed in)",
+          installed: true,
+        };
+      }
+    } catch {
+      // fall through to sign-in hint
     }
-  } catch {
-    // fall through to sign-in hint
   }
   return {
     bin: "@cursor/sdk",
@@ -153,6 +170,7 @@ export function mapGrokSdkModelsToSessionInfo(models: readonly SDKModel[]): AcpS
 }
 
 export async function probeGrokSdkSessionInfo(): Promise<AcpSessionInfo> {
+  const { Cursor } = await loadCursorSdk();
   const models = await Cursor.models.list();
   return mapGrokSdkModelsToSessionInfo(models);
 }
@@ -287,6 +305,7 @@ export async function runGrokSdkPrompt(options: {
   let entry = sessions.get(key);
   try {
     if (!entry) {
+      const { Agent } = await loadCursorSdk();
       const agent = await Agent.create({
         model: modelSelection,
         mode: sdkMode,
