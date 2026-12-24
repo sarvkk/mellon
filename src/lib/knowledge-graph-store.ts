@@ -1,0 +1,262 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { ensureStartupMaintenance, getMellonHome } from "./backup";
+import { writeFileAtomic } from "./fs-atomic";
+import {
+  EMPTY_KNOWLEDGE_GRAPH,
+  ensureNodeFsrs,
+  getNodePrimaryPrompt,
+  gradeConceptInGraph,
+  reconcileKnowledgeGraphs,
+  type ConceptEdge,
+  type ConceptNode,
+  type FsrsRating,
+  type KnowledgeGraphData,
+} from "./knowledge-graph";
+import { getLocalDatabase } from "./local-db";
+import { SCHEMA_VERSIONS, loadVersionedJson } from "./store-schema";
+
+function graphJsonPath(): string {
+  return path.join(getMellonHome(), "knowledge-graph.json");
+}
+
+function readMetaString(
+  db: Awaited<ReturnType<typeof getLocalDatabase>>,
+  key: string,
+): string | undefined {
+  const row = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [key]);
+  if (!row?.value) return undefined;
+  try {
+    const parsed = JSON.parse(row.value) as unknown;
+    return typeof parsed === "string" ? parsed : row.value;
+  } catch {
+    return row.value;
+  }
+}
+
+function readGraphFromDb(db: Awaited<ReturnType<typeof getLocalDatabase>>): KnowledgeGraphData | null {
+  const conceptRows = db.all<{ data: string }>("SELECT data FROM knowledge_concepts");
+  const edgeRows = db.all<{ data: string }>("SELECT data FROM knowledge_edges");
+  const updatedAt = readMetaString(db, "knowledge_graph_updated_at");
+  const revision = readMetaString(db, "knowledge_graph_revision");
+  if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt) {
+    return null;
+  }
+
+  const nodes: ConceptNode[] = [];
+  for (const row of conceptRows) {
+    try {
+      const parsed = JSON.parse(row.data) as ConceptNode;
+      if (parsed && typeof parsed.id === "string") nodes.push(parsed);
+    } catch {
+      // skip corrupt row
+    }
+  }
+
+  const edges: ConceptEdge[] = [];
+  for (const row of edgeRows) {
+    try {
+      const parsed = JSON.parse(row.data) as ConceptEdge;
+      if (parsed && typeof parsed.source === "string" && typeof parsed.target === "string") {
+        edges.push(parsed);
+      }
+    } catch {
+      // skip corrupt row
+    }
+  }
+
+  return {
+    version: 1,
+    updatedAt: updatedAt ?? "",
+    revision,
+    nodes,
+    edges,
+  };
+}
+
+function writeGraphToDb(
+  db: Awaited<ReturnType<typeof getLocalDatabase>>,
+  graph: KnowledgeGraphData,
+): void {
+  const nowMs = Date.now();
+  const updatedAt = graph.updatedAt || new Date(nowMs).toISOString();
+  const revision = graph.revision || randomUUID();
+  db.transaction(() => {
+    db.run("DELETE FROM knowledge_concepts");
+    db.run("DELETE FROM knowledge_edges");
+    db.run("DELETE FROM recall_prompts");
+
+    for (const node of graph.nodes) {
+      const fsrs = ensureNodeFsrs(node, nowMs);
+      const normalizedNode: ConceptNode = { ...node, fsrs };
+      db.run(
+        `INSERT INTO knowledge_concepts
+          (id, label, summary, mastery, stability, difficulty, reps, lapses, due_at, updated_at, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          node.id,
+          node.label,
+          node.summary ?? "",
+          node.mastery,
+          fsrs.stability,
+          fsrs.difficulty,
+          fsrs.reps,
+          fsrs.lapses,
+          fsrs.dueAt,
+          node.updatedAt || updatedAt,
+          JSON.stringify(normalizedNode),
+        ],
+      );
+
+      const prompts =
+        node.recallPrompts && node.recallPrompts.length > 0
+          ? node.recallPrompts
+          : [getNodePrimaryPrompt(node)];
+      for (const p of prompts) {
+        db.run(
+          `INSERT OR REPLACE INTO recall_prompts
+            (id, concept_id, question, hint, expected_invariant, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            p.id,
+            node.id,
+            p.question,
+            p.hint ?? null,
+            p.expectedInvariant ?? null,
+            p.source,
+            p.createdAt || updatedAt,
+          ],
+        );
+      }
+    }
+
+    for (const edge of graph.edges) {
+      db.run(
+        `INSERT OR REPLACE INTO knowledge_edges (source, target, relation, weight, data)
+         VALUES (?, ?, ?, ?, ?)`,
+        [edge.source, edge.target, edge.relation, edge.weight ?? 1, JSON.stringify(edge)],
+      );
+    }
+
+    db.run(
+      `INSERT INTO app_state (key, value, updated_at) VALUES ('knowledge_graph_updated_at', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [JSON.stringify(updatedAt), updatedAt],
+    );
+    db.run(
+      `INSERT INTO app_state (key, value, updated_at) VALUES ('knowledge_graph_revision', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [JSON.stringify(revision), updatedAt],
+    );
+  });
+}
+
+/**
+ * Loads the authoritative knowledge graph from SQLite, lazily importing legacy
+ * `~/.mellon/knowledge-graph.json` when SQLite has no graph yet (or when the
+ * JSON mirror on disk is strictly newer, e.g., after an external restore).
+ */
+export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData> {
+  ensureStartupMaintenance();
+  const db = await getLocalDatabase();
+  const fromDb = readGraphFromDb(db);
+  const fromJson = await loadVersionedJson<Partial<KnowledgeGraphData>>(
+    graphJsonPath(),
+    "knowledgeGraph",
+  );
+
+  const jsonGraph: KnowledgeGraphData | null = fromJson
+    ? {
+        version: SCHEMA_VERSIONS.knowledgeGraph,
+        updatedAt: typeof fromJson.updatedAt === "string" ? fromJson.updatedAt : "",
+        revision: typeof fromJson.revision === "string" ? fromJson.revision : undefined,
+        nodes: Array.isArray(fromJson.nodes) ? fromJson.nodes : [],
+        edges: Array.isArray(fromJson.edges) ? fromJson.edges : [],
+      }
+    : null;
+
+  if (!fromDb && jsonGraph) {
+    writeGraphToDb(db, jsonGraph);
+    return jsonGraph;
+  }
+
+  if (fromDb && jsonGraph) {
+    const dbTs = Date.parse(fromDb.updatedAt || "");
+    const jsonTs = Date.parse(jsonGraph.updatedAt || "");
+    if (Number.isFinite(jsonTs) && (!Number.isFinite(dbTs) || jsonTs > dbTs)) {
+      writeGraphToDb(db, jsonGraph);
+      return jsonGraph;
+    }
+    return fromDb;
+  }
+
+  return fromDb ?? EMPTY_KNOWLEDGE_GRAPH;
+}
+
+/**
+ * Persists the knowledge graph to SQLite + atomic JSON mirror.
+ * By default reconciles against the current authoritative SQLite state so
+ * concurrent saves from another window (e.g., micro-drill vs. workspace) never
+ * silently overwrite newer FSRS review state.
+ */
+export async function saveKnowledgeGraphToStore(
+  graph: KnowledgeGraphData,
+  options?: { deletedNodeIds?: readonly string[]; replace?: boolean },
+): Promise<KnowledgeGraphData> {
+  ensureStartupMaintenance();
+  const nowMs = Date.now();
+  const db = await getLocalDatabase();
+  const current = readGraphFromDb(db);
+
+  const baseGraph =
+    current && !options?.replace
+      ? reconcileKnowledgeGraphs(current, graph, options?.deletedNodeIds ?? [], nowMs)
+      : {
+          version: SCHEMA_VERSIONS.knowledgeGraph,
+          updatedAt: new Date(nowMs).toISOString(),
+          nodes: Array.isArray(graph.nodes) ? graph.nodes : [],
+          edges: Array.isArray(graph.edges) ? graph.edges : [],
+        };
+
+  const normalized: KnowledgeGraphData = {
+    version: SCHEMA_VERSIONS.knowledgeGraph,
+    updatedAt: new Date(nowMs).toISOString(),
+    revision: randomUUID(),
+    nodes: baseGraph.nodes.map((node) => ({
+      ...node,
+      fsrs: ensureNodeFsrs(node, nowMs),
+    })),
+    edges: baseGraph.edges,
+  };
+
+  writeGraphToDb(db, normalized);
+  await writeFileAtomic(graphJsonPath(), `${JSON.stringify(normalized, null, 2)}\n`, {
+    backup: true,
+  });
+  return normalized;
+}
+
+/**
+ * Grades a concept via FSRS + FIRe propagation and persists both stores.
+ */
+export async function gradeConceptInStore(input: {
+  conceptId: string;
+  rating: FsrsRating;
+  verifiedTransfer?: boolean;
+  note?: string;
+  confidence?: 1 | 2 | 3 | 4;
+}): Promise<{
+  graph: KnowledgeGraphData;
+  updatedNode: ConceptNode | null;
+  knockedOutIds: string[];
+  propagatedIds: string[];
+}> {
+  const current = await loadKnowledgeGraphFromStore();
+  const result = gradeConceptInGraph(current, input);
+  if (!result.updatedNode) return result;
+  const saved = await saveKnowledgeGraphToStore(result.graph, { replace: true });
+  return {
+    ...result,
+    graph: saved,
+  };
+}

@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import {DEFAULT_LEARNER_PROFILE, loadLearnerProfile, saveLearnerProfile, type LearnerProfile} from "@/lib/learner-profile";
-import {EMPTY_KNOWLEDGE_GRAPH, loadKnowledgeGraph, saveKnowledgeGraph, type KnowledgeGraphData} from "@/lib/knowledge-graph";
+import {
+  EMPTY_KNOWLEDGE_GRAPH,
+  broadcastKnowledgeGraphUpdate,
+  loadKnowledgeGraph,
+  saveKnowledgeGraph,
+  subscribeKnowledgeGraphSync,
+  type KnowledgeGraphData,
+} from "@/lib/knowledge-graph";
 import {DEFAULT_HTTP_PROVIDERS, HTTP_PROVIDERS_STORAGE_KEY, stripProviderApiKeys, type HttpProviderConfig, type HttpProviderId} from "@/lib/llm/providers";
 import {loadKeybindConfig, DEFAULT_KEYBIND_CONFIG, saveKeybindConfig, type KeybindConfig} from "@/lib/keybinds";
 import {PROJECTS_STORAGE_KEY, ACTIVE_PROJECT_STORAGE_KEY, type ProjectSummary} from "@/lib/projects";
@@ -25,6 +32,8 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const [learnerProfile, setLearnerProfile] = React.useState<LearnerProfile>(DEFAULT_LEARNER_PROFILE);
   const [profileLoaded, setProfileLoaded] = React.useState(false);
   const [knowledgeGraph, setKnowledgeGraph] = React.useState<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
+  const knowledgeGraphRef = React.useRef<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
+  knowledgeGraphRef.current = knowledgeGraph;
   const [httpProviders, setHttpProviders] = React.useState<Record<HttpProviderId, HttpProviderConfig>>(DEFAULT_HTTP_PROVIDERS);
   const [keybinds, setKeybinds] = React.useState<KeybindConfig>(DEFAULT_KEYBIND_CONFIG);
   const [projects, setProjects] = React.useState<ProjectSummary[]>([]);
@@ -121,18 +130,36 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         if (!cancelled) setProfileLoaded(true);
       });
 
-    fetch("/api/knowledge-graph")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: {graph?: KnowledgeGraphData} | null) => {
-        if (data?.graph && Array.isArray(data.graph.nodes) && data.graph.nodes.length > 0) {
-          setKnowledgeGraph(data.graph);
-          saveKnowledgeGraph(data.graph);
-        }
-      })
-      .catch(() => {});
+    const refreshGraphFromServer = () => {
+      fetch("/api/knowledge-graph")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: {graph?: KnowledgeGraphData} | null) => {
+          if (cancelled) return;
+          if (data?.graph && Array.isArray(data.graph.nodes)) {
+            if (data.graph.nodes.length > 0 || knowledgeGraphRef.current.nodes.length === 0) {
+              knowledgeGraphRef.current = data.graph;
+              setKnowledgeGraph(data.graph);
+              saveKnowledgeGraph(data.graph);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
+    refreshGraphFromServer();
+
+    const unsubSync = subscribeKnowledgeGraphSync((synced) => {
+      if (cancelled) return;
+      knowledgeGraphRef.current = synced;
+      setKnowledgeGraph(synced);
+    });
+    const onFocus = () => refreshGraphFromServer();
+    window.addEventListener("focus", onFocus);
 
     return () => {
       cancelled = true;
+      unsubSync();
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
@@ -149,13 +176,30 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   }, []);
 
   const handleUpdateKnowledgeGraph = React.useCallback((next: KnowledgeGraphData) => {
+    const prevIds = new Set(knowledgeGraphRef.current.nodes.map((n) => n.id));
+    const nextIds = new Set(next.nodes.map((n) => n.id));
+    const deletedNodeIds = Array.from(prevIds).filter((id) => !nextIds.has(id));
+
+    knowledgeGraphRef.current = next;
     setKnowledgeGraph(next);
-    saveKnowledgeGraph(next);
+    broadcastKnowledgeGraphUpdate(next);
     fetch("/api/knowledge-graph", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({graph: next}),
-    }).catch(() => {});
+      body: JSON.stringify({
+        graph: next,
+        ...(deletedNodeIds.length > 0 ? {deletedNodeIds} : {}),
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {graph?: KnowledgeGraphData} | null) => {
+        if (data?.graph && Array.isArray(data.graph.nodes)) {
+          knowledgeGraphRef.current = data.graph;
+          setKnowledgeGraph(data.graph);
+          broadcastKnowledgeGraphUpdate(data.graph);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const handleHttpProviderChange = React.useCallback(

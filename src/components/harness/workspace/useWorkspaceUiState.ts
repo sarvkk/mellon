@@ -47,6 +47,11 @@ export function useWorkspaceUiState() {
   const [onboardingOpen, setOnboardingOpen] = React.useState(false);
   const [graphOpen, setGraphOpen] = React.useState(false);
   const [graphScope, setGraphScope] = React.useState<"track" | "all">("all");
+  const [packsOpen, setPacksOpen] = React.useState(false);
+  const [scarCardOpen, setScarCardOpen] = React.useState(false);
+  const [readerOpen, setReaderOpen] = React.useState(false);
+  const [auditOpen, setAuditOpen] = React.useState(false);
+  const [microDrillOpen, setMicroDrillOpen] = React.useState(false);
   const [handoffOpen, setHandoffOpen] = React.useState(false);
   const [revertTarget, setRevertTarget] = React.useState<RevertTarget | null>(null);
   const [revertingCheckpoint, setRevertingCheckpoint] = React.useState(false);
@@ -121,6 +126,16 @@ export function useWorkspaceUiState() {
     setGraphOpen,
     graphScope,
     setGraphScope,
+    packsOpen,
+    setPacksOpen,
+    scarCardOpen,
+    setScarCardOpen,
+    readerOpen,
+    setReaderOpen,
+    auditOpen,
+    setAuditOpen,
+    microDrillOpen,
+    setMicroDrillOpen,
     handoffOpen,
     setHandoffOpen,
     revertTarget,

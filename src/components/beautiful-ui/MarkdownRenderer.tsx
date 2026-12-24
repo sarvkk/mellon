@@ -20,6 +20,9 @@ import {
   splitMarkdownBlocks,
   stripAgentControlTags,
 } from "@/lib/markdown-preprocess";
+import { hasHumanTodoMarkers, parseCrucibleLabBlock } from "@/lib/interactive-labs";
+import { SandboxedMicroSim } from "./SandboxedMicroSim";
+import { CrucibleRefereeLab, HumanTodoLab } from "./InteractiveLabBlock";
 
 const MathMarkdownBlock = dynamic(() => import("./MathMarkdownBlock"), {
   ssr: false,
@@ -276,6 +279,19 @@ const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
       codeText = extractText(child.props.children).replace(/\n$/, "");
     } else {
       codeText = extractText(children).replace(/\n$/, "");
+    }
+    const lowerLang = language.toLowerCase();
+    if (lowerLang === "mellon-sim" || lowerLang === "html-sim") {
+      return <SandboxedMicroSim codeText={codeText} />;
+    }
+    if (lowerLang === "mellon-lab") {
+      const parsedLab = parseCrucibleLabBlock(codeText);
+      if (parsedLab) {
+        return <CrucibleRefereeLab spec={parsedLab} />;
+      }
+    }
+    if (hasHumanTodoMarkers(codeText)) {
+      return <HumanTodoLab language={language} codeText={codeText} />;
     }
     return (
       <CodeBlock language={language} codeText={codeText}>

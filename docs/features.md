@@ -47,16 +47,83 @@ You can retry a completed turn with the selected runtime and model. To try a
 different approach and keep the original conversation, fork the track from
 an earlier turn.
 
-## Knowledge graph
+## Knowledge graph, FSRS v5, & FIRe triage
 
 Open the knowledge graph from the sidebar, the conversation header, or
 `Cmd/Ctrl+K`. The graph can show one track or all saved knowledge. It starts in
-2D and has a 3D option.
+2D and has a 3D option, plus a prioritized **Study queue** view.
 
 Concepts use four mastery states: `introduced`, `practiced`, `mastered`, and
-`gap`. Mellon extracts concepts from hidden `<mellon-concepts>` metadata in
-tutor responses. You can add concepts and change their mastery state manually.
-The graph links concepts to their tracks and supporting turns.
+`gap`. Mellon extracts concepts and pre-baked recall prompts from hidden
+`<mellon-concepts>` metadata in tutor responses and stores them in SQLite
+(`knowledge_concepts`, `knowledge_edges`, `recall_prompts`) alongside an atomic
+`~/.mellon/knowledge-graph.json` mirror with cross-window synchronization.
+
+Recall scheduling uses **FSRS v5** (`stability`, `difficulty`, power-law
+`retrievability`) combined with **Fractional Implicit Repetition (FIRe)** along
+`prerequisite` edges: passing an advanced concept propagates fractional credit
+down to its prerequisites and clears overdue prerequisite debt automatically.
+When multiple concepts are due, Mellon compresses the backlog into a guilt-free
+**Frontier Triage** session (`GET /api/review/triage`, `POST /api/review/grade`).
+Self-rated recall checks cap automatic mastery at `practiced`; `mastered`
+requires verified transfer evidence.
+
+## Study & Crucible Packs and Scar-Tissue Cards
+
+Open **Study & Crucible Packs** from the empty state, header, or `Cmd/Ctrl+K`
+to launch one of 8 built-in flagship Crucible packs (such as Replicated State
+Log, Tiled SRAM Attention, Burst-Safe Rate Limiter, LSM-Tree, React Hooks,
+Congestion Control, Crash-Safe Page Cache, and Lock-Free Ring Buffer) or import
+custom `.mellon-pack.json` bundles (`/api/packs`). Blind Crucible packs keep
+canonical terminology quarantined in previews until Phase 3 unmasking.
+
+Open **Export Crucible Scar-Tissue Card** from the header or `Cmd/Ctrl+K` to
+preview and download a dynamic SVG or PNG card of a track's generational
+lineage (`v0 → kill trace → vK → canon`), or export the track itself as a
+portable `.mellon-pack.json`.
+
+## Split-pane Mnemonic Reader & AI History Audit
+
+Toggle the **Reader** from the header or `Cmd/Ctrl+K` to study a registered
+project file, an arXiv paper (`arxiv.org/abs/...` auto-resolved to arXiv HTML),
+a public article URL, or pasted notes/code side-by-side with the tutor
+(`/api/reader/load`). Each section carries an anchor (`§2` or `file.ts:L1-L48`)
+and one-click **Quiz checkpoint**, **Teach-back**, and **Crucible** buttons;
+passing a checkpoint automatically verifies that section (scoped per project
+root hash).
+
+Use **Audit ChatGPT / Claude export** in `Cmd/Ctrl+K` to parse an exported
+`conversations.json` 100% locally in the browser, cluster recurring technical
+topics across threads, and seed them into your Knowledge Graph or triage drill.
+
+## Sandboxed Micro-Simulations, `// TODO(human)`, & Live Labs
+
+Mellon's Markdown renderer natively turns three interactive surfaces into
+hands-on learning widgets inside the feed:
+
+- ```` ```mellon-sim ```` (or `html-sim`): renders an interactive HTML/SVG/JS
+  simulation inside a locked-down `<iframe sandbox="allow-scripts">` with strict
+  no-network CSP (`default-src 'none'`).
+- `// TODO(human)` / `# TODO(human)` markers inside code blocks (full-line or
+  inline trailing): turns static code into editable fill-in slots with a
+  one-click **Submit to tutor** handoff.
+- ```` ```mellon-lab ```` and Pack Live Labs: runs editable `v0 → vK`
+  implementations against a deterministic JS adversary harness inside an
+  isolated zero-network, no-`unsafe-eval` iframe sandbox with a 2-second
+  timeout — usable even before configuring an API key.
+
+## Menu-Bar Micro-Drill & Quick Capture
+
+In the Electron desktop app, Mellon adds a system tray icon and frameless
+popover window (`/micro-drill`) backed by pre-baked SQLite recall prompts:
+
+- **`Cmd/Ctrl+Shift+M`** (or tray click): opens a 60-second active-recall drill
+  with confidence calibration before reveal, FSRS rating, and FIRe feedback.
+- **`Cmd/Ctrl+Shift+C`**: captures clipboard text into the SQLite Quick Capture
+  inbox (`/api/captures`) so confusing errors or snippets can be studied later.
+
+Both the 60s Micro-Drill and Quick Capture inbox are also available in-app via
+`Cmd/Ctrl+K`.
 
 ## Notes, search, and export
 
@@ -206,13 +273,14 @@ machine.
 
 ## Recall review
 
-Choose **Review due concepts** in the command palette to quiz yourself on
-concepts due for review. Reviews start one day apart. Each successful review
-lengthens the interval, and a recorded recall gap resets it to one day.
+Choose **Review due concepts** or **Open 60s Micro-Drill** in `Cmd/Ctrl+K` to
+quiz yourself on concepts due for review. Scheduling is driven by **FSRS v5**
+retrievability and **FIRe** prerequisite propagation, compressing large overdue
+queues into a small set of high-leverage frontier checks.
 
 The graph shows the tutor’s assessment alongside your answer in the original
-conversation. Mellon can mark a concept as mastered automatically only if
-you've shown you can apply it to a new example.
+conversation. Mellon promotes a concept to `mastered` automatically only after
+verified transfer evidence on a new example.
 
 ### Checkpoint retention
 

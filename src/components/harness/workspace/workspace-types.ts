@@ -10,7 +10,7 @@ import type {
   LearningMode,
 } from "@/lib/acp/protocol";
 import type { ProjectSummary } from "@/lib/projects";
-import type { KnowledgeGraphData } from "@/lib/knowledge-graph";
+import type { KnowledgeGraphData, TriagePlan } from "@/lib/knowledge-graph";
 import type { LearnerProfile } from "@/lib/learner-profile";
 import type { StudyStarter } from "@/lib/study-starters";
 import type {
@@ -105,6 +105,7 @@ export interface WorkspaceShellContext {
   handleAgentChange: (id: AcpAgentId) => void;
   starterItems: StudyStarter[];
   dueReviewConcepts?: string[];
+  triagePlan?: TriagePlan;
   trackUsage?: import("@/lib/acp/protocol").UsageSnapshot;
   runPrompt: (
     promptText: string,

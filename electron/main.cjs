@@ -1,4 +1,18 @@
-const { app, BrowserWindow, Menu, shell, dialog, nativeImage, session, ipcMain, Notification } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  clipboard,
+  screen,
+  shell,
+  dialog,
+  nativeImage,
+  session,
+  ipcMain,
+  Notification,
+} = require("electron");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -455,6 +469,180 @@ function registerDesktopIpc() {
       saveWindowState(mainWindow);
     }
   });
+  ipcMain.handle("mellon:open-micro-drill", (_event, payload) => {
+    toggleMicroDrillPopover({
+      tab: payload?.tab === "capture" ? "capture" : "drill",
+      clip: typeof payload?.clip === "string" ? payload.clip : "",
+      forceShow: true,
+    });
+    return true;
+  });
+  ipcMain.handle("mellon:focus-main", (_event, payload) => {
+    if (microDrillWindow && !microDrillWindow.isDestroyed()) {
+      microDrillWindow.hide();
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (typeof payload?.prompt === "string" && payload.prompt.trim() && currentOrigin) {
+        const nextUrl = `${currentOrigin}/?prompt=${encodeURIComponent(payload.prompt.trim())}`;
+        mainWindow.loadURL(nextUrl);
+      }
+    }
+    return true;
+  });
+}
+
+let tray = null;
+let microDrillWindow = null;
+
+function createMicroDrillWindow(targetUrl) {
+  const display = screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const width = 440;
+  const height = 560;
+  const x = Math.round(area.x + area.width - width - 18);
+  const y = Math.round(area.y + 18);
+
+  microDrillWindow = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    resizable: true,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    backgroundColor: currentBackgroundColor || "#0b111b",
+    title: "Mellon Micro-Drill",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
+    },
+  });
+
+  microDrillWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (target.startsWith("http://") || target.startsWith("https://")) {
+      shell.openExternal(target);
+    }
+    return { action: "deny" };
+  });
+
+  microDrillWindow.webContents.on("will-navigate", (event, target) => {
+    try {
+      const targetOrigin = new URL(target).origin;
+      if (currentOrigin && targetOrigin === currentOrigin) return;
+    } catch {
+      // fall through and block
+    }
+    event.preventDefault();
+    if (target.startsWith("http://") || target.startsWith("https://")) {
+      shell.openExternal(target);
+    }
+  });
+
+  microDrillWindow.on("blur", () => {
+    if (microDrillWindow && !microDrillWindow.isDestroyed() && !isDev) {
+      microDrillWindow.hide();
+    }
+  });
+  microDrillWindow.on("closed", () => {
+    microDrillWindow = null;
+  });
+  microDrillWindow.once("ready-to-show", () => {
+    microDrillWindow?.show();
+    microDrillWindow?.focus();
+  });
+  microDrillWindow.loadURL(targetUrl);
+}
+
+function toggleMicroDrillPopover(opts = {}) {
+  if (!currentOrigin) return;
+  const tab = opts.tab === "capture" ? "capture" : "drill";
+  const params = new URLSearchParams();
+  params.set("tab", tab);
+  if (typeof opts.clip === "string" && opts.clip.trim()) {
+    params.set("clip", opts.clip.trim().slice(0, 2000));
+  }
+  const targetUrl = `${currentOrigin}/micro-drill?${params.toString()}`;
+
+  if (microDrillWindow && !microDrillWindow.isDestroyed()) {
+    if (!opts.forceShow && microDrillWindow.isVisible()) {
+      microDrillWindow.hide();
+      return;
+    }
+    microDrillWindow.loadURL(targetUrl);
+    microDrillWindow.show();
+    microDrillWindow.focus();
+    return;
+  }
+  createMicroDrillWindow(targetUrl);
+}
+
+function setupTrayAndShortcuts() {
+  if (isSmokeTest) return;
+  try {
+    const rawIcon = nativeImage.createFromPath(iconPath);
+    const trayIcon = rawIcon.isEmpty() ? rawIcon : rawIcon.resize({ width: 18, height: 18 });
+    tray = new Tray(trayIcon);
+    tray.setToolTip("Mellon — Active Learning Workbench");
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "60s Active Recall Drill",
+        accelerator: "CmdOrCtrl+Shift+M",
+        click: () => toggleMicroDrillPopover({ tab: "drill", forceShow: true }),
+      },
+      {
+        label: "Quick Capture from Clipboard",
+        accelerator: "CmdOrCtrl+Shift+C",
+        click: () =>
+          toggleMicroDrillPopover({
+            tab: "capture",
+            clip: clipboard.readText() || "",
+            forceShow: true,
+          }),
+      },
+      { type: "separator" },
+      {
+        label: "Open Mellon Workspace",
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+          }
+        },
+      },
+      { type: "separator" },
+      { label: "Quit Mellon", click: () => app.quit() },
+    ]);
+    tray.setContextMenu(menu);
+    tray.on("click", () => toggleMicroDrillPopover({ tab: "drill" }));
+  } catch (err) {
+    console.warn("[mellon] tray initialization skipped:", err instanceof Error ? err.message : err);
+  }
+
+  // Register global shortcuts best-effort (Wayland may disallow global grabs).
+  try {
+    globalShortcut.register("CommandOrControl+Shift+M", () => {
+      toggleMicroDrillPopover({ tab: "drill" });
+    });
+    globalShortcut.register("CommandOrControl+Shift+C", () => {
+      toggleMicroDrillPopover({
+        tab: "capture",
+        clip: clipboard.readText() || "",
+        forceShow: true,
+      });
+    });
+  } catch (err) {
+    console.warn("[mellon] global shortcuts unavailable:", err instanceof Error ? err.message : err);
+  }
 }
 
 function createWindow(url) {
@@ -689,6 +877,7 @@ if (!gotLock) {
         await waitForServer(currentUrl);
         await primeSessionCookie();
         createWindow(currentUrl);
+        setupTrayAndShortcuts();
       } else {
         const port = await getPreferredPort(PREFERRED_PORT);
         currentOrigin = `http://127.0.0.1:${port}`;
@@ -697,6 +886,7 @@ if (!gotLock) {
         await waitForServer(currentUrl);
         await primeSessionCookie();
         createWindow(currentUrl);
+        setupTrayAndShortcuts();
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -722,6 +912,15 @@ if (!gotLock) {
     if (quitting) return;
     quitting = true;
     event.preventDefault();
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      // ignore
+    }
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
     stopNextServer().finally(() => app.exit(0));
   });
 
