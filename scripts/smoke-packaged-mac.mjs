@@ -90,6 +90,10 @@ function launchReadOnlyBundle(appPath) {
         cwd: tempRoot,
         env: {
           ...process.env,
+          // When the smoke test is spawned from Electron (T3 Code, VS Code,
+          // etc.), ELECTRON_RUN_AS_NODE makes the app binary behave like Node
+          // and reject Electron flags such as --user-data-dir.
+          ELECTRON_RUN_AS_NODE: undefined,
           MELLON_HOME: mellonHome,
           MELLON_SMOKE_TEST: "1",
           MELLON_SMOKE_HOLD_MS: process.env.MELLON_SMOKE_HOLD_MS || "800",
