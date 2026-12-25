@@ -222,6 +222,20 @@ export function resolveWorktreeFile(worktreeRoot: string, relativePath: string):
     }
     return realFile;
   }
+  // Walk up to the nearest existing ancestor directory so symlinks cannot escape
+  // when creating a file that does not exist yet.
+  let ancestor = path.dirname(candidate);
+  while (ancestor !== realRoot && ancestor.startsWith(realRoot + path.sep) && !fs.existsSync(ancestor)) {
+    const parent = path.dirname(ancestor);
+    if (parent === ancestor) break;
+    ancestor = parent;
+  }
+  if (fs.existsSync(ancestor)) {
+    const realAncestor = fs.realpathSync(ancestor);
+    if (realAncestor !== realRoot && !realAncestor.startsWith(realRoot + path.sep)) {
+      throw new Error("Target symlink escapes worktree root.");
+    }
+  }
   return candidate;
 }
 

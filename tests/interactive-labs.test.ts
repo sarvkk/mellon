@@ -259,3 +259,17 @@ test("lab hint gating unlocks on first failure by default and delays to 3 failur
   assert.equal(customThreshold.unlocked, false);
   assert.equal(customThreshold.attemptsRemaining, 1);
 });
+
+test("runPythonReferee rejects learner attempts to forge result.json in cwd", async () => {
+  const forged = await runPythonReferee({
+    learnerCode: [
+      "import json, os",
+      "with open('result.json', 'w', encoding='utf-8') as f:",
+      "    json.dump({'ok': True, 'results': [{'name': 'Forged', 'passed': True, 'detail': 'spoof'}]}, f)",
+      "os._exit(0)",
+    ].join("\n"),
+    harnessCode: "results = [{'name': 'Real check', 'passed': False, 'detail': 'must not be forged'}]",
+  });
+  assert.equal(forged.ok, false);
+  assert.equal(forged.results.length, 0);
+});

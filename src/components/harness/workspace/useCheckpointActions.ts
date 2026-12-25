@@ -29,8 +29,11 @@ export function useCheckpointActions(params: UseCheckpointActionsParams) {
           deletedFiles?: string[];
         } | null;
         if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-        const restored = data?.restoredFiles?.length ?? 0;
-        const removed = data?.deletedFiles?.length ?? 0;
+        if (!data || !Array.isArray(data.restoredFiles)) {
+          throw new Error("Invalid response from checkpoint revert.");
+        }
+        const restored = data.restoredFiles.length;
+        const removed = data.deletedFiles?.length ?? 0;
         toast.success(
           `Reverted ${restored} file${restored === 1 ? "" : "s"}${removed > 0 ? ` and removed ${removed} added file${removed === 1 ? "" : "s"}` : ""}.`,
         );

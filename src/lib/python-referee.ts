@@ -1,17 +1,17 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { RefereeCheckResult } from "@/lib/interactive-labs";
-
-const execFileAsync = promisify(execFile);
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MIN_TIMEOUT_MS = 500;
 const MAX_TIMEOUT_MS = 10_000;
 const MAX_BUFFER_BYTES = 512 * 1024;
 const MAX_CODE_CHARS = 32_000;
+const MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
+const MAX_PROCS_LIMIT = 32;
 
 export interface PythonRefereeResult {
   ok: boolean;
@@ -94,17 +94,27 @@ def _compile_harness(harness_code):
 
 
 def main():
-    learner_path, harness_path, result_path, cpu_secs_str = sys.argv[1:5]
+    learner_path, harness_path, result_target, cpu_secs_str, mem_bytes_str, max_procs_str = sys.argv[1:7]
     if resource is not None:
-        try:
-            cpu_secs = max(1, int(cpu_secs_str))
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu_secs, cpu_secs))
-        except Exception:
-            pass
-        try:
-            resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
-        except Exception:
-            pass
+        cpu_secs = max(1, int(cpu_secs_str))
+        mem_bytes = max(64 * 1024 * 1024, int(mem_bytes_str))
+        max_procs = max(1, int(max_procs_str))
+        for lim_name, vals in (
+            ("RLIMIT_CPU", (cpu_secs, cpu_secs)),
+            ("RLIMIT_FSIZE", (1024 * 1024, 1024 * 1024)),
+            ("RLIMIT_AS", (mem_bytes, mem_bytes)),
+            ("RLIMIT_NPROC", (max_procs, max_procs)),
+        ):
+            lim = getattr(resource, lim_name, None)
+            if lim is None:
+                continue
+            try:
+                soft, hard = resource.getrlimit(lim)
+                target_soft = vals[0] if hard == resource.RLIM_INFINITY else min(vals[0], hard)
+                target_hard = vals[1] if hard == resource.RLIM_INFINITY else min(vals[1], hard)
+                resource.setrlimit(lim, (target_soft, target_hard))
+            except Exception:
+                pass
 
     with open(learner_path, "r", encoding="utf-8") as f:
         learner_code = f.read()
@@ -170,8 +180,13 @@ def main():
     if combined_out:
         payload["stdout"] = _truncate(combined_out)
 
-    with open(result_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
+    if result_target == "__fd3__":
+        import os as _os
+        with _os.fdopen(3, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+    else:
+        with open(result_target, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
@@ -215,10 +230,10 @@ function buildIsolatedEnv(tmpDir: string): NodeJS.ProcessEnv {
   return env;
 }
 
-function parseResultFile(resultPath: string, durationMs: number): PythonRefereeResult | null {
-  if (!fs.existsSync(resultPath)) return null;
+function parseResultPayload(rawText: string, durationMs: number): PythonRefereeResult | null {
+  if (!rawText.trim()) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(resultPath, "utf8")) as {
+    const raw = JSON.parse(rawText) as {
       ok?: unknown;
       results?: unknown;
       error?: unknown;
@@ -246,6 +261,112 @@ function parseResultFile(resultPath: string, durationMs: number): PythonRefereeR
   }
 }
 
+function parseResultFile(resultPath: string, durationMs: number): PythonRefereeResult | null {
+  if (!fs.existsSync(resultPath)) return null;
+  try {
+    return parseResultPayload(fs.readFileSync(resultPath, "utf8"), durationMs);
+  } catch {
+    return null;
+  }
+}
+
+function killProcessTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-pid, "SIGKILL");
+      return;
+    } catch {
+      // Fall back to direct kill if process group no longer exists.
+    }
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Already exited.
+  }
+}
+
+function runPythonProcess(options: {
+  cmd: string;
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  useResultPipe: boolean;
+}): Promise<{
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  timedOut: boolean;
+  stdout: string;
+  stderr: string;
+  pipeOut: string;
+  spawnError?: NodeJS.ErrnoException;
+}> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let pipeOut = "";
+    let timedOut = false;
+    let settled = false;
+
+    const child = spawn(options.cmd, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+      detached: process.platform !== "win32",
+      stdio: options.useResultPipe ? ["ignore", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killProcessTree(child.pid);
+    }, options.timeoutMs);
+
+    const appendLimited = (current: string, chunk: Buffer): string => {
+      if (current.length >= MAX_BUFFER_BYTES) return current;
+      return current + chunk.toString("utf8").slice(0, MAX_BUFFER_BYTES - current.length);
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout = appendLimited(stdout, chunk);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr = appendLimited(stderr, chunk);
+    });
+    if (options.useResultPipe) {
+      const resultStream = child.stdio[3];
+      if (resultStream && "on" in resultStream) {
+        resultStream.on("data", (chunk: Buffer) => {
+          pipeOut = appendLimited(pipeOut, chunk);
+        });
+      }
+    }
+
+    child.on("error", (err: NodeJS.ErrnoException) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code: null, signal: null, timedOut, stdout, stderr, pipeOut, spawnError: err });
+    });
+
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Reap any lingering descendant processes in the detached process group.
+      if (process.platform !== "win32" && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // No remaining descendants.
+        }
+      }
+      resolve({ code, signal, timedOut, stdout, stderr, pipeOut });
+    });
+  });
+}
+
 export async function runPythonReferee(options: {
   learnerCode: string;
   harnessCode: string;
@@ -268,10 +389,13 @@ export async function runPythonReferee(options: {
   const cpuSecs = Math.max(1, Math.ceil(timeoutMs / 1000) + 1);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-py-lab-"));
+  const resultDir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-py-res-"));
   const learnerPath = path.join(tmpDir, "learner.py");
   const harnessPath = path.join(tmpDir, "harness.py");
-  const runnerPath = path.join(tmpDir, "runner.py");
-  const resultPath = path.join(tmpDir, "result.json");
+  const runnerPath = path.join(resultDir, "runner.py");
+  const resultPath = path.join(resultDir, `${crypto.randomUUID()}.json`);
+  const useResultPipe = process.platform !== "win32";
+  const resultTarget = useResultPipe ? "__fd3__" : resultPath;
 
   try {
     fs.writeFileSync(learnerPath, options.learnerCode, "utf8");
@@ -282,20 +406,45 @@ export async function runPythonReferee(options: {
     let lastMissing = false;
 
     for (const candidate of candidatePythonCommands()) {
-      try {
-        await execFileAsync(
-          candidate.cmd,
-          [...candidate.prefixArgs, "-I", "-B", runnerPath, learnerPath, harnessPath, resultPath, String(cpuSecs)],
-          {
-            cwd: tmpDir,
-            env,
-            timeout: timeoutMs,
-            killSignal: "SIGKILL",
-            maxBuffer: MAX_BUFFER_BYTES,
-          },
-        );
-        const durationMs = Date.now() - startedAt;
-        const parsed = parseResultFile(resultPath, durationMs);
+      const proc = await runPythonProcess({
+        cmd: candidate.cmd,
+        args: [
+          ...candidate.prefixArgs,
+          "-I",
+          "-B",
+          runnerPath,
+          learnerPath,
+          harnessPath,
+          resultTarget,
+          String(cpuSecs),
+          String(MEMORY_LIMIT_BYTES),
+          String(MAX_PROCS_LIMIT),
+        ],
+        cwd: tmpDir,
+        env,
+        timeoutMs,
+        useResultPipe,
+      });
+
+      if (proc.spawnError) {
+        if (proc.spawnError.code === "ENOENT") {
+          lastMissing = true;
+          continue;
+        }
+        return {
+          ok: false,
+          results: [],
+          error: (proc.spawnError.message || "Python referee failed.").slice(0, 1000),
+          durationMs: Date.now() - startedAt,
+        };
+      }
+
+      const durationMs = Date.now() - startedAt;
+      const parsed = useResultPipe
+        ? parseResultPayload(proc.pipeOut, durationMs)
+        : parseResultFile(resultPath, durationMs);
+
+      if (proc.code === 0 && !proc.timedOut) {
         if (parsed) return parsed;
         return {
           ok: false,
@@ -303,39 +452,27 @@ export async function runPythonReferee(options: {
           error: "Python referee exited without returning results.",
           durationMs,
         };
-      } catch (err) {
-        const execErr = err as NodeJS.ErrnoException & {
-          killed?: boolean;
-          signal?: string | null;
-          stderr?: string;
-          stdout?: string;
-        };
-        if (execErr.code === "ENOENT") {
-          lastMissing = true;
-          continue;
-        }
-        const durationMs = Date.now() - startedAt;
-        const parsed = parseResultFile(resultPath, durationMs);
-        if (parsed) return parsed;
+      }
 
-        if (execErr.killed || execErr.signal === "SIGKILL" || execErr.signal === "SIGTERM" || execErr.signal === "SIGXCPU") {
-          const secs = (timeoutMs / 1000).toFixed(timeoutMs % 1000 === 0 ? 0 : 1);
-          return {
-            ok: false,
-            results: [],
-            error: `Execution timed out after ${secs} seconds (possible infinite loop or excessive CPU).`,
-            durationMs,
-          };
-        }
+      if (parsed) return parsed;
 
-        const detail = (execErr.stderr || execErr.stdout || execErr.message || "Python referee failed.").trim();
+      if (proc.timedOut || proc.signal === "SIGKILL" || proc.signal === "SIGTERM" || proc.signal === "SIGXCPU") {
+        const secs = (timeoutMs / 1000).toFixed(timeoutMs % 1000 === 0 ? 0 : 1);
         return {
           ok: false,
           results: [],
-          error: detail.slice(0, 1000),
+          error: `Execution timed out after ${secs} seconds (possible infinite loop or excessive CPU).`,
           durationMs,
         };
       }
+
+      const detail = (proc.stderr || proc.stdout || `Python referee exited with code ${proc.code ?? "unknown"}.`).trim();
+      return {
+        ok: false,
+        results: [],
+        error: detail.slice(0, 1000),
+        durationMs,
+      };
     }
 
     return {
@@ -348,5 +485,6 @@ export async function runPythonReferee(options: {
     };
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(resultDir, { recursive: true, force: true });
   }
 }

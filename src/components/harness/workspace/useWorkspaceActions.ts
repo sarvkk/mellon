@@ -141,18 +141,20 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
   const handleRevertOnly = React.useCallback(async () => {
     if (!ui.revertTarget) return;
     ui.setRevertingCheckpoint(true);
-    await performCheckpointRevert(ui.revertTarget.checkpoint.id);
+    const ok = await performCheckpointRevert(ui.revertTarget.checkpoint.id);
     ui.setRevertingCheckpoint(false);
-    ui.setRevertTarget(null);
+    if (ok) ui.setRevertTarget(null);
   }, [ui, performCheckpointRevert]);
 
   const handleForkAndRevert = React.useCallback(async () => {
     if (!ui.revertTarget) return;
     ui.setRevertingCheckpoint(true);
-    trackActions.forkCurrentTrack("(fork)");
-    await performCheckpointRevert(ui.revertTarget.checkpoint.id);
+    const ok = await performCheckpointRevert(ui.revertTarget.checkpoint.id);
     ui.setRevertingCheckpoint(false);
-    ui.setRevertTarget(null);
+    if (ok) {
+      trackActions.forkCurrentTrack("(fork)");
+      ui.setRevertTarget(null);
+    }
   }, [ui, trackActions, performCheckpointRevert]);
 
   const handleHandoffConfirm = React.useCallback(

@@ -276,7 +276,13 @@ export async function handleFilesystemTool(
     if (!command) {
       return { kind: "shell", title: "Shell", detail: "Empty command", output: "command is required.", isError: true };
     }
-    const workDir = cwd ? path.resolve(cwd) : process.cwd();
+    if (!cwd) {
+      return { kind: "shell", title: "Shell", detail: command, output: "No active project directory is set.", isError: true };
+    }
+    const workDir = path.resolve(cwd);
+    if (!fs.existsSync(workDir) || !fs.statSync(workDir).isDirectory()) {
+      return { kind: "shell", title: "Shell", detail: command, output: "Active project directory does not exist.", isError: true };
+    }
     try {
       const { stdout, stderr } = await execAsync(command, {
         cwd: workDir,

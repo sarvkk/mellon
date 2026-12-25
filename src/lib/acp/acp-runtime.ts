@@ -470,8 +470,8 @@ export class PersistentAcpRuntime {
 
         let effectivePrompt = prompt;
         const contextKey = systemContext?.trim();
-        if (contextKey && !this.sessions.isPrimed(sessionId, contextKey)) {
-          this.sessions.markPrimed(sessionId, contextKey);
+        const needsPriming = Boolean(contextKey && !this.sessions.isPrimed(sessionId, contextKey));
+        if (needsPriming && contextKey) {
           effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${contextKey}\n\n[Learner Prompt]\n${prompt}`;
         }
         const promptBlocks: unknown[] = [{ type: "text", text: effectivePrompt }];
@@ -522,6 +522,9 @@ export class PersistentAcpRuntime {
             promptRes.error.code,
             promptRes.error.data,
           );
+        }
+        if (needsPriming && contextKey) {
+          this.sessions.markPrimed(sessionId, contextKey);
         }
         if (promptRes.result && typeof promptRes.result === "object") {
           const parsed = parseAcpUsagePayload(promptRes.result as Record<string, unknown>);

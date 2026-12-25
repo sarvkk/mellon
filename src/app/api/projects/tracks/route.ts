@@ -54,7 +54,10 @@ export async function GET(req: NextRequest) {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json({ sessions: [], turnsByTrack: {} });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load project tracks." },
+      { status: 500 },
+    );
   }
 }
 

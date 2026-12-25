@@ -139,9 +139,11 @@ export function maybeBackupBeforeAppUpdate(options?: {
     "backups",
     `pre-update-${previousVersion}-to-${nextVersion}-${stamp}`,
   );
+  let attempted = 0;
   let copied = 0;
   for (const store of stores) {
     if (!fs.existsSync(store)) continue;
+    attempted += 1;
     try {
       fs.mkdirSync(backupDir, { recursive: true });
       fs.copyFileSync(store, path.join(backupDir, path.basename(store)));
@@ -150,11 +152,13 @@ export function maybeBackupBeforeAppUpdate(options?: {
       // keep backing up the rest
     }
   }
-  try {
-    fs.mkdirSync(home, { recursive: true });
-    fs.writeFileSync(markerPath, `${nextVersion}\n`, "utf8");
-  } catch {
-    // ignore
+  if (attempted === 0 || copied > 0) {
+    try {
+      fs.mkdirSync(home, { recursive: true });
+      fs.writeFileSync(markerPath, `${nextVersion}\n`, "utf8");
+    } catch {
+      // ignore
+    }
   }
   return {
     created: copied > 0,

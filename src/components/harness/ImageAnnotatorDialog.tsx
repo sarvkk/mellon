@@ -317,22 +317,18 @@ export function ImageAnnotatorDialog({
   }, [textDraft]);
 
   const handleUndo = React.useCallback(() => {
-    setShapes((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRedoStack((r) => [...r, last]);
-      return prev.slice(0, -1);
-    });
-  }, []);
+    if (shapes.length === 0) return;
+    const last = shapes[shapes.length - 1];
+    setShapes((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, last]);
+  }, [shapes]);
 
   const handleRedo = React.useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setShapes((s) => [...s, last]);
-      return prev.slice(0, -1);
-    });
-  }, []);
+    if (redoStack.length === 0) return;
+    const last = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setShapes((prev) => [...prev, last]);
+  }, [redoStack]);
 
   // Keyboard shortcuts for undo/redo/save inside the modal
   React.useEffect(() => {

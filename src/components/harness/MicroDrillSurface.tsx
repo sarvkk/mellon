@@ -107,10 +107,15 @@ export function MicroDrillSurface({
     if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/review/triage?max=5");
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (!silent) toast.error(`Failed to load review queue (HTTP ${res.status}).`);
+        return;
+      }
       const data = (await res.json()) as { triage?: TriagePlan; totalConcepts?: number };
       if (data.triage) setTriage(data.triage);
       if (typeof data.totalConcepts === "number") setTotalConcepts(data.totalConcepts);
+    } catch {
+      if (!silent) toast.error("Failed to load review queue.");
     } finally {
       if (!silent) setLoading(false);
     }

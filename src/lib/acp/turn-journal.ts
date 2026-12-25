@@ -130,7 +130,13 @@ export class TurnJournal {
     const turns: TurnSummary[] = [];
     for (const name of fs.readdirSync(this.dir)) {
       if (!/^[a-f0-9]{64}\.ndjson$/.test(name)) continue;
-      const saved = this.read(path.join(this.dir, name), true);
+      let saved: { header: JournalHeader; events: TurnEvent[] } | null = null;
+      try {
+        saved = this.read(path.join(this.dir, name), true);
+      } catch {
+        // Skip corrupt journal files so one bad file cannot block turn recovery.
+        continue;
+      }
       if (!saved) continue;
       const { header: { version: _version, ...header }, events } = saved;
       let last = events.at(-1);
