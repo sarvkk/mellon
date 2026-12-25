@@ -6,6 +6,8 @@
 ├── AGENTS.md                        # Workspace guide for coding and learning agents
 ├── LICENSE                          # MIT License
 ├── acp.config.json                  # Base ACP runtime definitions (user override: ~/.mellon/acp.config.json)
+├── bench/                           # Cold-start benchmarks, profiler, and deterministic study replay
+├── PERF_LOG.md                      # Measurements and changes after review
 ├── build/entitlements.mac.plist     # macOS Hardened Runtime entitlements
 ├── components.json                  # shadcn/ui config (style: base-nova, Base UI)
 ├── docs/                            # Detailed documentation + ADRs
@@ -13,6 +15,7 @@
 ├── electron/
 │   ├── launch.cjs                   # Electron launcher (unsets ELECTRON_RUN_AS_NODE, Linux sandbox check)
 │   ├── main.cjs                     # Electron shell (port, bounds, notifications, auto-updater, navigation guard)
+│   ├── readiness.cjs                # Startup banner, HTTP fallback, and navigation checks
 │   └── preload.cjs                  # contextBridge: notify, version, updater IPC
 ├── public/
 │   ├── brand/                       # App icon, README banner, and skill badges
@@ -97,6 +100,31 @@
     │   └── interactive-labs.ts      # TODO(human) parser, sandboxed micro-sim & referee iframe builders
     └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
 ```
+
+## Startup and the first prompt
+
+Electron starts the standalone Next.js server after it acquires the single-instance lock.
+It creates a hidden window while the server starts and the session cookie is set.
+The launcher recognizes a split `Ready in` message and checks the loopback socket.
+If the message is missing after 1.5 seconds, it checks the HTTP response instead.
+The window, tray, and shortcuts wait for both the server and cookie before navigating.
+
+On the server, `src/instrumentation.ts` schedules SQLite initialization and binary
+discovery. Neither startup nor `GET /api/acp/status` creates an ACP session.
+The client uses cached model options only when the agent and directory match.
+On a cold start it requests `/api/acp/models` for the active directory.
+
+The first track can adopt the idle probe runtime for that agent and directory.
+A saved session takes priority over the unused probe session. Concurrent model
+requests share the pending probe, including the 350 ms wait for agents that send
+model options after `session/new`. The Inspector replays buffered setup frames
+once before displaying live replies.
+
+After the first paint, the workspace preloads the turn list, Markdown, and math
+renderers during idle time. It requests `/api/fonts/css` when a custom reading
+font is active at launch or when the user selects one in **Appearance**.
+
+See the [performance log](../PERF_LOG.md) for the benchmark environment and results.
 
 ## Data Layer
 

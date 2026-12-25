@@ -6,9 +6,14 @@ subagent and background-shell lifecycle events.
 
 ## ACP Runtimes
 
-Mellon reuses each track's ACP session across turns. It reads `configOptions`
-through `/api/acp/models` to show the available models, session modes, and
-reasoning effort levels.
+Mellon reuses each track's ACP session across turns. The picker uses live
+options from a matching agent and project when available. Otherwise, it
+requests `/api/acp/models` for that directory. The first prompt can reuse
+the session that supplied the model, mode, and reasoning effort options.
+
+On Windows, you can specify a command such as `codex-acp.exe` or a quoted
+directory on `PATH`. For commands without an extension, Mellon checks
+extensions in `PATHEXT` order.
 
 | Runtime | Command | Install | Auth | Env override |
 | --- | --- | --- | --- | --- |
@@ -41,7 +46,7 @@ Mellon accepts overrides for five CLI agents (`agy`, `claude`, `codex`,
 `opencode`, and `copilot`) and ignores unknown keys. Your settings replace
 only the fields you specify. Mellon merges `env` one variable at a time.
 
-You can also edit the command and arguments in **Settings → Models & Agents**
+You can also edit the command and arguments in **Settings → Agents**
 or use `GET` and `POST /api/acp/agents` (`{ agentId, command, args, reset: true }`).
 Saving clears the binary probe cache so the next turn uses the new command.
 
@@ -70,7 +75,7 @@ uses the same local stdio connection. Windows drive paths map to
 
 ## Local Models & HTTP API Providers
 
-Set up providers in **Settings → Models & Agents → Local & APIs**. The server
+Set up providers in **Settings → Providers**. The server
 stores keys in the OS keychain when a keyring is available. Otherwise, it
 uses an AES-256-GCM encrypted file at `~/.mellon/secrets.enc`. To change the
 directory, set `MELLON_SECRETS_DIR`. To always use the file, set
@@ -151,5 +156,5 @@ Mellon looks for binaries in this order in `src/lib/acp/binaries.ts`.
 4. System `PATH` (skipping non-ACP shims such as `/usr/bin/copilot`)
 5. WSL target command when `MELLON_USE_WSL=1` or `MELLON_WSL_DISTRO` is set on Windows
 
-Do not commit API keys. Store keys in **Settings → Models & Agents**.
+Do not commit API keys. Store keys in **Settings → Providers**.
 Host environment keys take precedence only for their official provider hosts.

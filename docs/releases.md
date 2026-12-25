@@ -118,8 +118,10 @@ becomes `**acp:** ...` in the release notes.
 - If release files changed, a follow-up commit `chore(release): X.Y.Z [skip ci]` that writes the changelog
   and version back to `main`. `[skip ci]` stops it from re-triggering the workflow.
 
-**Settings → System & About → About Mellon** shows the installed version and
-release notes offline. The app reads `CHANGELOG.md` through `GET /api/release`.
+**Settings → Updates** shows the two most recent entries from the bundled
+`CHANGELOG.md` through `GET /api/release`. The panel displays up to four
+items per section. **Settings → Tools & Info → About Mellon** shows the
+installed version and update controls.
 
 Shortly after launch, packaged builds use `electron-updater` to check the
 GitHub release feed. Settings offers **Check for update** and **Restart to

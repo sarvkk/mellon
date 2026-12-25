@@ -12,6 +12,15 @@ const TurnList = dynamic(() => import("./TurnList").then((m) => m.TurnList), {
   ssr: false,
 });
 
+let feedChunksPreloaded = false;
+function preloadStudyFeedChunks() {
+  if (feedChunksPreloaded) return;
+  feedChunksPreloaded = true;
+  void import("./TurnList");
+  void import("@/components/beautiful-ui/MarkdownRenderer");
+  void import("@/components/beautiful-ui/MathMarkdownBlock");
+}
+
 export function WorkspaceFeed({
   ctx,
   feedScrollRef,
@@ -32,6 +41,27 @@ export function WorkspaceFeed({
   const turns = ctx.turns;
   const promptDockRef = React.useRef<HTMLDivElement | null>(null);
   const [promptDockHeight, setPromptDockHeight] = React.useState(0);
+
+  // Warm the study-turn renderer chunks during post-paint idle time (e.g. while
+  // ACP status/models handshake runs or the learner types their first prompt)
+  // so submitting a turn doesn't hit a sequential dynamic-import waterfall.
+  React.useEffect(() => {
+    if (feedChunksPreloaded) return;
+    if (typeof window === "undefined") return;
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    if (typeof ric === "function") {
+      const id = ric(preloadStudyFeedChunks, { timeout: 250 });
+      return () => {
+        if (typeof cic === "function") cic(id);
+      };
+    }
+    const timer = window.setTimeout(preloadStudyFeedChunks, 50);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   React.useEffect(() => {
     const el = promptDockRef.current;

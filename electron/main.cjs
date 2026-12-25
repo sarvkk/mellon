@@ -19,6 +19,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
 const { hydrateMacProcessPath } = require("./mac-env.cjs");
+const {
+  createReadySignalDetector,
+  waitForServer,
+  createBootReadinessGate,
+} = require("./readiness.cjs");
 
 // Hydrate PATH early on macOS so Finder-launched apps discover Homebrew and user ACP CLIs.
 hydrateMacProcessPath();
@@ -190,6 +195,7 @@ let currentOrigin = null;
 let currentZoomFactor = 1.0;
 let currentBackgroundColor = "#f3f1eb";
 let quitting = false;
+const bootGate = createBootReadinessGate();
 
 function normalizeHexColor(value) {
   if (typeof value !== "string") return null;
@@ -299,24 +305,7 @@ async function getPreferredPort(preferred) {
   }
 }
 
-async function waitForServer(url, timeoutMs = 90000) {
-  const started = Date.now();
-  let lastError = "";
-  while (Date.now() - started < timeoutMs) {
-    if (nextProcess && nextProcess.exitCode !== null) {
-      throw new Error(`Next.js exited early with code ${nextProcess.exitCode}. ${lastError}`);
-    }
-    try {
-      const res = await fetch(url, { method: "GET" });
-      if (res.ok) return;
-      lastError = `HTTP ${res.status}`;
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-    }
-    await new Promise((r) => setTimeout(r, 350));
-  }
-  throw new Error(`Timed out waiting for ${url}: ${lastError}`);
-}
+let nextServerReadyPromise = null;
 
 function startNextServer(port) {
   const nextBin = path.join(appDir, "node_modules", "next", "dist", "bin", "next");
@@ -350,13 +339,31 @@ function startNextServer(port) {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  const log = (chunk) => {
-    const text = chunk.toString("utf8").trimEnd();
+  let resolveReady;
+  let rejectReady;
+  nextServerReadyPromise = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  // Prevent unhandled rejection if Next exits before app.whenReady() awaits it.
+  nextServerReadyPromise.catch(() => {});
+
+  const readyDetector = createReadySignalDetector(() => resolveReady());
+  const logStream = (streamKey) => (chunk) => {
+    const raw = chunk.toString("utf8");
+    const text = raw.trimEnd();
     if (text) console.log(`[next] ${text}`);
+    readyDetector.push(raw, streamKey);
   };
-  nextProcess.stdout.on("data", log);
-  nextProcess.stderr.on("data", log);
-  nextProcess.on("error", (err) => console.error("[next] spawn error:", err));
+  nextProcess.stdout.on("data", logStream("stdout"));
+  nextProcess.stderr.on("data", logStream("stderr"));
+  nextProcess.on("error", (err) => {
+    console.error("[next] spawn error:", err);
+    rejectReady(err);
+  });
+  nextProcess.once("exit", (code) => {
+    rejectReady(new Error(`Next.js exited early with code ${code}.`));
+  });
 
   return nextProcess;
 }
@@ -413,18 +420,14 @@ function stopNextServer() {
 
 async function primeSessionCookie() {
   if (!sessionToken || !currentOrigin) return;
-  try {
-    await session.defaultSession.cookies.set({
-      url: currentOrigin,
-      name: "mellon_session",
-      value: sessionToken,
-      httpOnly: true,
-      sameSite: "lax",
-      secure: currentOrigin.startsWith("https://"),
-    });
-  } catch (err) {
-    console.error("[mellon] failed to set session cookie:", err);
-  }
+  await session.defaultSession.cookies.set({
+    url: currentOrigin,
+    name: "mellon_session",
+    value: sessionToken,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: currentOrigin.startsWith("https://"),
+  });
 }
 
 function registerDesktopIpc() {
@@ -485,12 +488,11 @@ function registerDesktopIpc() {
     }
   });
   ipcMain.handle("mellon:open-micro-drill", (_event, payload) => {
-    toggleMicroDrillPopover({
+    return toggleMicroDrillPopover({
       tab: payload?.tab === "capture" ? "capture" : "drill",
       clip: typeof payload?.clip === "string" ? payload.clip : "",
       forceShow: true,
     });
-    return true;
   });
   ipcMain.handle("mellon:focus-main", (_event, payload) => {
     if (microDrillWindow && !microDrillWindow.isDestroyed()) {
@@ -600,19 +602,20 @@ function createMicroDrillWindow(targetUrl) {
 }
 
 function toggleMicroDrillPopover(opts = {}) {
-  if (!currentOrigin) return;
+  const readyOrigin = bootGate.getReadyOrigin();
+  if (!readyOrigin) return false;
   const tab = opts.tab === "capture" ? "capture" : "drill";
   const params = new URLSearchParams();
   params.set("tab", tab);
   if (typeof opts.clip === "string" && opts.clip.trim()) {
     params.set("clip", opts.clip.trim().slice(0, 2000));
   }
-  const targetUrl = `${currentOrigin}/micro-drill?${params.toString()}`;
+  const targetUrl = `${readyOrigin}/micro-drill?${params.toString()}`;
 
   if (microDrillWindow && !microDrillWindow.isDestroyed()) {
     if (!opts.forceShow && microDrillWindow.isVisible()) {
       microDrillWindow.hide();
-      return;
+      return true;
     }
     microDrillWindow.setBounds(centeredDrillBounds(microDrillWindow.getBounds()));
     if (microDrillLastUrl !== targetUrl) {
@@ -621,9 +624,10 @@ function toggleMicroDrillPopover(opts = {}) {
     }
     microDrillWindow.show();
     microDrillWindow.focus();
-    return;
+    return true;
   }
   createMicroDrillWindow(targetUrl);
+  return true;
 }
 
 function setupTrayAndShortcuts() {
@@ -653,10 +657,14 @@ function setupTrayAndShortcuts() {
       {
         label: "Open Mellon Workspace",
         click: () => {
+          const readyUrl = bootGate.getReadyUrl();
+          if (!readyUrl) return;
           if (mainWindow && !mainWindow.isDestroyed()) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.show();
             mainWindow.focus();
+          } else {
+            createWindow(readyUrl);
           }
         },
       },
@@ -848,7 +856,9 @@ function createWindow(url) {
     });
   }
 
-  mainWindow.loadURL(url);
+  if (url) {
+    mainWindow.loadURL(url);
+  }
 }
 
 function buildMenu() {
@@ -906,11 +916,38 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed() && bootGate.canNavigate()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });
+
+  // Start allocating the loopback port and spawning the Next.js server right
+  // away so server boot overlaps with Electron/Chromium initialization.
+  let earlyBoot = null;
+  if (!CUSTOM_FRONTEND_URL) {
+    const portReady = getPreferredPort(PREFERRED_PORT).then((port) => {
+      currentOrigin = `http://127.0.0.1:${port}`;
+      currentUrl = currentOrigin;
+      bootGate.setTarget(currentUrl, currentOrigin);
+      startNextServer(port);
+      return currentUrl;
+    });
+    const serverReady = portReady.then((url) =>
+      waitForServer(url, {
+        timeoutMs: 90000,
+        readySignal: nextServerReadyPromise,
+        getProcessState: () => ({
+          exited: Boolean(nextProcess && nextProcess.exitCode !== null),
+          exitCode: nextProcess ? nextProcess.exitCode : null,
+        }),
+      }),
+    );
+    portReady.catch(() => {});
+    serverReady.catch(() => {});
+    earlyBoot = { portReady, serverReady };
+  }
 
   app.whenReady().then(async () => {
     // Deny Chromium permissions (camera, mic, geolocation, notifications, etc.) by default,
@@ -939,19 +976,29 @@ if (!gotLock) {
         }
         currentOrigin = parsedCustom.origin;
         currentUrl = parsedCustom.toString();
-        await waitForServer(currentUrl);
+        bootGate.setTarget(currentUrl, currentOrigin);
+        await waitForServer(currentUrl, { timeoutMs: 90000 });
+        bootGate.markServerReady();
         await primeSessionCookie();
-        createWindow(currentUrl);
+        bootGate.markCookiePrimed();
+        createWindow(bootGate.getReadyUrl());
         setupTrayAndShortcuts();
       } else {
-        const port = await getPreferredPort(PREFERRED_PORT);
-        currentOrigin = `http://127.0.0.1:${port}`;
-        currentUrl = currentOrigin;
-        startNextServer(port);
-        await waitForServer(currentUrl);
-        await primeSessionCookie();
-        createWindow(currentUrl);
+        await earlyBoot.portReady;
+        const cookieReady = primeSessionCookie().then(() => {
+          bootGate.markCookiePrimed();
+        });
+        // Pre-create the hidden BrowserWindow while Next.js finishes booting and
+        // the session cookie is primed so Chromium renderer startup overlaps with
+        // server initialization.
+        createWindow(null);
+        await Promise.all([earlyBoot.serverReady, cookieReady]);
+        bootGate.markServerReady();
         setupTrayAndShortcuts();
+        const readyUrl = bootGate.getReadyUrl();
+        if (mainWindow && !mainWindow.isDestroyed() && readyUrl) {
+          mainWindow.loadURL(readyUrl);
+        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -964,8 +1011,9 @@ if (!gotLock) {
   });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0 && currentUrl) {
-      createWindow(currentUrl);
+    const readyUrl = bootGate.getReadyUrl();
+    if (BrowserWindow.getAllWindows().length === 0 && readyUrl) {
+      createWindow(readyUrl);
     }
   });
 

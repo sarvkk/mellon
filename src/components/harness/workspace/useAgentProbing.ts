@@ -41,7 +41,19 @@ export function useAgentProbing({
   setAgentStatuses,
 }: UseAgentProbingParams) {
   const [probingAgent, setProbingAgent] = React.useState<AcpAgentId | null>(null);
-  const probedAgentsRef = React.useRef<Set<AcpAgentId>>(new Set());
+  const probedAgentsRef = React.useRef(new Map<AcpAgentId, {cwd: string}>());
+
+  const warmRef = React.useRef<{
+    cwd: string;
+    sessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
+  } | null>(null);
+  const hydrateWarmSessions = React.useCallback(
+    (sessions: Partial<Record<AcpAgentId, AcpSessionInfo>>, cwd?: string) => {
+      // Status can arrive before the saved project has hydrated. Defer use
+      // until the selected agent and its effective directory are both known.
+      warmRef.current = cwd ? {cwd, sessions} : null;
+    }, [],
+  );
 
   const probeHttpProvider = React.useCallback(
     async (id: HttpProviderId) => {
@@ -103,24 +115,30 @@ export function useAgentProbing({
     (targetId: AcpAgentId, force = false) => {
       if (isHttpAgentId(targetId)) {
         if (!force && probedAgentsRef.current.has(targetId)) return;
-        probedAgentsRef.current.add(targetId);
+        probedAgentsRef.current.set(targetId, {cwd: ""});
         void probeHttpProvider(targetId);
         return;
       }
 
       const status = agentStatuses.find((a) => a.id === targetId);
-      if (!status?.installed) return;
-      if (!force && probedAgentsRef.current.has(targetId)) return;
-      probedAgentsRef.current.add(targetId);
+      if (!status?.installed || !effectiveCwd) return;
+      if (!force && probedAgentsRef.current.get(targetId)?.cwd === effectiveCwd) return;
+      const request = {cwd: effectiveCwd};
+      probedAgentsRef.current.set(targetId, request);
+      const isCurrent = () => probedAgentsRef.current.get(targetId) === request;
 
-      const params = new URLSearchParams({agentId: targetId});
-      if (effectiveCwd) params.set("cwd", effectiveCwd);
+      const params = new URLSearchParams({agentId: targetId, cwd: effectiveCwd});
+      const warm = warmRef.current;
+      const session = !force && warm?.cwd === effectiveCwd ? warm.sessions[targetId] : undefined;
+      const result = session
+        ? Promise.resolve({ok: true, data: {session}})
+        : fetch(`/api/acp/models?${params.toString()}`)
+            .then(async (r) => ({ok: r.ok, data: await r.json().catch(() => null)}));
 
       setProbingAgent(targetId);
-
-      fetch(`/api/acp/models?${params.toString()}`)
-        .then(async (r) => ({ok: r.ok, data: await r.json().catch(() => null)}))
+      result
         .then(({ok, data}) => {
+          if (!isCurrent()) return;
           if (!ok || !data?.session) {
             const errMsg = typeof data?.error === "string" ? data.error : undefined;
             if (errMsg) setProbeErrors((prev) => ({...prev, [targetId]: errMsg}));
@@ -144,10 +162,12 @@ export function useAgentProbing({
           }
         })
         .catch(() => {
-          probedAgentsRef.current.delete(targetId);
+          if (isCurrent()) probedAgentsRef.current.delete(targetId);
         })
         .finally(() => {
-          setProbingAgent((cur) => (cur === targetId ? null : cur));
+          if (!probedAgentsRef.current.has(targetId) || isCurrent()) {
+            setProbingAgent((cur) => (cur === targetId ? null : cur));
+          }
         });
     },
     [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors],
@@ -159,6 +179,7 @@ export function useAgentProbing({
   }, [agentId, probeAgent]);
 
   const clearProbeCache = React.useCallback(() => {
+    warmRef.current = null;
     probedAgentsRef.current.clear();
   }, []);
 
@@ -167,5 +188,6 @@ export function useAgentProbing({
     probeAgent,
     probeHttpProvider,
     clearProbeCache,
+    hydrateWarmSessions,
   };
 }
