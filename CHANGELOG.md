@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/sarvkk/mellon/compare/v0.3.1...v0.4.0) (2026-12-25)
+
+### Features
+
+- Run Python 3 `mellon-lab` challenges locally via `POST /api/labs/run` (`MELLON_PYTHON_BIN`), including the Tiled SRAM Attention live lab.
+- Added progressive lab hint gating (`hints`, `noHints`, `hintsUnlockAfter`), `DELETE /api/projects/notes` with FTS5 cleanup, and in-app `Cmd/Ctrl+Shift+M` for 60s Micro-Drills.
+- Updated Mellon light as the default theme across 8 presets, refined Study Packs, Scar-Tissue cards, and Knowledge Graph views, and added the project website link in **Settings → Tools & Info**.
+
+### Security & Stability
+
+- Isolated Python referee results off the learner-writable cwd (`fd 3` pipe on Unix, separate directory on Windows), added `RLIMIT_AS`/`RLIMIT_NPROC` limits, and killed full process groups on timeout/exit.
+- Hardened SSRF checks with full IPv6 parsing and DNS fail-closed handling, worktree symlink ancestor checks, `bash` tool `cwd` enforcement, non-destructive `master.key` validation, and macOS Keychain stdin writes.
+- Fixed ACP priming-after-success, callback cleanup, expired turn eviction, corrupt journal isolation, honest transport errors, Crucible lab reset preservation, flight abort, undo/redo, and checkpoint revert guards.
+- Removed 1,600+ lines of unused UI code and duplicated helpers across workspace, API, runtime, Electron, and tests.
+
+### Docs & CI
+
+- Refreshed light/dark screenshots for the workspace, knowledge graph, Study Packs, and Python live lab, and synced README, docs, and `AGENTS.md`.
+- Parallelized `pnpm check` and split Linux CI with cached Next.js builds, tarred standalone artifacts, sharded E2E smoke tests, and deduplicated release verification.
+
 ## [0.3.1](https://github.com/sarvkk/mellon/compare/v0.3.0...v0.3.1)
 
 ### Startup and first answers

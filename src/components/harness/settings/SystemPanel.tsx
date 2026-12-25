@@ -203,6 +203,18 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
+                      <span className="text-dim">Website</span>
+                      <a
+                        href="https://mellon-site-ten.vercel.app/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[11.5px] text-ink transition-colors hover:text-brand hover:underline"
+                      >
+                        mellon-site-ten.vercel.app
+                        <ArrowUpRight className="h-3 w-3 text-dim" />
+                      </a>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 py-2.5">
                       <span className="text-dim">Version</span>
                       <div className="flex items-center gap-2.5">
                         <span className="font-mono text-[11.5px] text-ink">
@@ -276,7 +288,7 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
                     <div className="flex items-center justify-between gap-4 py-2.5">
                       <span className="text-dim">Supported runtimes</span>
                       <span className="text-right text-ink">
-                        Antigravity, Claude Code, Codex, OpenCode, Copilot, Local (Ollama / llama.cpp), API (OpenRouter / OpenAI / Anthropic)
+                        Antigravity, Claude Code, Codex, OpenCode, Copilot, Grok Build, Local (Ollama / llama.cpp), API (OpenRouter / OpenAI / Anthropic)
                       </span>
                     </div>
                   </div>
