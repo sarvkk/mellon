@@ -247,15 +247,9 @@ function resolveSqlJsWasm(): string | null {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
-async function openSqlJs(
-  dbPath: string,
-  inMemory: boolean,
-  existingBytes: Uint8Array | null,
-): Promise<RawDriver> {
+async function openSqlJs(existingBytes: Uint8Array | null): Promise<RawDriver> {
   const SQL = await getSqlJsModule();
   let database = existingBytes ? new SQL.Database(existingBytes) : new SQL.Database();
-  void dbPath;
-  void inMemory;
   return {
     kind: "sql.js",
     exec(sql) {
@@ -338,7 +332,7 @@ export async function restoreWorkspaceDatabase(dbPath: string, backupPath: strin
     throw new Error("Close Mellon and recover the SQLite journal before replacing the workspace.");
   }
   const saved = fs.readFileSync(backupPath);
-  const candidate = await openSqlJs(backupPath, false, saved);
+  const candidate = await openSqlJs(saved);
   try {
     const result = candidate.all<{ quick_check: string }>("PRAGMA quick_check", []);
     if (result.length !== 1 || result[0].quick_check !== "ok") {
@@ -365,7 +359,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
   const nodeDriver = await openNodeSqlite(dbPath, inMemory);
   const existingBytes = !nodeDriver && fileExists ? new Uint8Array(fs.readFileSync(dbPath)) : null;
 
-  const driver = nodeDriver ?? (await openSqlJs(dbPath, inMemory, existingBytes));
+  const driver = nodeDriver ?? (await openSqlJs(existingBytes));
   let durableBytes: Uint8Array | null = existingBytes;
 
   let transactionDepth = 0;

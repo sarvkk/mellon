@@ -28,9 +28,6 @@ const SIGNING_ENV_KEYS = [
 ];
 
 /**
- * Builds the `electron-builder` command arguments and sanitized environment for
- * signed vs. free ad-hoc macOS packaging.
- *
  * @param {Record<string, string | undefined>} [sourceEnv]
  * @param {string[]} [extraArgs]
  * @returns {{ mode: "signed" | "ad-hoc"; args: string[]; env: Record<string, string | undefined> }}

@@ -9,18 +9,13 @@ import {createClientRuntime} from "@/lib/client-runtime/runtime";
 import {createBrowserTransport} from "@/lib/client-runtime/browser-transport";
 import {useWorkspaceUiState} from "./useWorkspaceUiState";
 import {useWorkspaceRuntime} from "./useWorkspaceRuntime";
-import {useWorkspaceDerived} from "./useWorkspaceDerived";
+import {contextUsagePct, useWorkspaceDerived} from "./useWorkspaceDerived";
 import {useWorkspaceActions} from "./useWorkspaceActions";
 import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
-import {buildModalContext, buildShellContext} from "./buildWorkspaceContexts";
 import {useDesktopNotifications} from "./useDesktopNotifications";
 import {subscribeLabSubmission} from "@/lib/interactive-labs";
 
-/**
- * Composition root extracted from page.tsx: wires runtime state, workspace
- * hooks, feed scroll, shortcuts, and the sidebar/prompt/modal contexts.
- */
 export function useMellonWorkspace() {
   const [runtime] = React.useState(() => createClientRuntime(createBrowserTransport()));
   const ui = useWorkspaceUiState();
@@ -199,12 +194,7 @@ export function useMellonWorkspace() {
     }
   }, [popStashedMessage, setComposerForced, stashKey, ui.promptInputRef, updateStashed]);
 
-  const contextPct =
-    derived.trackUsage &&
-    derived.trackUsage.contextLimit > 0 &&
-    derived.trackUsage.contextUsed > 0
-      ? Math.min(100, Math.round((derived.trackUsage.contextUsed / derived.trackUsage.contextLimit) * 100))
-      : 0;
+  const contextPct = contextUsagePct(derived.trackUsage);
 
   const composerNotice: React.ComponentProps<typeof PromptBar>["composerNotice"] = React.useMemo(() => {
     const shortLabel = ACP_AGENTS[ui.agentId].shortLabel;
@@ -281,6 +271,7 @@ export function useMellonWorkspace() {
     setInspectorOpen: ui.setInspectorOpen,
     setModelPickerOpen: ui.setModelPickerOpen,
     setSetupOpen: ui.setSetupOpen,
+    setMicroDrillOpen: ui.setMicroDrillOpen,
     setLearningMode: ui.setLearningMode,
     handleAgentChange: actions.handleAgentChange,
     handleSelectSession: actions.handleSelectSession,
@@ -292,33 +283,150 @@ export function useMellonWorkspace() {
     promptTextareaRef: ui.promptTextareaRef,
   });
 
-  const onSettingsOpenChange = (open: boolean) => {
-    ui.setSettingsOpen(open);
-    if (!open) ui.setInitialSettingsSection(undefined);
+  const modalContext = {
+    drafts: rs.drafts,
+    activeProjectId: workspace.activeProjectId,
+    pendingPermissions: rs.pendingPermissions,
+    activeEffort: derived.activeEffort,
+    activeEfforts: derived.activeEfforts,
+    activeModel: derived.activeModel,
+    activeModels: derived.activeModels,
+    activeProject: workspace.activeProject,
+    activeSessionId: rs.activeSessionId,
+    agentId: ui.agentId,
+    agentSessions: agentState.agentSessions,
+    agentStatuses: agentState.agentStatuses,
+    allWireEvents: derived.allWireEvents,
+    cmdOpen: ui.cmdOpen,
+    copyCommand: actions.copyCommand,
+    effectiveCwd: workspace.effectiveCwd,
+    exportActiveTrackMarkdown: actions.exportActiveTrackMarkdown,
+    graphOpen: ui.graphOpen,
+    graphScope: ui.graphScope,
+    packsOpen: ui.packsOpen,
+    scarCardOpen: ui.scarCardOpen,
+    readerOpen: ui.readerOpen,
+    auditOpen: ui.auditOpen,
+    microDrillOpen: ui.microDrillOpen,
+    flightSimOpen: ui.flightSimOpen,
+    handleAgentChange: actions.handleAgentChange,
+    handleForkAndRevert: actions.handleForkAndRevert,
+    handleHandoffConfirm: actions.handleHandoffConfirm,
+    handleHttpProviderChange: workspace.handleHttpProviderChange,
+    handleKeybindsChange: workspace.handleKeybindsChange,
+    handleLearnerProfileChange: workspace.handleLearnerProfileChange,
+    handleRecheck: actions.handleRecheck,
+    handleRevertOnly: actions.handleRevertOnly,
+    handleSelectSession: actions.handleSelectSession,
+    handleUpdateKnowledgeGraph: workspace.handleUpdateKnowledgeGraph,
+    handoffOpen: ui.handoffOpen,
+    httpProviders: workspace.httpProviders,
+    inspectorOpen: ui.inspectorOpen,
+    keybinds: workspace.keybinds,
+    knowledgeGraph: workspace.knowledgeGraph,
+    learnerProfile: workspace.learnerProfile,
+    notesOpen: ui.notesOpen,
+    onDeleteSession: actions.onDeleteSession,
+    onRestoreSession: actions.onRestoreSession,
+    onSnoozeSession: actions.onSnoozeSession,
+    onboardingOpen: ui.onboardingOpen,
+    openNewDraft: actions.openNewDraft,
+    probeErrors: agentState.probeErrors,
+    probeHttpProvider: agentState.probeHttpProvider,
+    rechecking: agentState.rechecking,
+    revertTarget: ui.revertTarget,
+    revertingCheckpoint: ui.revertingCheckpoint,
+    runPrompt: actions.runPrompt,
+    scrollToTurn: feedScroll.scrollToTurn,
+    selectedEfforts: rs.selectedEfforts,
+    selectedModels: rs.selectedModels,
+    sessions: rs.sessions,
+    setCmdOpen: ui.setCmdOpen,
+    setGraphOpen: ui.setGraphOpen,
+    setGraphScope: ui.setGraphScope,
+    setPacksOpen: ui.setPacksOpen,
+    setScarCardOpen: ui.setScarCardOpen,
+    setReaderOpen: ui.setReaderOpen,
+    setAuditOpen: ui.setAuditOpen,
+    setMicroDrillOpen: ui.setMicroDrillOpen,
+    setFlightSimOpen: ui.setFlightSimOpen,
+    setHandoffOpen: ui.setHandoffOpen,
+    setInspectorOpen: ui.setInspectorOpen,
+    setLearningMode: ui.setLearningMode,
+    setNotesOpen: ui.setNotesOpen,
+    setOnboardingOpen: ui.setOnboardingOpen,
+    setRevertTarget: ui.setRevertTarget,
+    setSelectedEfforts: rs.setSelectedEfforts,
+    setSelectedModels: rs.setSelectedModels,
+    setSettingsOpen: ui.setSettingsOpen,
+    setSetupOpen: ui.setSetupOpen,
+    setShowCalibration: rs.setShowCalibration,
+    setSnoozedOpen: ui.setSnoozedOpen,
+    setUsageOpen: ui.setUsageOpen,
+    settingsOpen: ui.settingsOpen,
+    setupOpen: ui.setupOpen,
+    snoozedOpen: ui.snoozedOpen,
+    turns: derived.turns,
+    turnsByTrack: rs.turnsByTrack,
+    usageOpen: ui.usageOpen,
   };
 
-  const modalContext = buildModalContext({
-    ...ui,
-    ...workspace,
-    ...rs,
-    ...agentState,
-    ...derived,
-    ...actions,
-    initialSettingsSection: ui.initialSettingsSection,
-    onSettingsOpenChange,
-    scrollToTurn: feedScroll.scrollToTurn,
-  });
-
-  const shellContext = buildShellContext({
-    ...ui,
-    ...workspace,
-    ...rs,
-    ...agentState,
-    ...derived,
-    ...actions,
+  const shellContext = {
+    turnsByTrack: rs.turnsByTrack,
+    activeSessionId: rs.activeSessionId,
+    activeModel: derived.activeModel,
+    projects: workspace.projects,
+    activeProject: workspace.activeProject,
+    handleAddProject: workspace.handleAddProject,
+    activeStatus: derived.activeStatus,
+    agentId: ui.agentId,
+    agentSessions: agentState.agentSessions,
+    copyCommand: actions.copyCommand,
+    forkFromTurn: actions.forkFromTurn,
+    handleAgentChange: actions.handleAgentChange,
+    handleFollowUp: actions.handleFollowUp,
+    handleRecheck: actions.handleRecheck,
+    handleResolvePermission: actions.handleResolvePermission,
+    handleRevertCheckpointClick: actions.handleRevertCheckpointClick,
+    installedRuntimes: derived.installedRuntimes,
+    isStreaming: derived.isStreaming,
+    learnerProfile: workspace.learnerProfile,
+    learningMode: ui.learningMode,
+    setLearningMode: ui.setLearningMode,
+    needsAuth: derived.needsAuth,
+    needsInstall: derived.needsInstall,
+    pendingPermissions: rs.pendingPermissions,
+    probingAgent: agentState.probingAgent,
+    rechecking: agentState.rechecking,
+    runPrompt: actions.runPrompt,
     runtime,
+    sessionMode: ui.sessionMode,
+    sessions: rs.sessions,
+    setHandoffOpen: ui.setHandoffOpen,
+    setModelPickerOpen: ui.setModelPickerOpen,
+    setUsageOpen: ui.setUsageOpen,
+    setNotesOpen: ui.setNotesOpen,
+    setGraphOpen: ui.setGraphOpen,
+    setGraphScope: ui.setGraphScope,
+    setPacksOpen: ui.setPacksOpen,
+    setScarCardOpen: ui.setScarCardOpen,
+    readerOpen: ui.readerOpen,
+    setReaderOpen: ui.setReaderOpen,
+    setAuditOpen: ui.setAuditOpen,
+    setMicroDrillOpen: ui.setMicroDrillOpen,
+    setFlightSimOpen: ui.setFlightSimOpen,
+    setOnboardingOpen: ui.setOnboardingOpen,
+    setSidebarCollapsed: ui.setSidebarCollapsed,
+    setSnoozedOpen: ui.setSnoozedOpen,
+    sidebarCollapsed: ui.sidebarCollapsed,
+    starterItems: derived.starterItems,
+    dueReviewConcepts: derived.dueReviewConcepts,
+    triagePlan: derived.triagePlan,
+    trackUsage: derived.trackUsage,
+    statusLoaded: agentState.statusLoaded,
+    turns: derived.turns,
     turnsVirtualizer: feedScroll.turnsVirtualizer,
-  });
+  };
 
   const closeMobileSidebar = () => {
     if (ui.narrow) ui.setSidebarCollapsed(true);

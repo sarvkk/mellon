@@ -8,7 +8,7 @@ import {
   type AcpRegistrySnapshot,
 } from "@/lib/acp/registry";
 import { ACP_CLI_AGENT_IDS, ACP_AGENT_IDS } from "@/lib/acp/protocol";
-import { parseJsonBody } from "@/lib/wire-server";
+import { parseJsonBody, serverError } from "@/lib/wire-server";
 import { acpAgentOverrideRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -42,16 +42,15 @@ function serializeRegistry(registry: AcpRegistrySnapshot) {
   };
 }
 
+export type AgentRegistryEntry = ReturnType<typeof serializeRegistry>["agents"][number];
+
 export async function GET() {
   try {
     return NextResponse.json(serializeRegistry(loadAcpRegistry()), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load ACP agent registry." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to load ACP agent registry.");
   }
 }
 

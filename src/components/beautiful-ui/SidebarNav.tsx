@@ -201,7 +201,6 @@ export function SidebarNav({
     setSnoozingSession(null);
   };
 
-  // Fully hidden when collapsed (T3 Code style); the header exposes the reopen toggle.
   if (collapsed) return null;
 
   return (
@@ -231,7 +230,6 @@ export function SidebarNav({
             willCollapse ? "bg-danger/70" : isResizing ? "bg-brand/60" : "hover:bg-brand/35",
           )}
         />
-        {/* Workspace header */}
         <div
           onDoubleClick={handleTitlebarDoubleClick}
           className={cn(
@@ -265,7 +263,6 @@ export function SidebarNav({
           </div>
         </div>
 
-        {/* Compact primary actions: Search + Filter + New track */}
         <div className="mx-2 mb-2 flex h-10 shrink-0 items-center gap-0.5 border-b border-line pb-2">
           <button
             type="button"
@@ -448,7 +445,6 @@ export function SidebarNav({
           })()}
         </div>
 
-        {/* Stored tracks stay separate from the active list and above Context. */}
         <StoredTracksSections
           snoozedTracks={snoozedTracks}
           archivedTracks={archivedTracks}
@@ -464,7 +460,6 @@ export function SidebarNav({
           startCustomSnooze={startCustomSnooze}
         />
 
-        {/* Compact utility rail */}
         <div className="border-t border-line p-1.5">
           <div className="flex items-center justify-center gap-1">
             {onOpenKnowledgeGraph && (

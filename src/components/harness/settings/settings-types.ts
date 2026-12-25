@@ -1,11 +1,10 @@
 "use client";
 
-import type * as React from "react";
+import type { ChatLayout, ThemeMode } from "./useThemeManagement";
 import type {
   AcpAgentId,
   AcpBinaryStatus,
   AcpConfigOptionValue,
-  AcpSessionInfo,
 } from "@/lib/acp/protocol";
 import type { HttpProviderConfig, HttpProviderId } from "@/lib/llm/providers";
 import type {
@@ -15,9 +14,8 @@ import type {
 } from "@/lib/keybinds";
 import type { LearnerProfile } from "@/lib/learner-profile";
 import type { ReleaseInfo } from "@/lib/changelog";
-import type { ThemeSwatchPalette } from "./ThemePreviewSwatch";
 
-export type ThemeMode = "system" | "dark" | "light";
+export type { ThemeMode };
 
 export type SettingsSection =
   | "learner"
@@ -35,14 +33,10 @@ export interface CustomTheme {
   surface: string;
   brand: string;
   foreground: string;
+  muted?: string;
+  message?: string;
+  line?: string;
   sidebar: string;
-}
-
-export interface ThemePresetDefinition {
-  id: string;
-  label: string;
-  dark: ThemeSwatchPalette;
-  light: ThemeSwatchPalette;
 }
 
 export interface UpdateStatus {
@@ -54,17 +48,12 @@ export interface UpdateStatus {
 }
 
 export interface SettingsPanelContext {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   agentStatuses: AcpBinaryStatus[];
   probeErrors: Partial<Record<AcpAgentId, string>>;
   handleRecheck: () => void;
-  copyCommand: (cmd: string) => void;
-  agentSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
   selectedModels: Partial<Record<AcpAgentId, string>>;
   selectedEfforts: Partial<Record<AcpAgentId, string>>;
-  onSelectedModelsChange: (models: Partial<Record<AcpAgentId, string>>) => void;
-  onSelectedEffortsChange: (efforts: Partial<Record<AcpAgentId, string>>) => void;
   httpProviders: Record<HttpProviderId, HttpProviderConfig>;
   onHttpProviderChange: (id: HttpProviderId, next: HttpProviderConfig) => void;
   onProbeHttpProvider: (id: HttpProviderId) => Promise<void>;
@@ -76,14 +65,11 @@ export interface SettingsPanelContext {
   onOpenUsage: () => void;
   onOpenInspector: () => void;
 
-  THEME_PRESETS: ThemePresetDefinition[];
-  CHAT_WIDTH_OPTIONS: ReadonlyArray<{ value: string; label: string }>;
   customThemes: CustomTheme[];
   themeMode: ThemeMode;
   setThemeMode: (mode: ThemeMode) => void;
   themePreset: string;
   setThemePreset: (preset: string) => void;
-  resolvedDark: boolean;
   contrast: number;
   setContrast: (value: number) => void;
   glassOpacity: number;
@@ -100,6 +86,8 @@ export interface SettingsPanelContext {
   setShowMinimap: (value: boolean) => void;
   reduceMotion: boolean;
   setReduceMotion: (value: boolean) => void;
+  chatLayout: ChatLayout;
+  setChatLayout: (value: ChatLayout) => void;
   chatWidth: string;
   setChatWidth: (value: string) => void;
   interfaceSize: number;
@@ -112,6 +100,8 @@ export interface SettingsPanelContext {
   setCreateThemeOpen: (updater: boolean | ((open: boolean) => boolean)) => void;
   themeName: string;
   setThemeName: (value: string) => void;
+  details: { line: string; muted: string; message: string };
+  setDetail: (key: "line" | "muted" | "message", value: string) => void;
   themeCanvas: string;
   setThemeCanvas: (value: string) => void;
   themeSurface: string;
@@ -158,13 +148,6 @@ export interface SettingsPanelContext {
   setShowApiKey: (updater: boolean | ((show: boolean) => boolean)) => void;
   liveModelsFor: (id: AcpAgentId) => AcpConfigOptionValue[];
   liveEffortsFor: (id: AcpAgentId) => AcpConfigOptionValue[];
-  StyledSelect: React.ComponentType<{
-    value: string;
-    options: { value: string; label: string; description?: string }[];
-    onValueChange: (value: string) => void;
-    ariaLabel: string;
-  }>;
-  section: SettingsSection;
   setSection: (value: SettingsSection | ((prev: SettingsSection) => SettingsSection)) => void;
   handleModelChange: (agentId: AcpAgentId, model: string) => void;
   handleEffortChange: (agentId: AcpAgentId, effort: string) => void;

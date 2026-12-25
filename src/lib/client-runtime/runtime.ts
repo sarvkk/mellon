@@ -83,10 +83,6 @@ export class ClientRuntime {
     this.transport = transport;
   }
 
-  get transportKind(): ClientTransport["kind"] {
-    return this.transport.kind;
-  }
-
   setHooks(hooks: ClientRuntimeHooks): void {
     this.hooks = hooks;
   }
@@ -106,7 +102,6 @@ export class ClientRuntime {
       try {
         listener();
       } catch {
-        // ignore subscriber errors
       }
     }
   }
@@ -170,8 +165,6 @@ export class ClientRuntime {
       return { ...prev, [trackId]: nextList };
     });
   }
-
-  /* ------------------------------ persistence ------------------------------ */
 
   private isAnyStreaming(): boolean {
     return Object.values(this.state.turnsByTrack).some((list) =>
@@ -268,8 +261,6 @@ export class ClientRuntime {
     );
   }
 
-  /* ------------------------------- hydration ------------------------------- */
-
   async hydrate(): Promise<void> {
     if (this.hydrateStarted) return;
     this.hydrateStarted = true;
@@ -327,11 +318,12 @@ export class ClientRuntime {
   }
 
   private async syncTurns(): Promise<void> {
-    let serverTurns: TurnSummary[] = [];
+    let serverTurns: TurnSummary[];
     try {
       serverTurns = await this.transport.listTurns();
     } catch {
-      serverTurns = [];
+      // Transient fetch failure — keep current local streaming state instead of clearing it.
+      return;
     }
     const localTurns = this.state.turnsByTrack;
     const byId = new Map<string, HarnessTurn>();
@@ -414,8 +406,6 @@ export class ClientRuntime {
     );
   }
 
-  /* ----------------------------- turn streaming ----------------------------- */
-
   isTrackActive(trackId: string): boolean {
     return this.activeTurns.has(trackId);
   }
@@ -460,7 +450,6 @@ export class ClientRuntime {
     ctx: TurnExecutionContext,
     frame: { event: string; data: unknown; seq?: number },
     answerAcc: { text: string },
-    entry: ActiveTurnEntry,
   ): { done: boolean; error: boolean } {
     const { event: eventName, data } = frame;
 
@@ -521,7 +510,6 @@ export class ClientRuntime {
     if (errorMessage) {
       this.hooks.onToast?.(errorMessage, "error");
     }
-    void entry;
     return { done, error: Boolean(errorMessage) };
   }
 
@@ -632,7 +620,7 @@ export class ClientRuntime {
         }
 
         flushPending();
-        const result = this.applyTurnFrame(ctx, frame, answerAcc, entry);
+        const result = this.applyTurnFrame(ctx, frame, answerAcc);
         if (result.done) receivedDone = true;
         if (result.error) receivedError = true;
         if (receivedDone || receivedError) {
@@ -779,11 +767,18 @@ export class ClientRuntime {
     const entry = this.activeTurns.get(trackId);
     const agentId = entry?.agentId ?? fallback?.agentId ?? "agy";
     const cwd = entry?.cwd ?? fallback?.cwd;
-    void this.transport.cancelTurn({ agentId, trackId, cwd }).then(() => {
-      if (!entry || this.activeTurns.get(trackId) !== entry) return;
-      entry.cancelled = true;
-      entry.close?.();
-    }).catch(() => this.hooks.onToast?.("Failed to stop the agent turn.", "error"));
+    void this.transport
+      .cancelTurn({ agentId, trackId, cwd })
+      .then((res) => {
+        if (!entry || this.activeTurns.get(trackId) !== entry) return;
+        if (res.cancelled) {
+          entry.cancelled = true;
+          entry.close?.();
+        } else {
+          this.hooks.onToast?.("Agent turn could not be cancelled.", "error");
+        }
+      })
+      .catch(() => this.hooks.onToast?.("Failed to stop the agent turn.", "error"));
   }
 
   async resolvePermission(

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGraphTriagePlan, type FsrsRating } from "@/lib/knowledge-graph";
 import { gradeConceptInStore } from "@/lib/knowledge-graph-store";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 import { reviewGradeRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -32,9 +32,6 @@ export async function POST(req: NextRequest) {
       graph: result.graph,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to grade concept." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to grade concept.");
   }
 }

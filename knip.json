@@ -14,9 +14,7 @@
   ],
   "ignore": [
     "src/components/ui/**",
-    "src/components/beautiful-ui/**",
-    "src/components/effects/ShimmerText.tsx",
-    "src/components/effects/SpotlightCard.tsx"
+    "src/components/beautiful-ui/**"
   ],
   "ignoreDependencies": [
     "@semantic-release/*",

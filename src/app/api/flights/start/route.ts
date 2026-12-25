@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isAllowedProjectPath } from "@/lib/project-registry";
+import { flightProjectError } from "../access";
 import { startFlightSession } from "@/lib/flight-sim";
 import { parseJsonText } from "@/lib/wire-server";
 
@@ -21,12 +21,8 @@ export async function POST(req: NextRequest) {
   const parsed = parseJsonText(await req.text(), startFlightSchema);
   if (!parsed.ok) return parsed.response;
 
-  if (!isAllowedProjectPath(parsed.data.projectPath)) {
-    return NextResponse.json(
-      { error: "Project path is not registered in Mellon." },
-      { status: 403 },
-    );
-  }
+  const denied = flightProjectError(parsed.data.projectPath);
+  if (denied) return denied;
 
   try {
     const session = await startFlightSession(parsed.data);

@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { abortFlightSession, getFlightRecord } from "@/lib/flight-sim";
-import { isAllowedProjectPath } from "@/lib/project-registry";
+import { abortFlightSession } from "@/lib/flight-sim";
+import { lookupFlight } from "../../access";
 import { mergeConceptsIntoGraph, slugifyConceptId } from "@/lib/knowledge-graph";
 import {
   gradeConceptInStore,
   loadKnowledgeGraphFromStore,
   saveKnowledgeGraphToStore,
 } from "@/lib/knowledge-graph-store";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,13 +23,9 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const existing = getFlightRecord(id);
-  if (!existing) {
-    return NextResponse.json({ error: "Flight session not found." }, { status: 404 });
-  }
-  if (!isAllowedProjectPath(existing.projectPath)) {
-    return NextResponse.json({ error: "Flight project is no longer registered." }, { status: 403 });
-  }
+  const flight = lookupFlight(id);
+  if (!flight.ok) return flight.response;
+  const existing = flight.data;
 
   const rawText = await req.text();
   const parsed = rawText.trim()
@@ -82,9 +78,6 @@ export async function POST(
 
     return NextResponse.json({ ok: true, session, graph: updatedGraph });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to abort flight." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to abort flight.");
   }
 }

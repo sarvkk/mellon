@@ -4,6 +4,7 @@ import type {
   AcpSessionMode,
   UsageSnapshot,
 } from "@/lib/acp/protocol";
+import type { HttpToolResult } from "@/lib/llm/tools/types";
 
 export interface HttpToolDefinition {
   type: "function";
@@ -22,13 +23,7 @@ export type HttpToolExecutor = (
   name: string,
   args: Record<string, unknown>,
   options: { cwd?: string; sessionMode?: AcpSessionMode; signal?: AbortSignal },
-) => Promise<{
-  kind: string;
-  title: string;
-  detail: string;
-  output: string;
-  isError?: boolean;
-}>;
+) => Promise<HttpToolResult>;
 
 export type ApiStandard = "openai-compatible" | "ollama" | "anthropic";
 

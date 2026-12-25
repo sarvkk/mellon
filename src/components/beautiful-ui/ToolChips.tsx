@@ -203,7 +203,6 @@ export const ToolChips = React.memo(function ToolChips({
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-panel">
-      {/* Progressive disclosure: one crisp live status line, expanding on demand */}
       <button
         type="button"
         onClick={() => setGroupOpen((o) => !o)}

@@ -44,8 +44,6 @@ export const httpTurnHistoryItemSchema = z.object({
 });
 
 
-/* ------------------------------- ACP routes ------------------------------- */
-
 export const streamRequestSchema = z.object({
   prompt: z.string().optional(),
   agentId: acpAgentIdSchema.optional(),
@@ -130,8 +128,6 @@ export const acpTurnsResponseSchema = z.object({
 });
 export type AcpTurnsResponse = z.infer<typeof acpTurnsResponseSchema>;
 
-/* ----------------------------- Workspace routes ---------------------------- */
-
 export const workspaceTurnSchema = z
   .object({ id: z.string().min(1) })
   .catchall(z.unknown());
@@ -213,8 +209,6 @@ export const knowledgeGraphPostRequestSchema = z.object({
   deletedNodeIds: z.array(z.string().min(1).max(128)).max(200).optional(),
 });
 
-/* ------------------------------ Project routes ----------------------------- */
-
 export const projectBrowseRequestSchema = z.object({
   path: z.string().optional(),
   showHidden: z.boolean().optional(),
@@ -240,8 +234,11 @@ export const projectNotesQuerySchema = z.object({
   path: z.string().optional(),
 });
 
+export const projectNotesDeleteQuerySchema = z.object({
+  path: z.string().optional(),
+  name: z.string().trim().min(1).max(200),
+});
 
-/* ------------------------------ WebSocket RPC ------------------------------ */
 
 export { WORKSPACE_RPC_VERSION } from "./wire-version";
 

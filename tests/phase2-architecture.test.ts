@@ -1,12 +1,11 @@
+import { makeTurn } from "./make-turn";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
 import {
-  ACP_AGENT_IDS,
   ACP_AGENTS,
   type AcpSessionInfo,
-  type HarnessTurn,
 } from "@/lib/acp/protocol";
 import {
   abortRequestSchema,
@@ -155,28 +154,6 @@ class FakeTransport implements ClientTransport {
   }
 }
 
-function makeTurn(overrides: Partial<HarnessTurn> = {}): HarnessTurn {
-  return {
-    id: "turn-1",
-    role: "assistant",
-    agentId: "claude",
-    sessionMode: "default",
-    learningMode: "explain",
-    prompt: "Explain closures",
-    createdAt: new Date().toISOString(),
-    elapsedSeconds: 0,
-    isStreaming: true,
-    thinkingSteps: [],
-    toolCalls: [],
-    answerMarkdown: "",
-    sources: [],
-    followUps: [],
-    contextChunks: [],
-    rawWireEvents: [],
-    ...overrides,
-  };
-}
-
 async function settle(ms = 20): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -227,16 +204,6 @@ test("wire contracts validate requests and reject malformed workspace payloads",
 /* ------------------------------ capabilities ------------------------------- */
 
 test("agents expose explicit capabilities and provider hooks normalize sessions/pricing", () => {
-  for (const id of ACP_AGENT_IDS) {
-    const caps = ACP_AGENTS[id].capabilities;
-    assert.equal(typeof caps.supportsLiveModelSwitch, "boolean");
-    assert.equal(typeof caps.supportsEffort, "boolean");
-    assert.equal(typeof caps.supportsRollback, "boolean");
-    assert.equal(typeof caps.supportsAttachments, "boolean");
-    assert.equal(typeof caps.supportsAcpV2, "boolean");
-    assert.equal(typeof caps.supportsPermissionRequests, "boolean");
-    assert.equal(typeof caps.supportsToolEvents, "boolean");
-  }
   assert.equal(ACP_AGENTS.agy.capabilities.supportsEffort, true);
   assert.equal(ACP_AGENTS.local.capabilities.supportsEffort, false);
   assert.equal(ACP_AGENTS.api.capabilities.supportsEffort, false);

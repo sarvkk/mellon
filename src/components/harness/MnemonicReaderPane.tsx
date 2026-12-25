@@ -147,70 +147,47 @@ export function MnemonicReaderPane({
     };
   }, [projectPath]);
 
-  const loadFile = async (relativePath: string) => {
-    if (!projectPath) return;
+  const loadDocument = async (payload: Record<string, string>, fallbackError: string) => {
     setLoading(true);
     try {
       const res = await fetch("/api/reader/load", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "file", projectPath, relativePath }),
+        body: JSON.stringify(payload),
       });
       const body = (await res.json()) as { document?: ReaderDocument; error?: string };
       if (!res.ok || !body.document) {
-        toast.error(body.error || "Could not open file.");
+        toast.error(body.error || fallbackError);
         return;
       }
       setDoc(body.document);
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadFile = async (relativePath: string) => {
+    if (!projectPath) return;
+    await loadDocument({ kind: "file", projectPath, relativePath }, "Could not open file.");
   };
 
   const loadUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim()) return;
-    setLoading(true);
-    try {
-      const res = await fetch("/api/reader/load", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "url", url: urlInput.trim() }),
-      });
-      const body = (await res.json()) as { document?: ReaderDocument; error?: string };
-      if (!res.ok || !body.document) {
-        toast.error(body.error || "Could not load URL.");
-        return;
-      }
-      setDoc(body.document);
-    } finally {
-      setLoading(false);
-    }
+    await loadDocument({ kind: "url", url: urlInput.trim() }, "Could not load URL.");
   };
 
   const loadPaste = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pasteBody.trim()) return;
-    setLoading(true);
-    try {
-      const res = await fetch("/api/reader/load", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "paste",
-          title: pasteTitle.trim() || "Pasted Study Source",
-          content: pasteBody,
-        }),
-      });
-      const body = (await res.json()) as { document?: ReaderDocument; error?: string };
-      if (!res.ok || !body.document) {
-        toast.error(body.error || "Could not load pasted text.");
-        return;
-      }
-      setDoc(body.document);
-    } finally {
-      setLoading(false);
-    }
+    await loadDocument(
+      {
+        kind: "paste",
+        title: pasteTitle.trim() || "Pasted Study Source",
+        content: pasteBody,
+      },
+      "Could not load pasted text.",
+    );
   };
 
   const verifiedIds = React.useMemo(

@@ -65,7 +65,6 @@ export function CommandPalette({
   onOpenUsage,
   onOpenSettings,
   onOpenSnoozed,
-  onOpenReleaseNotes,
   snoozedCount = 0,
   onNewTrack,
 }: {
@@ -94,7 +93,6 @@ export function CommandPalette({
   onOpenUsage: () => void;
   onOpenSettings: () => void;
   onOpenSnoozed?: () => void;
-  onOpenReleaseNotes?: () => void;
   snoozedCount?: number;
   onNewTrack: () => void;
 }) {
@@ -415,15 +413,6 @@ export function CommandPalette({
               <span className="flex-1">Open settings</span>
               <kbd className="font-mono text-[10px] text-dim">⌘,</kbd>
             </CommandItem>
-            {onOpenReleaseNotes && (
-              <CommandItem
-                value="control-release-notes"
-                onSelect={() => runAndClose(onOpenReleaseNotes)}
-              >
-                <Download className="h-3.5 w-3.5 text-dim" />
-                <span className="flex-1">Release notes &amp; updates</span>
-              </CommandItem>
-            )}
             <CommandItem value="control-recheck-runtimes" onSelect={() => runAndClose(onRecheckRuntimes)}>
               <RefreshCw className="h-3.5 w-3.5 text-dim" />
               <span className="flex-1">Recheck installed runtimes</span>

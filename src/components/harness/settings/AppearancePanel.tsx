@@ -13,12 +13,54 @@ import {
   type ThemeSwatchPalette,
 } from "./ThemePreviewSwatch";
 import { CustomFontPicker } from "./CustomFontPicker";
-import type { SettingsPanelContext } from "./settings-types";
+import { THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
+import { CHAT_WIDTH_OPTIONS } from "./settings-constants";
+import type { CustomTheme, SettingsPanelContext } from "./settings-types";
+
+function AppearanceSwitch({
+  checked,
+  onCheckedChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <Switch.Root
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      aria-label={ariaLabel}
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+        checked ? "border-brand bg-brand" : "border-line bg-panel-2",
+      )}
+    >
+      <Switch.Thumb
+        className={cn(
+          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
+          checked ? "translate-x-[18px]" : "translate-x-[2px]",
+        )}
+      />
+    </Switch.Root>
+  );
+}
+
+function customPalette(theme: CustomTheme): ThemeSwatchPalette {
+  const { canvas, surface, sidebar, foreground: fg, brand } = theme;
+  const defaults = themeDetails(canvas, surface, fg, brand);
+  return {
+    canvas, surface, sidebar, fg, brand,
+    line: theme.line ?? defaults.line,
+    muted: theme.muted ?? defaults.muted,
+    message: theme.message ?? defaults.message,
+  };
+}
 
 export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) {
   const {
-    CHAT_WIDTH_OPTIONS,
-    THEME_PRESETS,
+    chatLayout,
+    setChatLayout,
     chatWidth,
     contrast,
     cornerRadius,
@@ -57,6 +99,8 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
     setWordWrap,
     showMinimap,
     themeBrand,
+    details,
+    setDetail,
     themeCanvas,
     themeForeground,
     themeMode,
@@ -81,14 +125,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
   const specimenDark: ThemeSwatchPalette = previewPreset
     ? previewPreset.dark
     : previewCustom
-      ? {
-          canvas: previewCustom.canvas,
-          surface: previewCustom.surface,
-          sidebar: previewCustom.sidebar,
-          line: `${previewCustom.foreground}24`,
-          fg: previewCustom.foreground,
-          brand: previewCustom.brand,
-        }
+      ? customPalette(previewCustom)
       : fallbackPreset.dark;
   const specimenLight: ThemeSwatchPalette | undefined = previewPreset
     ? previewPreset.light
@@ -100,7 +137,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
     <>
 
               <div className="space-y-6">
-                {/* Color Mode */}
                 <section className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h3 className="text-[12.5px] font-medium text-ink">Color mode</h3>
@@ -135,7 +171,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* Theme Presets */}
                 <section className="border-t border-line pt-5">
                   <div className="mb-3">
                     <h3 className="text-[12.5px] font-medium text-ink">Theme</h3>
@@ -175,6 +210,9 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                             ["Sidebar", themeSidebar, setThemeSidebar],
                             ["Accent", themeBrand, setThemeBrand],
                             ["Text", themeForeground, setThemeForeground],
+                            ["Secondary text", details.muted, (v: string) => setDetail("muted", v)],
+                            ["Borders", details.line, (v: string) => setDetail("line", v)],
+                            ["Your messages", details.message, (v: string) => setDetail("message", v)],
                           ] as const
                         ).map(([label, value, setter]) => (
                           <label
@@ -193,13 +231,13 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                             </span>
                           </label>
                         ))}
-                        <div className="flex items-center justify-center rounded-md border border-line bg-panel p-2">
+                        <div className="grid rounded-md border border-line bg-panel p-2 sm:col-span-2">
                           <ThemePreviewSwatch
                             palette={{
                               canvas: themeCanvas,
                               surface: themeSurface,
                               sidebar: themeSidebar,
-                              line: `${themeForeground}26`,
+                              ...details,
                               fg: themeForeground,
                               brand: themeBrand,
                             }}
@@ -264,14 +302,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
 
                     {customThemes.map((theme) => {
                       const active = themePreset === theme.id;
-                      const swatch: ThemeSwatchPalette = {
-                        canvas: theme.canvas,
-                        surface: theme.surface,
-                        sidebar: theme.sidebar,
-                        line: `${theme.foreground}24`,
-                        fg: theme.foreground,
-                        brand: theme.brand,
-                      };
+                      const swatch = customPalette(theme);
                       return (
                         <div
                           key={theme.id}
@@ -329,7 +360,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* Surface Sliders */}
                 <section className="border-t border-line pt-5">
                   <h3 className="mb-3 text-[12.5px] font-medium text-ink">Surfaces</h3>
                   <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
@@ -415,7 +445,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* READING & CODE (consolidated under Appearance) */}
                 <section className="space-y-3 border-t border-line pt-5">
                   <div>
                     <h3 className="text-[12.5px] font-medium text-ink">Reading &amp; Code</h3>
@@ -423,6 +452,50 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                       Conversation width, text scale, monospace size, and code wrapping.
                     </p>
                   </div>
+                  <fieldset>
+                    <legend className="mb-2 text-[12.5px] font-medium text-ink">Conversation layout</legend>
+                    <p className="mb-2 text-[11.5px] text-dim">
+                      Notebook is a full-width tinted prompt. Rail keeps the left accent bar.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(["bubbles", "notebook", "rail", "transcript"] as const).map((layout) => (
+                        <button
+                          key={layout}
+                          type="button"
+                          aria-pressed={chatLayout === layout}
+                          onClick={() => setChatLayout(layout)}
+                          className={cn(
+                            "min-w-0 rounded-lg border p-2 text-left text-[11.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+                            chatLayout === layout
+                              ? "border-brand bg-brand-soft text-ink"
+                              : "border-line text-dim hover:border-brand/60 hover:text-ink",
+                          )}
+                        >
+                          <span aria-hidden className="flex h-20 flex-col justify-center gap-2.5 rounded-md bg-canvas px-2.5">
+                            <span className={cn(
+                              "block",
+                              layout === "bubbles" && "ml-auto w-2/3 rounded-md rounded-tr-sm bg-brand/25 p-1.5",
+                              layout === "notebook" && "rounded-sm border border-line bg-brand-soft p-1.5",
+                              layout === "rail" && "rounded-sm border-l-2 border-brand bg-brand-soft p-1.5",
+                              layout === "transcript" && "border-b border-line pb-2",
+                            )}>
+                              {layout !== "bubbles" && <span className="mb-1 block h-1 w-4 rounded bg-brand" />}
+                              <span className="block h-1 w-4/5 rounded bg-ink/45" />
+                            </span>
+                            <span className="space-y-1">
+                              <span className="block h-1 w-6 rounded bg-ink/70" />
+                              <span className="block h-1 rounded bg-ink/30" />
+                              <span className="block h-1 w-2/3 rounded bg-ink/30" />
+                            </span>
+                          </span>
+                          <span className="mt-1.5 flex flex-wrap items-center justify-between capitalize">
+                            {layout}
+                            {chatLayout === layout && <Check aria-hidden className="size-3.5 text-brand" />}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
                 <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
                   <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
                     <div>
@@ -586,22 +659,11 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Soft-wrap long lines instead of scrolling horizontally.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={wordWrap}
                       onCheckedChange={setWordWrap}
-                      aria-label="Wrap code lines"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        wordWrap ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          wordWrap ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Wrap code lines"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-3.5">
@@ -611,22 +673,11 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Show the quick-jump rail along the left edge of multi-turn tracks.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={showMinimap}
                       onCheckedChange={setShowMinimap}
-                      aria-label="Show turn minimap"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        showMinimap ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          showMinimap ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Show turn minimap"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-3.5">
@@ -636,26 +687,14 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Disable UI transitions and streaming pulse animations inside Mellon.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={reduceMotion}
                       onCheckedChange={setReduceMotion}
-                      aria-label="Reduce motion"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        reduceMotion ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          reduceMotion ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Reduce motion"
+                    />
                   </div>
                 </div>
 
-                {/* Live Reading & Code Preview */}
                 <div className="rounded-lg border border-line bg-canvas p-4">
                   <div className="mb-2 flex items-center justify-between text-[11px] text-dim">
                     <span>Preview</span>

@@ -150,8 +150,7 @@ export function SetupModal({
                 })}
               </div>
 
-              {agentId && (
-                <div className="rounded-lg border border-line bg-canvas px-3 py-2.5">
+              <div className="rounded-lg border border-line bg-canvas px-3 py-2.5">
                   {installed ? (
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-[12px] text-dim">Ready to use</span>
@@ -183,8 +182,7 @@ export function SetupModal({
                       </div>
                     </div>
                   )}
-                </div>
-              )}
+              </div>
             </section>
           )}
 

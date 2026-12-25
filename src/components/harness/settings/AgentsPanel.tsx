@@ -1,5 +1,6 @@
 "use client";
 
+import type { AgentRegistryEntry } from "@/app/api/acp/agents/route";
 import * as React from "react";
 import { ACP_AGENTS, ACP_AGENT_IDS, type AcpAgentId } from "@/lib/acp/protocol";
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
@@ -7,21 +8,8 @@ import { Check, Copy, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { SettingsPanelContext } from "./settings-types";
-
-interface AgentRegistryEntry {
-  id: AcpAgentId;
-  label: string;
-  shortLabel: string;
-  description: string;
-  command: string;
-  args: string[];
-  envKeys: string[];
-  envVar: string;
-  baseCommand: string;
-  baseArgs: string[];
-  isCli: boolean;
-  overridden: boolean;
-}
+import { probeErrorNeedsAuth } from "./settings-constants";
+import { StyledSelect } from "./StyledSelect";
 
 function splitArgsInput(raw: string): string[] {
   const out: string[] = [];
@@ -36,7 +24,6 @@ function splitArgsInput(raw: string): string[] {
 
 export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
   const {
-    StyledSelect,
     agentStatuses,
     copiedCmd,
     handleCopy,
@@ -152,7 +139,7 @@ export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
           const version = status?.version;
           const path = status?.path;
           const error = probeErrors[id];
-          const needsAuth = Boolean(error) && /auth|login|sign/i.test(error ?? "");
+          const needsAuth = probeErrorNeedsAuth(error);
           const models = liveModelsFor(id);
           const efforts = liveEffortsFor(id);
           const commandToCopy = needsAuth ? base.loginHint : base.installHint;
@@ -226,7 +213,6 @@ export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                 </span>
               </div>
 
-              {/* Installed & ready: inline Model + Effort controls */}
               {installed && !needsAuth && (
                 <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2">
                   <div className="space-y-1">
@@ -270,7 +256,6 @@ export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                 </div>
               )}
 
-              {/* Missing or needs auth: actionable command strip */}
               {(!installed || needsAuth) && (
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5">
                   <code className="truncate font-mono text-[11px] text-ink">

@@ -1,4 +1,5 @@
 import type { AcpConfigOptionValue } from "@/lib/acp/protocol";
+import { historyToChatMessages, withCustomModel } from "./config";
 import type { HttpDialectContext, HttpProbeResult, HttpProviderConfig } from "./types";
 
 export async function probeAnthropicModels(
@@ -48,18 +49,10 @@ export async function probeAnthropicModels(
           description: "Anthropic API",
         }));
       if (live.length > 0) {
-        if (config.customModel?.trim() && !live.some((m) => m.value === config.customModel?.trim())) {
-          live.unshift({
-            value: config.customModel.trim(),
-            name: config.customModel.trim(),
-            description: "Custom model",
-          });
-        }
-        return { models: live, reachable: true };
+        return { models: withCustomModel(live, config.customModel), reachable: true };
       }
     }
   } catch {
-    // fall back to curated Anthropic model list
   }
   return { models: fallback, reachable: Boolean(apiKey) };
 }
@@ -92,10 +85,7 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
   ];
 
   const messages = [
-    ...history.flatMap((turn) => [
-      { role: "user", content: turn.prompt },
-      ...(turn.answer ? [{ role: "assistant", content: turn.answer }] : []),
-    ]),
+    ...historyToChatMessages(history),
     { role: "user", content: imageAttachments.length > 0 ? userContent : userText },
   ];
 

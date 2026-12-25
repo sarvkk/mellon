@@ -2,7 +2,7 @@ import * as React from "react";
 import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
 import {isHttpAgentId} from "@/lib/llm/providers";
-import {ACP_AGENTS, DEFAULT_MODELS_BY_AGENT} from "@/lib/acp/protocol";
+import { effortConfigFor, modelConfigFor, ACP_AGENTS, DEFAULT_MODELS_BY_AGENT} from "@/lib/acp/protocol";
 import {buildHandoffPrompt} from "@/lib/agent-handoff";
 import type {
   AcpAgentId,
@@ -17,16 +17,6 @@ import type {HttpProviderConfig} from "@/lib/llm/providers";
 import type {StudySessionSummary} from "@/components/beautiful-ui/SidebarNav";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ProjectSummary} from "@/lib/projects";
-
-function modelConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find((c) => c.id === "model" || c.category === "model");
-}
-
-function effortConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find(
-    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-  );
-}
 
 function newWorkspaceId(prefix: "track" | "turn"): string {
   const entropy = crypto.getRandomValues(new Uint8Array(16));

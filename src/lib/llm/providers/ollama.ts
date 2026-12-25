@@ -1,4 +1,5 @@
 import type { AcpConfigOptionValue } from "@/lib/acp/protocol";
+import { historyToChatMessages, withCustomModel } from "./config";
 import type { HttpDialectContext, HttpProbeResult, HttpProviderConfig } from "./types";
 
 export async function probeOllamaModels(
@@ -27,14 +28,7 @@ export async function probeOllamaModels(
       return id ? { value: id, name: id, description: meta || "Ollama local model" } : null;
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
-  if (config.customModel?.trim() && !models.some((m) => m.value === config.customModel?.trim())) {
-    models.unshift({
-      value: config.customModel.trim(),
-      name: config.customModel.trim(),
-      description: "Custom model",
-    });
-  }
-  return { models, reachable: true };
+  return { models: withCustomModel(models, config.customModel), reachable: true };
 }
 
 export async function runOllamaPrompt(ctx: HttpDialectContext): Promise<void> {
@@ -42,10 +36,7 @@ export async function runOllamaPrompt(ctx: HttpDialectContext): Promise<void> {
     ctx;
   const messages: Array<{ role: string; content: string; images?: string[] }> = [
     { role: "system", content: systemPrompt },
-    ...history.flatMap((turn) => [
-      { role: "user", content: turn.prompt },
-      ...(turn.answer ? [{ role: "assistant", content: turn.answer }] : []),
-    ]),
+    ...historyToChatMessages(history),
     {
       role: "user",
       content: userText,

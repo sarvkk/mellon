@@ -4,9 +4,6 @@ import * as React from "react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {UnsavedDraft} from "@/components/beautiful-ui/SidebarNav";
 
-/**
- * Extracted from page.tsx: drafts persistence and beforeunload flush
- */
 export function useDraftsSync(params: {
   runtime: ClientRuntime;
   hydrated: boolean;

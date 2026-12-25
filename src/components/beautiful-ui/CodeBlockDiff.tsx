@@ -67,7 +67,6 @@ export function CodeBlockDiff({ snippet }: { snippet: CodeDiffSnippet }) {
       <div className="max-h-[420px] overflow-auto text-[12px]">
         <PierreFileDiff
           filename={snippet.filename}
-          language={snippet.language}
           code={snippet.code}
           diff={snippet.diff}
           mode={view}

@@ -9,7 +9,7 @@ import {
   schemaErrorResponseMessage,
 } from "@/lib/store-schema";
 import { ensureStartupMaintenance } from "@/lib/backup";
-import { parseJsonText, parseQuery } from "@/lib/wire-server";
+import { parseJsonText, parseQuery, serverError } from "@/lib/wire-server";
 import { projectTracksPostRequestSchema, projectTracksQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -54,7 +54,10 @@ export async function GET(req: NextRequest) {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json({ sessions: [], turnsByTrack: {} });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load project tracks." },
+      { status: 500 },
+    );
   }
 }
 
@@ -93,9 +96,6 @@ export async function POST(req: NextRequest) {
     );
     return NextResponse.json({ ok: true, filePath });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save project tracks." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save project tracks.");
   }
 }

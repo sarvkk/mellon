@@ -200,7 +200,8 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await expect(page.getByRole("dialog")).toBeHidden();
 
   // Workflow 2: Micro-Drill & Quick Capture Dialog (verify no overlap + FSRS grade + Capture)
-  await page.getByRole("button", { name: /^Drill\b/i }).click();
+  await page.getByRole("button", { name: /Study tools/i }).click();
+  await page.getByRole("button", { name: /60s Drill & Capture/i }).click();
   const drillDialog = page.getByRole("dialog");
   await expect(drillDialog).toBeVisible();
   await expect(drillDialog.getByText("Current-Term Commit Rule", { exact: true })).toBeVisible();
@@ -225,7 +226,8 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await expect(drillDialog).toBeHidden();
 
   // Workflow 3: Study Packs + Live Sandboxed Crucible Lab
-  await page.getByRole("button", { name: "Open study packs" }).click();
+  await page.getByRole("button", { name: /Study tools/i }).click();
+  await page.getByRole("button", { name: /Study & Crucible Packs/i }).click();
   await expect(page.getByRole("heading", { name: /Study & Crucible Packs/i })).toBeVisible();
   await expect(page.getByText(/Blind Quarantine/i)).toBeVisible();
   await page.getByRole("button", { name: /Peek spoilers/i }).click();
@@ -279,7 +281,7 @@ function allowRequest(key, nowMs) {
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder(/Search commands/i).fill("Audit ChatGPT");
   await page.getByText(/Audit ChatGPT/i).click();
-  await expect(page.getByText(/What Did I Actually Forget/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /AI History Audit/i })).toBeVisible();
   await page.getByRole("button", { name: /Paste JSON/i }).click();
   await page.getByLabel("Paste conversations JSON").fill(
     JSON.stringify([
@@ -359,7 +361,7 @@ function allowRequest(key, nowMs) {
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.getByRole("button", { name: /Study tools/i }).click();
   await page.getByRole("button", { name: "Scar-Tissue Card" }).click();
-  await expect(page.getByText(/Crucible Scar-Tissue Card/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Scar-Tissue Card/i })).toBeVisible();
   await auditPage(page);
   await page.keyboard.press("Escape");
 

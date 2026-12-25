@@ -5,6 +5,10 @@ export type ParseResult<T> =
   | { ok: true; data: T }
   | { ok: false; response: NextResponse };
 
+export function serverError(err: unknown, fallback: string) {
+  return NextResponse.json({ error: err instanceof Error ? err.message : fallback }, { status: 500 });
+}
+
 function invalidPayloadResponse(issues: unknown): NextResponse {
   return NextResponse.json(
     { error: "Invalid request payload.", details: issues },

@@ -9,6 +9,7 @@ import { AcpRpcError } from "./errors";
 import { cancelPendingPermissionsForSession, waitForPermissionDecision } from "./permission-broker";
 import type { LivePermissionOption } from "./permission-broker";
 import {
+  TEXT_ATTACHMENT_NAME_RE,
   type AcpAgentId,
   type AcpAttachment,
   type AcpConfigOption,
@@ -260,7 +261,7 @@ export class PersistentAcpRuntime {
     }
   }
 
-  private resetState(reason?: string) {
+  private resetState() {
     const sessionIds = this.sessions.sessionIds();
     for (const sid of sessionIds) {
       cancelPendingPermissionsForSession(sid);
@@ -269,7 +270,6 @@ export class PersistentAcpRuntime {
     this.initPromise = null;
     this.probePromise = null;
     this.handshakeWireLog = [];
-    if (reason) this.transport.rejectAllPending(reason);
   }
 
   async ensureStarted(): Promise<void> {
@@ -470,8 +470,8 @@ export class PersistentAcpRuntime {
 
         let effectivePrompt = prompt;
         const contextKey = systemContext?.trim();
-        if (contextKey && !this.sessions.isPrimed(sessionId, contextKey)) {
-          this.sessions.markPrimed(sessionId, contextKey);
+        const needsPriming = Boolean(contextKey && !this.sessions.isPrimed(sessionId, contextKey));
+        if (needsPriming && contextKey) {
           effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${contextKey}\n\n[Learner Prompt]\n${prompt}`;
         }
         const promptBlocks: unknown[] = [{ type: "text", text: effectivePrompt }];
@@ -485,9 +485,7 @@ export class PersistentAcpRuntime {
             });
           } else if (
             attachment.mimeType.startsWith("text/") ||
-            /\.(txt|md|markdown|json|csv|yaml|yml|xml|html|css|js|jsx|ts|tsx|py|go|rs|java|c|cpp|h|sql)$/i.test(
-              attachment.name,
-            )
+            TEXT_ATTACHMENT_NAME_RE.test(attachment.name)
           ) {
             const text = Buffer.from(attachment.data, "base64").toString("utf8");
             promptBlocks.push({
@@ -522,6 +520,9 @@ export class PersistentAcpRuntime {
             promptRes.error.code,
             promptRes.error.data,
           );
+        }
+        if (needsPriming && contextKey) {
+          this.sessions.markPrimed(sessionId, contextKey);
         }
         if (promptRes.result && typeof promptRes.result === "object") {
           const parsed = parseAcpUsagePayload(promptRes.result as Record<string, unknown>);
@@ -567,10 +568,6 @@ export class PersistentAcpRuntime {
     return true;
   }
 
-  resetTrack(trackId: string): void {
-    this.sessions.resetTrack(trackId);
-  }
-
   dispose(): void {
     const sessionIds = this.sessions.sessionIds();
     for (const sid of sessionIds) cancelPendingPermissionsForSession(sid);
@@ -581,7 +578,6 @@ export class PersistentAcpRuntime {
     this.transport.dispose("ACP runtime disposed");
   }
 
-  /** Live child process pid, or null when the runtime is not running. */
   childPid(): number | null {
     return this.transport.pid();
   }
@@ -641,7 +637,6 @@ export function getPersistentAcpRuntime(
   return runtime;
 }
 
-/** Snapshot of every warm runtime in the process pool (for resource inspection). */
 export function listPersistentAcpRuntimes(): PersistentAcpRuntime[] {
   return Array.from(getPool().values());
 }

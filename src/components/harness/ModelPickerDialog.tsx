@@ -21,6 +21,7 @@ import {
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { cn } from "@/lib/utils";
 import {
+  effortConfigFor, modelConfigFor,
   ACP_AGENTS,
   ACP_CLI_AGENT_IDS,
   DEFAULT_EFFORT_OPTIONS,
@@ -48,22 +49,17 @@ function splitProviderPrefix(opt: AcpConfigOptionValue): {
   const slashIdx = raw.indexOf("/");
   if (slashIdx > 0 && slashIdx < raw.length - 1) {
     const prefix = raw.slice(0, slashIdx);
-    // Avoid duplicating provider if the name already mentions it in parens
     return { provider: prefix, displayName: opt.name || raw.slice(slashIdx + 1) };
   }
   return { provider: null, displayName: opt.name || raw };
 }
 
 function liveModelsFor(info?: AcpSessionInfo): AcpConfigOptionValue[] {
-  const opt = info?.configOptions.find((c) => c.id === "model" || c.category === "model");
-  return opt?.options ?? [];
+  return modelConfigFor(info)?.options ?? [];
 }
 
 function liveEffortsFor(info?: AcpSessionInfo): AcpConfigOptionValue[] {
-  const opt = info?.configOptions.find(
-    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-  );
-  return opt?.options ?? [];
+  return effortConfigFor(info)?.options ?? [];
 }
 
 function effortLabelShort(value: string, name?: string): string {
@@ -168,7 +164,6 @@ export function ModelPickerDialog({
   const activeMeta = getRuntimeMeta(browsedId);
   const activeAgentCfg = ACP_AGENTS[browsedId];
 
-  // Auto-probe the browsed runtime when it is installed and still showing presets.
   React.useEffect(() => {
     if (!open || !onProbeAgent) return;
     if (!activeMeta.isInstalled || activeMeta.isLive || activeMeta.isProbing) return;
@@ -285,7 +280,6 @@ export function ModelPickerDialog({
         showCloseButton={false}
         className="top-[14%] flex h-[min(540px,80vh)] max-w-[720px] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink shadow-2xl ring-0 sm:max-w-[720px] sm:flex-row"
       >
-        {/* Left Rail — Runtimes */}
         <aside className="flex shrink-0 flex-col border-b border-line bg-sidebar p-2.5 sm:w-[208px] sm:border-r sm:border-b-0">
           <div className="flex gap-1 overflow-x-auto pb-1 sm:flex-1 sm:flex-col sm:overflow-y-auto sm:pb-0">
             <div className="hidden px-2 pt-1 pb-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim sm:block">
@@ -319,9 +313,7 @@ export function ModelPickerDialog({
           )}
         </aside>
 
-        {/* Right Pane — Models & Effort */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
-          {/* Header */}
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <AgentAvatar agentId={browsedId} size="sm" />
@@ -443,7 +435,6 @@ export function ModelPickerDialog({
               key={browsedId}
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-              {/* Search input */}
               <div className="shrink-0 border-b border-line px-3 py-2">
                 <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 transition-colors focus-within:border-line-strong">
                   <Search className="h-3.5 w-3.5 shrink-0 text-dim" />
@@ -466,7 +457,6 @@ export function ModelPickerDialog({
                 </div>
               </div>
 
-              {/* Model list */}
               <CommandPrimitive.List className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-width:thin]">
                 <CommandPrimitive.Empty className="py-10 text-center text-[12.5px] text-dim">
                   No models match &ldquo;{search}&rdquo; in {activeAgentCfg.shortLabel}.
@@ -551,7 +541,6 @@ export function ModelPickerDialog({
                 </CommandPrimitive.Group>
               </CommandPrimitive.List>
 
-              {/* Footer — Reasoning effort pills + hints */}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-panel-2/35 px-3 py-2">
                 {activeMeta.efforts.length > 0 ? (
                   <div className="flex items-center gap-1.5">

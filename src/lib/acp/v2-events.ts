@@ -162,7 +162,7 @@ export function parseAcpV2ToolEvent(
   };
 }
 
-/** Human-readable label for v2 tool kinds (used by UI chips and tests). */
+/** Human-readable label for v2 tool kinds. */
 export function acpV2ToolKindLabel(kind: string | undefined): string | null {
   const normalized = normalizeEventName(kind);
   if (normalized === "subagent" || normalized.startsWith("subagent_")) return "Subagent";

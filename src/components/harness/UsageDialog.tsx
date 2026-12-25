@@ -9,7 +9,6 @@ import {
   ACP_AGENT_IDS,
   ACP_AGENTS,
   type AcpAgentId,
-  type AcpBinaryStatus,
   type HarnessTurn,
 } from "@/lib/acp/protocol";
 import {
@@ -157,15 +156,11 @@ export function UsageDialog({
   open,
   onOpenChange,
   turnsByTrack,
-  activeTrackId,
-  agentStatuses,
   onRefresh,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   turnsByTrack: Record<string, HarnessTurn[]>;
-  activeTrackId: string;
-  agentStatuses: AcpBinaryStatus[];
   onRefresh: () => void;
 }) {
   const [range, setRange] = React.useState<UsageRange>("30d");
@@ -199,13 +194,11 @@ export function UsageDialog({
     () =>
       buildUsageAnalytics({
         turnsByTrack: open ? turnsByTrack : {},
-        activeTrackId,
-        agentStatuses,
         localUsage: open ? localUsage : null,
         range,
         providerFilter,
       }),
-    [open, turnsByTrack, activeTrackId, agentStatuses, localUsage, range, providerFilter],
+    [open, turnsByTrack, localUsage, range, providerFilter],
   );
 
   const activeProviders = report.byProvider.map((p) => p.agentId);
@@ -240,7 +233,6 @@ export function UsageDialog({
           Inspect processed, cached input, uncached input, and output tokens across providers and models.
         </DialogDescription>
 
-        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel px-5 py-3">
           <div className="flex items-center gap-2 text-[13px]">
             <span className="font-medium text-dim">Tokens</span>
@@ -299,10 +291,8 @@ export function UsageDialog({
           </div>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-[900px] space-y-6">
-            {/* Exact token summary row */}
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-lg border border-line bg-panel px-4 py-3.5">
                 <p className="text-[11.5px] text-dim">Processed tokens</p>
@@ -352,7 +342,6 @@ export function UsageDialog({
               </div>
             </section>
 
-            {/* Chart + providers */}
             <section className="grid gap-4 lg:grid-cols-[1fr_240px]">
               <div className="rounded-lg border border-line bg-panel p-4">
                 <div className="mb-2 flex items-center justify-between">
@@ -412,7 +401,6 @@ export function UsageDialog({
               </div>
             </section>
 
-            {/* Segmented token composition bar */}
             <section className="space-y-2 rounded-lg border border-line bg-panel p-4">
               <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-panel-2">
                 <div className="h-full bg-dim/70" style={{ width: `${tokInPct}%` }} />
@@ -444,7 +432,6 @@ export function UsageDialog({
               </div>
             </section>
 
-            {/* Model / Hour breakdown table */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-medium text-ink">Breakdown</h3>

@@ -13,7 +13,7 @@ import {
   splitDocumentIntoSections,
   type ReaderDocument,
 } from "@/lib/mnemonic-reader";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,11 +66,11 @@ async function validatePublicUrl(raw: string): Promise<{ ok: true; url: URL } | 
   try {
     const host = urlObj.hostname.replace(/^\[|\]$/g, "");
     const records = await lookup(host, { all: true });
-    if (records.some((r) => isBlockedReaderHost(r.address))) {
+    if (!records.length || records.some((r) => isBlockedReaderHost(r.address))) {
       return { ok: false, status: 403, error: "Local/private URLs are blocked." };
     }
   } catch {
-    // Let fetch handle unreachable hostnames cleanly.
+    return { ok: false, status: 502, error: "Could not resolve hostname." };
   }
   return { ok: true, url: urlObj };
 }
@@ -235,9 +235,6 @@ export async function POST(req: NextRequest) {
     };
     return NextResponse.json({ document: doc });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load source." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to load source.");
   }
 }

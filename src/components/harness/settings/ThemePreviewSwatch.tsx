@@ -7,6 +7,8 @@ export interface ThemeSwatchPalette {
   line: string;
   fg: string;
   brand: string;
+  muted?: string;
+  message?: string;
 }
 
 export type SpecimenViewMode = "split" | "dark" | "light";
@@ -32,7 +34,7 @@ function SpecimenPane({
         <span
           className="inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium"
           style={{
-            backgroundColor: palette.surface,
+            backgroundColor: palette.message ?? palette.surface,
             borderColor: palette.line,
             color: palette.brand,
           }}
@@ -50,7 +52,7 @@ function SpecimenPane({
         <p className="truncate text-[12px] font-medium leading-snug">
           Why KV caching stays O(n)
         </p>
-        <p className="line-clamp-2 text-[11px] leading-relaxed opacity-70">
+        <p className="line-clamp-2 text-[11px] leading-relaxed" style={{ color: palette.muted ?? palette.fg }}>
           {compact
             ? "Reuse past K/V tensors instead of recomputing prefix tokens."
             : "Reuse past key/value projections across decode steps instead of recomputing the entire prefix on every token."}
@@ -60,7 +62,7 @@ function SpecimenPane({
       <div
         className="flex items-center justify-between gap-2 rounded-md border px-2 py-1"
         style={{
-          backgroundColor: palette.surface,
+          backgroundColor: palette.message ?? palette.surface,
           borderColor: palette.line,
         }}
       >
@@ -191,11 +193,8 @@ export function ThemeSwatchDots({
 
 export function ThemePreviewSwatch({
   palette,
-  altPalette,
 }: {
   palette: ThemeSwatchPalette;
-  /** Opposite color mode palette (light when viewing dark, dark when viewing light). */
-  altPalette?: ThemeSwatchPalette;
 }) {
   return (
     <div
@@ -223,13 +222,13 @@ export function ThemePreviewSwatch({
             style={{ backgroundColor: palette.fg }}
           />
           <span
-            className="block h-1 w-4/5 rounded-full opacity-30"
-            style={{ backgroundColor: palette.fg }}
+            className="block h-1 w-4/5 rounded-full"
+            style={{ backgroundColor: palette.muted ?? palette.fg }}
           />
         </div>
         <div
           className="flex items-center justify-between rounded border px-1.5 py-1"
-          style={{ backgroundColor: palette.surface, borderColor: palette.line }}
+          style={{ backgroundColor: palette.message ?? palette.surface, borderColor: palette.line }}
         >
           <span
             className="h-1 w-1/2 rounded-full opacity-30"
@@ -238,34 +237,6 @@ export function ThemePreviewSwatch({
           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: palette.brand }} />
         </div>
       </div>
-
-      {altPalette && (
-        <div
-          aria-hidden="true"
-          title="Opposite color mode preview"
-          className="flex w-6 shrink-0 flex-col justify-between border-l p-1"
-          style={{
-            backgroundColor: altPalette.canvas,
-            borderColor: altPalette.line,
-          }}
-        >
-          <span
-            className="block h-1.5 w-full rounded-full"
-            style={{ backgroundColor: altPalette.brand }}
-          />
-          <span
-            className="block h-2.5 w-full rounded-xs border"
-            style={{
-              backgroundColor: altPalette.surface,
-              borderColor: altPalette.line,
-            }}
-          />
-          <span
-            className="block h-1 w-3/4 rounded-full opacity-55"
-            style={{ backgroundColor: altPalette.fg }}
-          />
-        </div>
-      )}
     </div>
   );
 }

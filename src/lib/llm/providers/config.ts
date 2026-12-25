@@ -1,5 +1,10 @@
-import type { LearningMode } from "@/lib/acp/protocol";
-import type { HttpProviderConfig, HttpProviderId, HttpProviderPreset } from "./types";
+import type { AcpConfigOptionValue, LearningMode } from "@/lib/acp/protocol";
+import type {
+  HttpProviderConfig,
+  HttpProviderId,
+  HttpProviderPreset,
+  HttpTurnHistoryItem,
+} from "./types";
 
 export const HTTP_PROVIDER_PRESETS: HttpProviderPreset[] = [
   {
@@ -100,7 +105,7 @@ export const DEFAULT_HTTP_PROVIDERS: Record<HttpProviderId, HttpProviderConfig> 
 
 export const HTTP_PROVIDERS_STORAGE_KEY = "mellon-http-providers:v1";
 
-/** Persistable provider config with API keys removed (keys live in the OS keychain). */
+/** Persistable provider config with API keys removed. */
 export function stripProviderApiKeys(
   providers: Record<HttpProviderId, HttpProviderConfig>,
 ): Record<HttpProviderId, HttpProviderConfig> {
@@ -183,10 +188,10 @@ export function buildStudySystemPrompt(
       base = `${core} Run an active-recall & transfer drill one question at a time across four tiers: Predict & Explain, Spot the Flaw, Near Transfer, and Far Transfer. Ask for confidence calibration occasionally and verify reasoning.`;
       break;
     case "code":
-      base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant using a \`// TODO(human): <hint>\` marker (Mellon renders these as inline editable fill-in blocks) before showing the full fix.`;
+      base = `${core} Teach through minimal runnable snippets (5–20 lines). Prefer having the learner predict behavior, diagnose a subtle flaw, or fill in the key invariant using a \`// TODO(human): <hint>\` (or \`# TODO(human): <hint>\` in Python) marker (Mellon renders these as inline editable fill-in blocks) before showing the full fix. For standalone Python or JS/TS coding drills and live-coding exercises, default to emitting an interactive \`\`\`mellon-lab\`\`\` JSON block (\`{ "title", "language": "python" | "javascript", "starterCode", "harnessCode", "invariants", "hints": ["nudge 1", "nudge 2", "nudge 3"], "noHints": false }\`) so the learner can code and run checks inline without leaving Mellon: put only the stub + \`TODO(human)\` in \`starterCode\` (never the solution), include 2–3 short escalating \`hints\` (never full code) and set \`"noHints": true\` when the learner explicitly asked for no hints (Mellon keeps hints locked until 3 failed tries as a safety net), use stdlib/NumPy in Python \`harnessCode\` setting \`results = [{ "name", "passed", "detail" }]\`, and fall back to local files + shell/\`pytest\` only for multi-file repo tasks or packages outside the isolated runner (such as PyTorch/CUDA).`;
       break;
     case "crucible":
-      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit. When helpful for intuition, you may emit a self-contained HTML/SVG/JS widget in a \`\`\`mellon-sim\`\`\` fence or a sandboxed JS referee in a \`\`\`mellon-lab\`\`\` JSON fence.`;
+      base = `${core} Run a Crucible day-zero adversarial reinvention: use blind mode when the mechanism is unnamed or zero-black-box mode when named (banning unpaid abstractions). Publish a concise, falsifiable survival spec (primitives, budgets/invariants, adversary powers) and call for v0. On each vN, hit a load-bearing conceptual flaw with a minimal inline kill trace (or a throwaway /tmp script only for runnable code or non-obvious numeric rules) and return a 3-part failure autopsy (Survived, Kill trace, Broken invariant) without hinting the fix. Unmask canonical names and design deltas only after vK survives or on explicit forfeit. When helpful for intuition, you may emit a self-contained HTML/SVG/JS widget in a \`\`\`mellon-sim\`\`\` fence or a sandboxed JS/Python referee in a \`\`\`mellon-lab\`\`\` JSON fence (\`language: "javascript" | "python"\`, with optional \`hints\` and \`noHints: true\` when hints are withheld until multiple failed attempts).`;
       break;
     default:
       base = `${core} Use Socratic tutoring: diagnose the learner's mental model first, ask one concrete falsifiable question at a time, escalate through a 4-level hint ladder if stuck, and close with a transfer check.`;
@@ -196,4 +201,22 @@ export function buildStudySystemPrompt(
   if (extraSystemPrompt?.trim()) parts.push(extraSystemPrompt.trim());
   if (projectContext?.trim()) parts.push(projectContext.trim());
   return parts.join("\n\n");
+}
+
+export function withCustomModel(
+  models: AcpConfigOptionValue[],
+  customModel?: string,
+): AcpConfigOptionValue[] {
+  const value = customModel?.trim();
+  if (!value || models.some((model) => model.value === value)) return models;
+  return [{ value, name: value, description: "Custom model" }, ...models];
+}
+
+export function historyToChatMessages(
+  history: HttpTurnHistoryItem[],
+): Array<{ role: "user" | "assistant"; content: string }> {
+  return history.flatMap((turn) => [
+    { role: "user" as const, content: turn.prompt },
+    ...(turn.answer ? [{ role: "assistant" as const, content: turn.answer }] : []),
+  ]);
 }

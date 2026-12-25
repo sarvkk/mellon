@@ -4,9 +4,6 @@ import * as React from "react";
 import {useVirtualizer} from "@tanstack/react-virtual";
 import type {HarnessTurn} from "@/lib/acp/protocol";
 
-/**
- * Extracted from page.tsx: feed scroll, virtualizer, and auto-scroll management
- */
 export function useFeedScroll(params: {
   turns: HarnessTurn[];
   feedScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -98,7 +95,6 @@ export function useFeedScroll(params: {
   const lastTurnTextLength = turns.length > 0 ? turns[turns.length - 1].answerMarkdown.length : 0;
   const hasTurns = turns.length > 0;
 
-  // Reset auto-follow state before pinning effects run for the new track.
   React.useEffect(() => {
     isNearBottomRef.current = true;
     programmaticScrollRef.current = false;

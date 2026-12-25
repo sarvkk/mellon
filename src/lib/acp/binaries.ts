@@ -118,18 +118,6 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
 
-  if (agentId === "grok") {
-    return [
-      ...(configuredCommand ? [configuredCommand] : []),
-      ...(envOverride ? [envOverride] : []),
-      ...t3ToolBinCandidates("grok-build", "grok"),
-      ...t3ToolBinCandidates("grok", "grok"),
-      expandHome("~/.grok/bin/grok"),
-      expandHome("~/.local/bin/grok"),
-      cfg.command,
-    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
-  }
-
   const fallbackPaths =
     agentId === "agy"
       ? ["~/local/bin/agy", "~/.local/bin/agy", ...t3AntigravityCandidates()]
@@ -234,9 +222,17 @@ async function probeVersion(bin: string): Promise<string | undefined> {
     const match = output.match(/\d+\.\d+(?:\.\d+)?/);
     if (match) return match[0];
     return output.split(/\r?\n/)[0]?.slice(0, 60) || "ready";
-  } catch {
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
+    if (e.code === "ENOENT" || e.code === "EACCES" || e.code === "ENOEXEC") {
+      return undefined;
+    }
+    const output = `${e.stdout ?? ""}\n${e.stderr ?? ""}`.trim();
+    if (/was not found|not found on PATH|command not found|Install GitHub Copilot CLI\?/i.test(output)) {
+      return undefined;
+    }
     // Some ACP adapters (like claude-agent-acp) don't implement --version and exit non-zero;
-    // if the file exists and is executable, treat it as installed.
+    // if the file exists, is executable, and ran without ENOENT/EACCES/not-found, treat as installed.
     return isExecutableFile(bin) ? "acp" : undefined;
   }
 }

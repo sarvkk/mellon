@@ -52,16 +52,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (isHttpAgentId(agentId)) {
-    const result = await probeHttpProviderModels(
-      agentId,
-      hydrateProviderConfig(agentId, DEFAULT_HTTP_PROVIDERS[agentId]),
-    );
-    return NextResponse.json({
-      agentId,
-      session: toHttpSessionInfo(agentId, result.models),
-      reachable: result.reachable,
-      error: result.reachable ? undefined : result.detail,
-    });
+    return probeHttpModels(agentId, DEFAULT_HTTP_PROVIDERS[agentId]);
   }
 
   try {
@@ -87,11 +78,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "POST /api/acp/models is only for local/api HTTP providers" }, { status: 400 });
   }
 
-  const config: HttpProviderConfig = hydrateProviderConfig(
-    agentId,
-    body.providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId],
-  );
-  const result = await probeHttpProviderModels(agentId, config);
+  return probeHttpModels(agentId, body.providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId]);
+}
+
+async function probeHttpModels(agentId: "local" | "api", config: HttpProviderConfig) {
+  const result = await probeHttpProviderModels(agentId, hydrateProviderConfig(agentId, config));
   return NextResponse.json({
     agentId,
     session: toHttpSessionInfo(agentId, result.models),
