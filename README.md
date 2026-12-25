@@ -91,7 +91,13 @@ pnpm app       # Production standalone build + Electron
 pnpm package   # Build installers into release/ (Linux AppImage/deb, macOS dmg/zip, Windows NSIS)
 ```
 
-Prebuilt installers are published on [GitHub Releases](https://github.com/sarvkk/mellon/releases). Packaged builds auto-update via `electron-updater` and expose **Check for update** / **Restart to update** in **Settings → System & About**.
+Prebuilt installers are published on [GitHub Releases](https://github.com/sarvkk/mellon/releases). Read the bundled [release notes](CHANGELOG.md) in **Settings → Updates**. Packaged builds check for updates automatically. Open **Settings → Tools & Info** to check manually or restart after a download.
+
+### Startup and the first prompt
+
+Mellon checks installed agents while the workspace loads. Once you select an agent and project, the first prompt can reuse the session that populated the model picker. Switching projects keeps their sessions separate. You can send a prompt while setup is still running.
+
+See [how startup works](docs/architecture.md#startup-and-the-first-prompt) and the [cold-start measurements](PERF_LOG.md).
 
 ## Remote Access & MCP Gateway
 
@@ -105,7 +111,7 @@ External MCP clients can call `POST /api/mcp` (JSON-RPC 2.0 over HTTP, read-only
 - [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, WSL, and MCP gateway
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding
 - [Architecture & UI Stack](docs/architecture.md) — Directory layout, SQLite/FTS5 data layer, security boundaries, and component libraries
-- [Releases & Update Logs](docs/releases.md) — Commit convention, automated cross-platform releases, Electron packaging, and the in-app changelog
+- [Releases & Update Logs](docs/releases.md) — Commit convention, manual release workflow, Electron packaging, and the in-app changelog
 - [ADR 0001: Vite+ SPA evaluation](docs/adr/0001-vite-plus-spa-evaluation.md) — Why the Electron client stays on Next.js standalone
 - [AGENTS.md](AGENTS.md) — Workspace rules for coding and learning agents
 
@@ -119,6 +125,8 @@ pnpm check       # typecheck + lint + knip + unit tests
 pnpm build
 pnpm test:e2e    # Playwright E2E against the built standalone server + replay agent
 pnpm perf        # startup, response, turn latency, and RSS metrics
+node bench/verify-study-session.mjs  # compare five study modes with the saved replay
+node bench/startup-acp.mjs --suite=web --runs=10  # measure cold browser startup
 ```
 
 ## License
