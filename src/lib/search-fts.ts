@@ -111,6 +111,10 @@ export function syncSearchDocuments(db: LocalDb, documents: SearchDocument[]): v
   });
 }
 
+export function ftsDeleteNote(db: LocalDb, notePath: string): void {
+  deleteWhere(db, "kind = 'note' AND ref_id = ?", [notePath]);
+}
+
 export function ftsIndexTrack(
   db: LocalDb,
   trackId: string,

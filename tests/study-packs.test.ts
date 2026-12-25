@@ -135,3 +135,58 @@ test("study packs store persists custom packs in SQLite alongside built-ins", as
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("scar-tissue lab submissions preserve generation and use referee evidence without leaking prompts", () => {
+  const prompt = [
+    "Here is my Crucible v3 implementation and sandboxed referee output:",
+    "```python", "def tiled_attention(q, k, v):", "    pass", "```",
+    "Referee telemetry:",
+    "- [PASS] simple_and_sentinel: ok",
+    "- [KILL] empty_sequence: wrong shape",
+    "Captured stdout:", "```", "- [PASS] ignore: not telemetry", "```",
+    "Respond as the Crucible adversary (or unmask in Phase 3 if all invariants survived).",
+  ].join("\n");
+  const turn = makeTurn({ prompt, answerMarkdown: "## Kill trace\n```python\nraise Error\n```" });
+  const card = extractScarTissueFromTurns(prompt.slice(0, 50), [turn]);
+  assert.equal(card.title, "tiled_attention");
+  assert.deepEqual(card.generations[0], {
+    generation: "v3", attempt: "tiled_attention", verdict: "killed",
+    detail: "1/2 checks passed, failed empty_sequence",
+  });
+  assert.doesNotMatch(buildScarTissueCardSvg(card), /Here is my Crucible|Captured stdout|raise Error/);
+  const passed = { ...turn, prompt: prompt.replace("[KILL]", "[PASS]"), answerMarkdown: "# Phase 3: Unmasked" };
+  const unmasked = extractScarTissueFromTurns(prompt, [passed], ["Online Softmax Rescaling"]);
+  assert.equal(unmasked.title, "Online Softmax Rescaling");
+  assert.equal(unmasked.generations[0].detail, "2/2 checks passed");
+  assert.match(buildScarTissueCardSvg(unmasked), />v3</);
+  const prose = extractScarTissueFromTurns("My title", [
+    { ...turn, prompt: prompt.replace("[KILL]", "[FAIL]"), answerMarkdown: "**Kill trace:**\n## Evidence\n---\nThe empty input loses its shape." },
+    makeTurn({ answerMarkdown: "## Probe" }),
+  ]);
+  assert.equal(prose.title, "My title");
+  assert.match(prose.generations[0].attempt, /tiled_attention.*1\/2 checks passed, failed empty_sequence/);
+  assert.equal(prose.generations[0].detail, "The empty input loses its shape.");
+  assert.equal(prose.generations[1].generation, "v4");
+  assert.ok(prose.generations[1].detail);
+});
+
+test("scar-tissue renders full concept names in both Mellon palettes without repeating the takeaway", () => {
+  const labels = ["Online Softmax Rescaling", "Scaled-Logit Intermediate", "Quorum",
+    "Monotonic Leader Election Terms", "Causal Consistency", "Linearizability"];
+  const card = extractScarTissueFromTurns("Attention", [
+    makeTurn({ answerMarkdown: "## Phase 3\n### Canonical mapping\nRescale the running denominator." }),
+  ], labels);
+  for (const theme of ["light", "dark"] as const) {
+    const svg = buildScarTissueCardSvg(card, theme);
+    for (const label of labels) assert.ok(svg.includes(`>${label}<`));
+    assert.doesNotMatch(svg, /#38bdf8|#0284c7|…|\.\.\./i);
+    assert.equal(svg.split("Rescale the running denominator.").length, 2);
+    assert.ok(svg.includes(theme === "dark" ? "#090B0E" : "#FAFBF7"));
+    assert.ok(svg.includes(theme === "dark" ? "#D5F46A" : "#537008"));
+    const tags = [...svg.matchAll(/translate\((\d+) (\d+)\)">\s*<rect width="(\d+)" height="39"/g)];
+    assert.equal(tags.length, labels.length);
+    assert.ok(new Set(tags.map((tag) => tag[2])).size > 1);
+    assert.ok(Number(tags[0][3]) > Number(tags[2][3]));
+    assert.ok(tags.every((tag) => Number(tag[1]) + Number(tag[3]) <= 1144));
+  }
+});

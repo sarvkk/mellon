@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Code2,
   Download,
-  Flame,
   Package,
   Search,
   Trash2,
@@ -170,36 +169,34 @@ export function StudyPacksDialog({
         showCloseButton
         className="flex h-[min(740px,88vh)] max-w-[1020px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1020px]"
       >
-        <DialogHeader className="shrink-0 border-b border-line px-5 py-3.5 pr-12">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+        <DialogHeader className="shrink-0 border-b border-line px-5 py-3 pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
-                <Package className="h-4 w-4 text-brand" />
+                <Package className="h-4 w-4 text-brand" aria-hidden />
                 <span>Study &amp; Crucible Packs</span>
                 <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
-                  {packs.length} packs
+                  {packs.length}
                 </span>
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
-                Portable day-zero Crucible challenges and roadmaps. Launch one to seed your Knowledge Graph and start immediately.
+                Day-zero Crucible challenges and structured study roadmaps.
               </DialogDescription>
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="xs"
-                variant={importing ? "accent" : "outline"}
-                onClick={() => setImporting((v) => !v)}
-              >
-                <Upload className="h-3 w-3" />
-                {importing ? "Browse packs" : "Import .mellon-pack"}
-              </Button>
-            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant={importing ? "accent" : "outline"}
+              onClick={() => setImporting((v) => !v)}
+            >
+              <Upload className="h-3 w-3" aria-hidden />
+              {importing ? "Browse packs" : "Import .mellon-pack"}
+            </Button>
           </div>
 
           {!importing && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
                 {(["all", "practitioner", "deep", "research"] as const).map((lvl) => (
                   <button
                     key={lvl}
@@ -207,17 +204,17 @@ export function StudyPacksDialog({
                     aria-pressed={difficultyFilter === lvl}
                     onClick={() => setDifficultyFilter(lvl)}
                     className={cn(
-                      "rounded-full border px-2.5 py-0.5 text-[11px] capitalize transition-colors",
+                      "rounded-md px-2.5 py-0.5 text-[11px] capitalize transition-colors",
                       difficultyFilter === lvl
-                        ? "border-brand bg-brand-soft font-medium text-ink"
-                        : "border-line bg-canvas text-dim hover:text-ink",
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
                     )}
                   >
                     {lvl}
                   </button>
                 ))}
               </div>
-              <div className="relative w-full sm:w-52">
+              <div className="relative w-full sm:w-56">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" aria-hidden />
                 <Input
                   value={query}
@@ -288,9 +285,10 @@ export function StudyPacksDialog({
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(160px,38%)_minmax(220px,1fr)] md:grid-cols-[340px_1fr] md:grid-rows-1">
-            <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/55 p-3 md:border-r md:border-b-0">
-              <div className="space-y-1.5">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(160px,36%)_minmax(240px,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
+            {/* Quiet pack list */}
+            <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/45 p-2 md:border-r md:border-b-0">
+              <div className="divide-y divide-line/60">
                 {filtered.map((pack) => {
                   const active = selected?.id === pack.id;
                   return (
@@ -300,35 +298,43 @@ export function StudyPacksDialog({
                       aria-pressed={active}
                       onClick={() => setSelectedId(pack.id)}
                       className={cn(
-                        "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        "w-full rounded-lg px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/50",
                         active
-                          ? "border-brand bg-brand-soft/45"
-                          : "border-line bg-panel hover:border-line-strong",
+                          ? "bg-panel-2 text-ink"
+                          : "hover:bg-panel-2/50",
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-[12.5px] font-semibold text-ink">{pack.title}</span>
-                        <Flame className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-dim">
-                        {pack.tagline}
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-dim">
-                        <span className="rounded border border-line bg-canvas px-1.5 py-0.5">
-                          /{pack.mode}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={cn("truncate text-[12.5px] font-medium", active ? "text-ink" : "text-ink/90")}>
+                          {pack.title}
                         </span>
-                        <span className="rounded border border-line bg-canvas px-1.5 py-0.5 capitalize">
-                          {pack.difficulty}
-                        </span>
-                        {pack.referee && (
-                          <span className="inline-flex items-center gap-1 rounded border border-brand/30 bg-brand-soft px-1.5 py-0.5 text-ink">
-                            <Code2 className="h-2.5 w-2.5 text-brand" aria-hidden />
-                            live lab
+                        {!pack.builtIn && (
+                          <span className="shrink-0 rounded border border-ok/40 bg-ok/15 px-1.5 py-px font-mono text-[9.5px] text-ink">
+                            custom
                           </span>
                         )}
-                        {!pack.builtIn && (
-                          <span className="rounded border border-ok/40 bg-ok/15 px-1.5 py-0.5 text-ink">
-                            custom
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-dim">
+                        {pack.tagline}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] text-dim">
+                        <span className="capitalize">{pack.difficulty}</span>
+                        {pack.estimatedMinutes && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span>~{pack.estimatedMinutes}m</span>
+                          </>
+                        )}
+                        {pack.mode !== "crucible" && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span>/{pack.mode}</span>
+                          </>
+                        )}
+                        {pack.referee && (
+                          <span className="ml-auto inline-flex items-center gap-1 rounded border border-brand/30 bg-brand-soft/60 px-1.5 py-px text-ink">
+                            <Code2 className="h-2.5 w-2.5 text-brand" aria-hidden />
+                            {pack.referee.language === "python" ? "python lab" : "live lab"}
                           </span>
                         )}
                       </div>
@@ -343,59 +349,51 @@ export function StudyPacksDialog({
               </div>
             </div>
 
-            <div className="min-h-0 overflow-y-auto p-5">
-              {selected ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-medium text-ink">
+            {/* Detail column with scrollable body + pinned footer */}
+            {selected ? (
+              <div className="flex min-h-0 flex-col">
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-dim">
+                        <span className="rounded bg-brand-soft px-1.5 py-0.5 font-medium text-ink">
                           /{selected.mode}
                         </span>
+                        <span className="capitalize">{selected.difficulty}</span>
                         {selected.quarantineMode && (
-                          <span className="rounded-md border border-line bg-canvas px-2 py-0.5 font-mono text-[10.5px] text-dim">
-                            {selected.quarantineMode}
-                          </span>
+                          <>
+                            <span aria-hidden>·</span>
+                            <span>{selected.quarantineMode}</span>
+                          </>
                         )}
                         {selected.estimatedMinutes && (
-                          <span className="font-mono text-[10.5px] text-dim">
-                            ~{selected.estimatedMinutes} min
-                          </span>
+                          <>
+                            <span aria-hidden>·</span>
+                            <span>~{selected.estimatedMinutes} min</span>
+                          </>
                         )}
                       </div>
                       <h3 className="mt-2 text-[16px] font-semibold text-ink">{selected.title}</h3>
-                      <p className="mt-1 text-[12.5px] text-dim">{selected.tagline}</p>
+                      <p className="mt-1 text-[12.5px] leading-relaxed text-dim">{selected.tagline}</p>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    {!selected.builtIn && (
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
-                        onClick={() => handleExportPack(selected)}
-                        title="Export .mellon-pack.json"
+                        variant="ghost"
+                        aria-label={`Delete ${selected.title}`}
+                        title={`Delete ${selected.title}`}
+                        onClick={() => void handleDeletePack(selected.id)}
+                        className="shrink-0 text-danger hover:bg-danger/10"
                       >
-                        <Download className="h-3 w-3" />
-                        Export
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
                       </Button>
-                      {!selected.builtIn && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          aria-label={`Delete ${selected.title}`}
-                          title={`Delete ${selected.title}`}
-                          onClick={() => void handleDeletePack(selected.id)}
-                          className="text-danger hover:bg-danger/10"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden />
-                        </Button>
-                      )}
-                    </div>
+                    )}
                   </div>
 
                   {selected.survivalSpec && (
                     <div className="space-y-2.5 rounded-lg border border-line bg-canvas/70 p-3.5 text-[12px]">
-                      <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
                         Survival Spec
                       </div>
                       <div>
@@ -428,10 +426,10 @@ export function StudyPacksDialog({
                   {selected.concepts.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                        <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
                           {selected.quarantineMode === "blind" && !revealBlindSpoilers
                             ? `Blind Quarantine (${selected.concepts.length} canonical concepts hidden)`
-                            : `Concepts & Pre-Baked Recall Prompts (${selected.concepts.length})`}
+                            : `Concepts (${selected.concepts.length})`}
                         </div>
                         {selected.quarantineMode === "blind" && (
                           <button
@@ -444,21 +442,23 @@ export function StudyPacksDialog({
                         )}
                       </div>
                       {selected.quarantineMode === "blind" && !revealBlindSpoilers ? (
-                        <div className="rounded-lg border border-dashed border-brand/30 bg-brand-soft/25 px-3 py-2.5 text-[11.5px] text-dim">
+                        <div className="rounded-lg border border-dashed border-brand/30 bg-brand-soft/20 px-3 py-2.5 text-[11.5px] text-dim">
                           Canonical terminology is withheld until Phase 3 unmasking so you can reinvent the mechanism from raw primitives first.
                         </div>
                       ) : (
-                        <div className="grid gap-1.5 sm:grid-cols-2">
+                        <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55">
                           {selected.concepts.map((c) => (
-                            <div
-                              key={c.label}
-                              className="rounded-md border border-line bg-canvas/60 px-2.5 py-2"
-                            >
+                            <div key={c.label} className="px-3 py-2">
                               <div className="text-[12px] font-medium text-ink">{c.label}</div>
                               {c.summary && (
-                                <div className="mt-0.5 text-[11px] leading-snug text-dim">
+                                <p className="mt-0.5 text-[11.5px] leading-snug text-dim">
                                   {c.summary}
-                                </div>
+                                </p>
+                              )}
+                              {c.prompt && (
+                                <p className="mt-1 text-[11px] italic leading-snug text-dim/85">
+                                  Recall: {c.prompt}
+                                </p>
                               )}
                             </div>
                           ))}
@@ -466,20 +466,35 @@ export function StudyPacksDialog({
                       )}
                     </div>
                   )}
+                </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+                {/* Pinned footer bar — primary actions never scroll out of view */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-panel px-5 py-3">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => handleExportPack(selected)}
+                    title="Export .mellon-pack.json"
+                    className="text-dim hover:text-ink"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    Export
+                  </Button>
+                  <div className="flex items-center gap-2">
                     {selected.referee && onOpenLiveLab && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        title="Runs locally without an API key"
                         onClick={() => {
                           onOpenChange(false);
                           onOpenLiveLab(selected);
                         }}
                       >
-                        <Code2 className="h-3.5 w-3.5 text-brand" />
-                        Open live lab (no API needed)
+                        <Code2 className="h-3.5 w-3.5 text-brand" aria-hidden />
+                        Open live lab
                       </Button>
                     )}
                     <Button
@@ -492,14 +507,16 @@ export function StudyPacksDialog({
                       }}
                     >
                       <span>Launch pack</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <p className="text-[12px] text-dim">Select a pack to inspect its survival spec.</p>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-8 text-[12px] text-dim">
+                Select a study pack to inspect its survival spec.
+              </div>
+            )}
           </div>
         )}
       </DialogContent>

@@ -36,6 +36,7 @@ interface UseKeyboardShortcutsParams {
   setInspectorOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   setModelPickerOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   setSetupOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
+  setMicroDrillOpen?: (value: boolean | ((prev: boolean) => boolean)) => void;
   setLearningMode: (value: LearningMode | ((prev: LearningMode) => LearningMode)) => void;
   handleAgentChange: (id: AcpAgentId) => void;
   handleSelectSession: (id: string) => void;
@@ -79,6 +80,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     setInspectorOpen,
     setModelPickerOpen,
     setSetupOpen,
+    setMicroDrillOpen,
     setLearningMode,
     handleAgentChange,
     handleSelectSession,
@@ -182,6 +184,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       e.preventDefault();
       if (e.repeat) return;
       onStashOrPopMessage?.();
+      return;
+    }
+    if (matchesCombo(e, "Mod+Shift+M") && setMicroDrillOpen) {
+      e.preventDefault();
+      setMicroDrillOpen((o) => !o);
       return;
     }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "openSetup"))) {

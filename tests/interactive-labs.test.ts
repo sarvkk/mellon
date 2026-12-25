@@ -7,10 +7,13 @@ import {
   buildSandboxedSimDocument,
   emitLabSubmission,
   extractHumanTodoSegments,
+  getLabHintState,
   hasHumanTodoMarkers,
   parseCrucibleLabBlock,
   subscribeLabSubmission,
 } from "@/lib/interactive-labs";
+import { runPythonReferee } from "@/lib/python-referee";
+import { BUILT_IN_STUDY_PACKS } from "@/lib/study-packs";
 
 test("TODO(human) parser splits scaffold and editable slots and reassembles indented answers", () => {
   const snippet = [
@@ -44,6 +47,11 @@ test("TODO(human) parser splits scaffold and editable slots and reassembles inde
   assert.equal(todoSlots.length, 1);
   assert.equal(todoSlots[0].initialValue, "const limit = 0;");
   assert.match(todoSlots[0].hint, /set rate cap/);
+
+  // Python `# TODO(human)` preserves `#` comment prefix when left unfilled.
+  const pySnippet = "def step(x):\n    # TODO(human): rescale running accumulator\n    return x";
+  const pySegs = extractHumanTodoSegments(pySnippet);
+  assert.equal(assembleHumanTodoCode(pySegs, {}), "def step(x):\n    # TODO(human): rescale running accumulator\n    return x");
 });
 
 test("sandboxed micro-sim and Crucible referee documents enforce strict no-network CSP", () => {
@@ -79,4 +87,175 @@ test("lab submission event bus delivers prompt text to active subscriber and uns
   unsub();
   assert.equal(emitLabSubmission("v2 attempt"), false);
   assert.deepEqual(received, ["v1 attempt"]);
+});
+
+test("python referee parses python mellon-lab specs and executes results, return, and assert harnesses", async () => {
+  const spec = parseCrucibleLabBlock(
+    JSON.stringify({
+      title: "KV Cache Eviction",
+      language: "python",
+      starterCode: "def add(a, b):\n    print('hi from learner')\n    return a + b\n",
+      harnessCode: "results = [{'name': 'adds', 'passed': add(2, 3) == 5, 'detail': '2+3=5'}]",
+    }),
+  );
+  assert.ok(spec);
+  assert.equal(spec.language, "python");
+
+  // 1. Standard `results = [...]` style + stdout capture
+  const res1 = await runPythonReferee({
+    learnerCode: spec.starterCode,
+    harnessCode: spec.harnessCode,
+  });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.results.length, 1);
+  assert.equal(res1.results[0]?.passed, true);
+  assert.match(res1.stdout ?? "", /hi from learner/);
+
+  // 2. JS-mirror top-level `return [...]` style
+  const res2 = await runPythonReferee({
+    learnerCode: "def double(x):\n    return x * 2\n",
+    harnessCode: "return [{'name': 'doubles', 'passed': double(4) == 8, 'detail': str(double(4))}]",
+  });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.results[0]?.passed, true);
+
+  // 3. Bare assert style (pass and fail)
+  const res3Pass = await runPythonReferee({
+    learnerCode: "def square(x): return x * x",
+    harnessCode: "assert square(3) == 9\nassert square(-2) == 4",
+  });
+  assert.equal(res3Pass.ok, true);
+  assert.equal(res3Pass.results[0]?.passed, true);
+
+  const res3Fail = await runPythonReferee({
+    learnerCode: "def square(x): return x + x",
+    harnessCode: "assert square(3) == 9, 'expected 9'",
+  });
+  assert.equal(res3Fail.ok, true);
+  assert.equal(res3Fail.results[0]?.passed, false);
+  assert.match(res3Fail.results[0]?.detail ?? "", /expected 9/);
+});
+
+test("python referee isolates secrets, reports syntax errors cleanly, and enforces timeout", async () => {
+  const prevSecret = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "sk-should-never-leak";
+  try {
+    const envCheck = await runPythonReferee({
+      learnerCode: "import os\nleaked = os.environ.get('OPENAI_API_KEY', '')",
+      harnessCode: "results = [{'name': 'no secret leak', 'passed': leaked == '', 'detail': repr(leaked)}]",
+    });
+    assert.equal(envCheck.ok, true);
+    assert.equal(envCheck.results[0]?.passed, true);
+  } finally {
+    if (prevSecret === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = prevSecret;
+  }
+
+  const syntaxErr = await runPythonReferee({
+    learnerCode: "def broken(\n    pass",
+    harnessCode: "results = []",
+  });
+  assert.equal(syntaxErr.ok, false);
+  assert.match(syntaxErr.error ?? "", /SyntaxError/);
+  assert.match(syntaxErr.error ?? "", /<learner>/);
+
+  const timedOut = await runPythonReferee({
+    learnerCode: "while True:\n    pass",
+    harnessCode: "results = []",
+    timeoutMs: 600,
+  });
+  assert.equal(timedOut.ok, false);
+  assert.match(timedOut.error ?? "", /timed out/i);
+});
+
+test("built-in FlashAttention Python referee kills naive v0 and passes online softmax rescaling", async () => {
+  const flashPack = BUILT_IN_STUDY_PACKS.find((p) => p.id === "crucible-flash-attention");
+  assert.ok(flashPack?.referee);
+  assert.equal(flashPack.referee.language, "python");
+
+  const v0 = await runPythonReferee({
+    learnerCode: flashPack.referee.starterCode,
+    harnessCode: flashPack.referee.harnessCode,
+  });
+  assert.equal(v0.ok, true);
+  assert.equal(v0.results.length, 3);
+  assert.equal(v0.results[0]?.passed, true);
+  assert.equal(v0.results[1]?.passed, false);
+  assert.equal(v0.results[2]?.passed, false);
+
+  const onlineSolution = `import math
+
+def tiled_attention(Q, K, V, block_size=2):
+    d = len(Q[0])
+    scale = 1.0 / math.sqrt(d)
+    out = []
+    for q in Q:
+        m = -math.inf
+        l = 0.0
+        acc = [0.0] * d
+        for start in range(0, len(K), block_size):
+            k_tile = K[start:start + block_size]
+            v_tile = V[start:start + block_size]
+            scores = [sum(qi * ki for qi, ki in zip(q, k)) * scale for k in k_tile]
+            m_new = max(m, max(scores))
+            alpha = 0.0 if m == -math.inf else math.exp(m - m_new)
+            l *= alpha
+            for j in range(d):
+                acc[j] *= alpha
+            for s, v in zip(scores, v_tile):
+                w = math.exp(s - m_new)
+                l += w
+                for j in range(d):
+                    acc[j] += w * v[j]
+            m = m_new
+        out.append([x / l for x in acc])
+    return out
+`;
+  const vK = await runPythonReferee({
+    learnerCode: onlineSolution,
+    harnessCode: flashPack.referee.harnessCode,
+  });
+  assert.equal(vK.ok, true);
+  assert.equal(vK.results.length, 3);
+  assert.equal(vK.results.every((r) => r.passed), true);
+});
+
+test("lab hint gating unlocks on first failure by default and delays to 3 failures in noHints mode", () => {
+  const standardSpec = parseCrucibleLabBlock(
+    JSON.stringify({
+      title: "Binary Search",
+      language: "python",
+      starterCode: "def f(x): pass",
+      harnessCode: "results = []",
+      hints: ["Check loop invariant lo < hi", "Avoid mid = (lo + hi) // 2 infinite loop"],
+    }),
+  );
+  assert.ok(standardSpec);
+  assert.equal(getLabHintState(standardSpec, 0).unlocked, false);
+  assert.equal(getLabHintState(standardSpec, 0).attemptsRemaining, 1);
+  assert.equal(getLabHintState(standardSpec, 1).unlocked, true);
+  assert.equal(getLabHintState(standardSpec, 1).availableHints.length, 2);
+
+  const strictSpec = parseCrucibleLabBlock(
+    JSON.stringify({
+      title: "Strict No-Hints Drill",
+      language: "python",
+      starterCode: "def f(x): pass",
+      harnessCode: "results = []",
+      hints: ["Safety net hint"],
+      noHints: true,
+    }),
+  );
+  assert.ok(strictSpec);
+  assert.equal(getLabHintState(strictSpec, 1).unlocked, false);
+  assert.equal(getLabHintState(strictSpec, 1).attemptsRemaining, 2);
+  assert.equal(getLabHintState(strictSpec, 2).unlocked, false);
+  assert.equal(getLabHintState(strictSpec, 2).attemptsRemaining, 1);
+  assert.equal(getLabHintState(strictSpec, 3).unlocked, true);
+  assert.equal(getLabHintState(strictSpec, 3).noHintsMode, true);
+
+  // Explicit override takes precedence
+  const customThreshold = getLabHintState({ hints: ["h1"], noHints: true, hintsUnlockAfter: 5 }, 4);
+  assert.equal(customThreshold.unlocked, false);
+  assert.equal(customThreshold.attemptsRemaining, 1);
 });

@@ -1,20 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  BookOpen,
-  Check,
-  CheckSquare,
-  Code2,
-  Copy,
-  Flame,
-  ListTree,
-  MessagesSquare,
-  Plus,
-  RotateCcw,
-  Route,
-  X,
-} from "lucide-react";
+import { Check, Copy, Pencil, Plus, RotateCcw, Route, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,18 +28,13 @@ const FRICTION_OPTIONS: Array<{ id: FrictionLevel; label: string; hint: string }
   { id: "strict", label: "Strict", hint: "Socratic — earn every step" },
 ];
 
-const MODE_OPTIONS: Array<{
-  id: LearningMode;
-  label: string;
-  hint: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: "explain", label: "/explain", hint: "Mental models", icon: BookOpen },
-  { id: "plan", label: "/plan", hint: "Roadmaps", icon: ListTree },
-  { id: "feynman", label: "/feynman", hint: "Teach-back", icon: MessagesSquare },
-  { id: "quiz", label: "/quiz", hint: "Recall drills", icon: CheckSquare },
-  { id: "code", label: "/code", hint: "Minimal builds", icon: Code2 },
-  { id: "crucible", label: "/crucible", hint: "Reinvention", icon: Flame },
+const MODE_OPTIONS: Array<{ id: LearningMode; label: string; hint: string }> = [
+  { id: "explain", label: "/explain", hint: "Mental models" },
+  { id: "plan", label: "/plan", hint: "Roadmaps" },
+  { id: "feynman", label: "/feynman", hint: "Teach-back" },
+  { id: "quiz", label: "/quiz", hint: "Recall drills" },
+  { id: "code", label: "/code", hint: "Minimal builds" },
+  { id: "crucible", label: "/crucible", hint: "Reinvention" },
 ];
 
 export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
@@ -62,11 +44,18 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
 
   const [customTopic, setCustomTopic] = React.useState("");
   const [copiedPrompt, setCopiedPrompt] = React.useState(false);
+  const [editingOverride, setEditingOverride] = React.useState(false);
 
   const isCustomPrompt = Boolean(learnerProfile.customSystemPrompt?.trim());
+  const isPromptEditable = isCustomPrompt || editingOverride;
   const effectivePrompt: string = isCustomPrompt
     ? (learnerProfile.customSystemPrompt ?? "")
     : compileLearnerSystemPrompt(learnerProfile);
+
+  const activeLevelHint =
+    LEVEL_OPTIONS.find((o) => o.id === learnerProfile.level)?.hint ?? "";
+  const activeFrictionHint =
+    FRICTION_OPTIONS.find((o) => o.id === learnerProfile.frictionLevel)?.hint ?? "";
 
   const addCustomTopic = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,120 +91,107 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Identity & Context */}
-      <section className="space-y-3">
-        <div>
-          <h3 className="text-[12.5px] font-medium text-ink">Learner profile</h3>
-          <p className="mt-0.5 text-[11.5px] text-dim">
-            Shapes examples, analogies, and how every agent adapts explanations to you.
-          </p>
-        </div>
-        <div className="grid gap-3 rounded-lg border border-line bg-canvas/55 p-3.5 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="text-[11.5px] font-medium text-dim">Name (optional)</span>
-            <input
-              type="text"
-              value={learnerProfile.name}
-              onChange={(e) =>
-                onLearnerProfileChange({ ...learnerProfile, name: e.target.value })
-              }
-              placeholder="e.g. Alex"
-              className="h-8 w-full rounded-md border border-line bg-panel px-2.5 text-xs text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[11.5px] font-medium text-dim">Preferred analogies</span>
-            <input
-              type="text"
-              value={learnerProfile.analogyDomain}
-              onChange={(e) =>
-                onLearnerProfileChange({ ...learnerProfile, analogyDomain: e.target.value })
-              }
-              placeholder="e.g. code and distributed systems"
-              className="h-8 w-full rounded-md border border-line bg-panel px-2.5 text-xs text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-            />
-          </label>
-        </div>
+    <div className="space-y-5">
+      {/* Identity */}
+      <section className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="text-[11.5px] font-medium text-dim">Name (optional)</span>
+          <input
+            type="text"
+            value={learnerProfile.name}
+            onChange={(e) =>
+              onLearnerProfileChange({ ...learnerProfile, name: e.target.value })
+            }
+            placeholder="e.g. Alex"
+            className="h-8 w-full rounded-md border border-line bg-canvas px-2.5 text-xs text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[11.5px] font-medium text-dim">Preferred analogies</span>
+          <input
+            type="text"
+            value={learnerProfile.analogyDomain}
+            onChange={(e) =>
+              onLearnerProfileChange({ ...learnerProfile, analogyDomain: e.target.value })
+            }
+            placeholder="e.g. code and distributed systems"
+            className="h-8 w-full rounded-md border border-line bg-canvas px-2.5 text-xs text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+          />
+        </label>
       </section>
 
-      {/* Tutoring Calibration */}
-      <section className="space-y-4 border-t border-line pt-5">
-        <div>
-          <h3 className="text-[12.5px] font-medium text-ink">Tutoring calibration</h3>
-          <p className="mt-0.5 text-[11.5px] text-dim">
-            Control depth, productive friction, and how new study tracks start.
-          </p>
-        </div>
-
-        {/* Background Level */}
-        <div className="space-y-1.5">
-          <span className="text-[11.5px] font-medium text-dim">Background level</span>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {LEVEL_OPTIONS.map((opt) => {
-              const active = learnerProfile.level === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onLearnerProfileChange({ ...learnerProfile, level: opt.id })}
-                  className={cn(
-                    "rounded-lg border px-3 py-2 text-left transition-colors",
-                    active
-                      ? "border-brand bg-brand-soft text-ink"
-                      : "border-line bg-canvas/60 text-dim hover:border-line-strong hover:text-ink",
-                  )}
-                >
-                  <div className="text-[12.5px] font-medium text-ink">{opt.label}</div>
-                  <div className="mt-0.5 text-[11px] text-dim">{opt.hint}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Productive Friction */}
-        <div className="space-y-1.5">
-          <span className="text-[11.5px] font-medium text-dim">Productive friction</span>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {FRICTION_OPTIONS.map((opt) => {
-              const active = learnerProfile.frictionLevel === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onLearnerProfileChange({ ...learnerProfile, frictionLevel: opt.id })
-                  }
-                  className={cn(
-                    "rounded-lg border px-3 py-2 text-left transition-colors",
-                    active
-                      ? "border-brand bg-brand-soft text-ink"
-                      : "border-line bg-canvas/60 text-dim hover:border-line-strong hover:text-ink",
-                  )}
-                >
-                  <div className="text-[12.5px] font-medium text-ink">{opt.label}</div>
-                  <div className="mt-0.5 text-[11px] text-dim">{opt.hint}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Default Mode + Response Style */}
+      {/* Tutoring Calibration — compact settings rows matching Appearance */}
+      <section className="space-y-2.5 border-t border-line pt-4">
+        <h3 className="text-[12.5px] font-medium text-ink">Tutoring calibration</h3>
         <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
+          {/* Background level */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-ink">Background level</p>
+              <p className="mt-0.5 text-[11px] text-dim">{activeLevelHint}</p>
+            </div>
+            <div className="inline-flex rounded-lg border border-line bg-panel p-0.5">
+              {LEVEL_OPTIONS.map((opt) => {
+                const active = learnerProfile.level === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onLearnerProfileChange({ ...learnerProfile, level: opt.id })}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                      active
+                        ? "bg-brand-soft font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Productive friction */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-ink">Productive friction</p>
+              <p className="mt-0.5 text-[11px] text-dim">{activeFrictionHint}</p>
+            </div>
+            <div className="inline-flex rounded-lg border border-line bg-panel p-0.5">
+              {FRICTION_OPTIONS.map((opt) => {
+                const active = learnerProfile.frictionLevel === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      onLearnerProfileChange({ ...learnerProfile, frictionLevel: opt.id })
+                    }
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                      active
+                        ? "bg-brand-soft font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Default mode */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Default mode</p>
-              <p className="mt-0.5 text-[11.5px] text-dim">
-                Starting slash mode for new study tracks.
-              </p>
+              <p className="mt-0.5 text-[11px] text-dim">Starting slash mode for new tracks.</p>
             </div>
             <div className="inline-flex flex-wrap rounded-lg border border-line bg-panel p-0.5">
               {MODE_OPTIONS.map((mode) => {
-                const Icon = mode.icon;
                 const active = learnerProfile.defaultMode === mode.id;
                 return (
                   <button
@@ -227,13 +203,12 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
                       onLearnerProfileChange({ ...learnerProfile, defaultMode: mode.id })
                     }
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] transition-colors",
+                      "rounded-md px-2 py-1 font-mono text-[11px] transition-colors",
                       active
-                        ? "bg-panel-2 font-medium text-ink"
+                        ? "bg-brand-soft font-medium text-ink"
                         : "text-dim hover:text-ink",
                     )}
                   >
-                    <Icon className="h-3 w-3" aria-hidden />
                     {mode.label}
                   </button>
                 );
@@ -241,11 +216,12 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
+          {/* Response style */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Response style</p>
-              <p className="mt-0.5 text-[11.5px] text-dim">
-                Tight bulleted mental models vs deeper walkthroughs.
+              <p className="mt-0.5 text-[11px] text-dim">
+                Tight mental models vs deeper walkthroughs.
               </p>
             </div>
             <div className="inline-flex rounded-lg border border-line bg-panel p-0.5">
@@ -260,7 +236,7 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
                   className={cn(
                     "rounded-md px-2.5 py-1 text-[11.5px] capitalize transition-colors",
                     learnerProfile.responseStyle === style
-                      ? "bg-panel-2 font-medium text-ink"
+                      ? "bg-brand-soft font-medium text-ink"
                       : "text-dim hover:text-ink",
                   )}
                 >
@@ -273,14 +249,9 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
       </section>
 
       {/* Focus Topics */}
-      <section className="space-y-2.5 border-t border-line pt-5">
+      <section className="space-y-2 border-t border-line pt-4">
         <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <h3 className="text-[12.5px] font-medium text-ink">Focus topics</h3>
-            <p className="mt-0.5 text-[11.5px] text-dim">
-              Shown as starting points on new tracks (up to 10 topics).
-            </p>
-          </div>
+          <h3 className="text-[12.5px] font-medium text-ink">Focus topics</h3>
           <span className="font-mono text-[11px] tabular-nums text-dim">
             {learnerProfile.focusTopics.length}/10
           </span>
@@ -291,38 +262,33 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             type="text"
             value={customTopic}
             onChange={(e) => setCustomTopic(e.target.value)}
-            placeholder="Add your own topic (e.g. AI inference engines, Rust async)…"
+            placeholder="Add topic (e.g. AI inference engines, Rust async)…"
             maxLength={60}
             className="h-8 flex-1 rounded-md border border-line bg-canvas px-2.5 text-xs text-ink outline-none placeholder:text-dim focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
           />
           <Button type="submit" size="sm" variant="outline" disabled={!customTopic.trim()}>
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" aria-hidden />
             Add
           </Button>
         </form>
 
-        {learnerProfile.focusTopics.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
-            {learnerProfile.focusTopics.map((topic) => (
-              <span
-                key={topic}
-                className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-medium text-ink"
+        <div className="flex flex-wrap gap-1.5">
+          {learnerProfile.focusTopics.map((topic) => (
+            <span
+              key={topic}
+              className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-panel-2 px-2 py-0.5 text-[11px] font-medium text-ink"
+            >
+              <span>{topic}</span>
+              <button
+                type="button"
+                onClick={() => removeTopic(topic)}
+                aria-label={`Remove ${topic}`}
+                className="rounded p-0.5 text-dim transition-colors hover:bg-panel hover:text-ink"
               >
-                <span>{topic}</span>
-                <button
-                  type="button"
-                  onClick={() => removeTopic(topic)}
-                  aria-label={`Remove ${topic}`}
-                  className="rounded-full p-0.5 text-dim transition-colors hover:bg-panel hover:text-ink"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-1.5 pt-1">
+                <X className="h-2.5 w-2.5" aria-hidden />
+              </button>
+            </span>
+          ))}
           {FOCUS_TOPIC_PRESETS.filter((t) => !learnerProfile.focusTopics.includes(t)).map(
             (topic) => (
               <button
@@ -334,7 +300,7 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
                     focusTopics: [...learnerProfile.focusTopics, topic].slice(0, 10),
                   })
                 }
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11px] text-dim transition-colors hover:border-line-strong hover:text-ink"
+                className="inline-flex items-center gap-1 rounded-md border border-dashed border-line bg-canvas/50 px-2 py-0.5 text-[11px] text-dim transition-colors hover:border-line-strong hover:text-ink"
               >
                 <Plus className="h-2.5 w-2.5" aria-hidden />
                 {topic}
@@ -344,77 +310,117 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
         </div>
       </section>
 
-      {/* Active Tutoring System Prompt */}
-      <section className="space-y-2 border-t border-line pt-5">
+      {/* Standing Instructions (composes cleanly with calibration) */}
+      <section className="space-y-1.5 border-t border-line pt-4">
+        <label htmlFor="custom-instructions" className="block text-[12.5px] font-medium text-ink">
+          Additional instructions
+        </label>
+        <p className="text-[11px] text-dim">
+          Appended to your compiled tutoring prompt without overriding the calibration settings above.
+        </p>
+        <textarea
+          id="custom-instructions"
+          rows={2}
+          value={learnerProfile.customInstructions}
+          onChange={(e) =>
+            onLearnerProfileChange({ ...learnerProfile, customInstructions: e.target.value })
+          }
+          placeholder="e.g. Always require memory/bandwidth math before naming optimizations."
+          className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs leading-relaxed text-ink outline-none placeholder:text-dim focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+        />
+      </section>
+
+      {/* Active Tutoring System Prompt — read-only preview until explicit override */}
+      <section className="space-y-2 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <label htmlFor="tutoring-prompt" className="text-[12.5px] font-medium text-ink">
               Active tutoring system prompt
             </label>
-            <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10.5px] text-dim">
+            <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] text-dim">
               {isCustomPrompt ? "Custom override" : "Auto-generated"}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={copyPrompt}
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
             >
               {copiedPrompt ? (
-                <Check className="h-3 w-3 text-ok" />
+                <Check className="h-3 w-3 text-ok" aria-hidden />
               ) : (
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3 w-3" aria-hidden />
               )}
               <span>{copiedPrompt ? "Copied" : "Copy"}</span>
             </button>
-            {isCustomPrompt && (
+            {isPromptEditable ? (
               <button
                 type="button"
-                onClick={() =>
-                  onLearnerProfileChange({ ...learnerProfile, customSystemPrompt: "" })
-                }
+                onClick={() => {
+                  setEditingOverride(false);
+                  if (isCustomPrompt) {
+                    onLearnerProfileChange({ ...learnerProfile, customSystemPrompt: "" });
+                  }
+                }}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-brand transition-colors hover:bg-brand-soft"
               >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
+                <RotateCcw className="h-3 w-3" aria-hidden />
+                <span>{isCustomPrompt ? "Reset to auto" : "Done"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingOverride(true)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              >
+                <Pencil className="h-3 w-3" aria-hidden />
+                <span>Override</span>
               </button>
             )}
           </div>
         </div>
+        {isPromptEditable && (
+          <p className="text-[11px] text-dim">
+            Editing this replaces the auto-generated prompt and pauses calibration fields above until reset.
+          </p>
+        )}
         <textarea
           id="tutoring-prompt"
           rows={5}
+          readOnly={!isPromptEditable}
           value={effectivePrompt}
-          onChange={(e) =>
+          onChange={(e) => {
+            if (!isPromptEditable) return;
             onLearnerProfileChange({
               ...learnerProfile,
               customSystemPrompt: e.target.value,
-            })
-          }
-          className="w-full rounded-lg border border-line bg-canvas p-3 font-mono text-[11.5px] leading-relaxed text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+            });
+          }}
+          className={cn(
+            "w-full rounded-lg border border-line p-3 font-mono text-[11px] leading-relaxed outline-none",
+            isPromptEditable
+              ? "bg-canvas text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+              : "bg-canvas/55 text-dim cursor-default",
+          )}
         />
       </section>
 
       {onReplayWalkthrough && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas/60 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <Route className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-            <div>
-              <div className="text-[12.5px] font-medium text-ink">Guided walkthrough</div>
-              <div className="text-[11px] text-dim">
-                Replay the Mellon onboarding tour and re-calibrate your profile.
-              </div>
-            </div>
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex items-center gap-2 text-[12px] text-dim">
+            <Route className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+            <span>Need a refresher on Mellon’s workflow?</span>
           </div>
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="ghost"
             onClick={() => {
               onOpenChange(false);
               onReplayWalkthrough();
             }}
+            className="text-dim hover:text-ink"
           >
             Replay tour
           </Button>

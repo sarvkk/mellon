@@ -249,9 +249,17 @@ export function KnowledgeGraphCanvas({
     return set;
   }, [focusId, edges]);
 
+  const fitPadding = React.useMemo(() => {
+    let maxLen = 12;
+    for (const n of nodes) {
+      if (n.label.length > maxLen) maxLen = n.label.length;
+    }
+    return Math.min(180, Math.max(115, Math.round(maxLen * 3.8 + 48)));
+  }, [nodes]);
+
   const activeLinkColor = isDarkTheme ? "rgba(214, 178, 112, 0.88)" : brandColor;
-  const idleLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.30)" : "rgba(71, 85, 105, 0.28)";
-  const mutedLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.22)" : "rgba(71, 85, 105, 0.22)";
+  const idleLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.34)" : "rgba(71, 85, 105, 0.46)";
+  const mutedLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.22)" : "rgba(71, 85, 105, 0.28)";
 
   return (
     <div
@@ -281,7 +289,7 @@ export function KnowledgeGraphCanvas({
             onEngineStop={() => {
               if (!hasFittedRef.current) {
                 hasFittedRef.current = true;
-                fg2dRef.current?.zoomToFit?.(220, 92);
+                fg2dRef.current?.zoomToFit?.(220, fitPadding);
               }
             }}
             onNodeClick={(node) => {
@@ -434,18 +442,24 @@ export function KnowledgeGraphCanvas({
               ctx.fillText(node.label, x, labelY);
               ctx.restore();
             }}
-            nodePointerAreaPaint={(rawNode, color, ctx) => {
+            nodePointerAreaPaint={(rawNode, color, ctx, globalScale) => {
               const node = rawNode as GraphNodeDatum;
+              const x = node.x ?? 0;
+              const y = node.y ?? 0;
               const radius = Math.sqrt(node.val) * 2.7 + 5;
               ctx.fillStyle = color;
               ctx.beginPath();
-              ctx.arc(node.x ?? 0, node.y ?? 0, radius, 0, 2 * Math.PI, false);
+              ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
               ctx.fill();
+              const fontSize = Math.max(2.6, Math.min(13, 11.5 / globalScale));
+              const labelY = y + Math.sqrt(node.val) * 2.7 + 5 / globalScale;
+              const approxW = Math.max(24 / globalScale, node.label.length * fontSize * 0.62);
+              ctx.fillRect(x - approxW / 2, labelY - 2 / globalScale, approxW, fontSize + 5 / globalScale);
             }}
           />
           <button
             type="button"
-            onClick={() => fg2dRef.current?.zoomToFit?.(300, 92)}
+            onClick={() => fg2dRef.current?.zoomToFit?.(300, fitPadding)}
             aria-label="Fit graph to view"
             title="Fit graph to view"
             className="absolute right-3 bottom-3 inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel/90 text-dim shadow-sm transition-colors hover:bg-panel-2 hover:text-ink"
@@ -458,7 +472,7 @@ export function KnowledgeGraphCanvas({
           width={size.width}
           height={size.height}
           graphData={graphData}
-          backgroundColor="#050505"
+          backgroundColor={canvasBg}
           nodeLabel={(rawNode) => {
             const node = rawNode as GraphNodeDatum;
             const dueTag = dueIds?.has(node.id) ? " · due" : "";
@@ -466,16 +480,17 @@ export function KnowledgeGraphCanvas({
           }}
           nodeColor={(rawNode) => {
             const node = rawNode as GraphNodeDatum;
-            if (neighbors && !neighbors.has(node.id)) return "#2a2a2e";
-            return MASTERY_COLORS[node.mastery] ?? MASTERY_COLORS.introduced;
+            if (neighbors && !neighbors.has(node.id)) return isDarkTheme ? "#2a2a2e" : "#cbd5e1";
+            const masteryPalette = isDarkTheme ? MASTERY_COLORS : MASTERY_COLORS_LIGHT;
+            return masteryPalette[node.mastery] ?? masteryPalette.introduced;
           }}
           nodeVal={(rawNode) => (rawNode as GraphNodeDatum).val}
           linkColor={(link) => {
             const l = link as GraphLinkDatum;
             const s = typeof l.source === "object" ? l.source.id : String(l.source);
             const t = typeof l.target === "object" ? l.target.id : String(l.target);
-            if (!neighbors) return "rgba(148, 163, 184, 0.35)";
-            return neighbors.has(s) && neighbors.has(t) ? "#c9a86a" : "rgba(148, 163, 184, 0.08)";
+            if (!neighbors) return idleLinkColor;
+            return neighbors.has(s) && neighbors.has(t) ? activeLinkColor : mutedLinkColor;
           }}
           linkDirectionalArrowLength={3}
           linkDirectionalArrowRelPos={1}

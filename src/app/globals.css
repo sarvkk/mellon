@@ -36,6 +36,7 @@
   --border-strong: color-mix(in srgb, var(--fg) 16%, var(--border));
   --surface-subtle: color-mix(in srgb, var(--fg) 7%, var(--surface));
   --fg-muted: color-mix(in srgb, var(--fg) 73%, var(--surface));
+  --message-bg: color-mix(in srgb, var(--brand) 18%, var(--surface));
   --brand-soft: color-mix(in srgb, var(--brand) 14%, var(--surface));
   --background: var(--bg);
   --foreground: var(--fg);
@@ -475,4 +476,59 @@ pre code {
 /* Keep the Next development badge off the tray's grading controls. */
 body:has([data-micro-drill-window]) nextjs-portal {
   display: none;
+}
+
+/* One turn tree keeps selection, streaming and expansion state across layouts. */
+@layer components {
+  .turn-response {
+    @apply pt-6 sm:pt-8;
+  }
+  .turn-avatar {
+    @apply hidden sm:flex;
+  }
+  .turn-prompt {
+    @apply ml-auto w-fit max-w-[calc(100%_-_2.5rem)] rounded-2xl rounded-tr-md px-4 py-2.5 sm:max-w-[min(78ch,76%)];
+    background-color: var(--message-bg);
+  }
+  .turn-copy {
+    @apply top-1.5 right-full pr-1;
+  }
+  :root:not([data-chat-layout="notebook"], [data-chat-layout="rail"], [data-chat-layout="transcript"]) .turn-author {
+    @apply sr-only;
+  }
+  :root:is([data-chat-layout="notebook"], [data-chat-layout="rail"], [data-chat-layout="transcript"]) {
+    .turn-prompt {
+      @apply m-0 w-full max-w-none rounded-none bg-transparent p-0;
+    }
+    .turn-author {
+      @apply mb-1.5 block text-[13px] font-semibold text-brand;
+    }
+    .turn-copy {
+      @apply -top-1.5 right-0 pr-0;
+    }
+    .turn-response {
+      @apply pt-5;
+    }
+    .turn-avatar {
+      @apply hidden;
+    }
+  }
+  :root:is([data-chat-layout="notebook"], [data-chat-layout="rail"]) {
+    .turn-prompt {
+      @apply rounded-lg px-4 py-3;
+      background-color: var(--message-bg);
+    }
+    .turn-copy {
+      @apply top-1.5 right-2;
+    }
+  }
+  :root[data-chat-layout="notebook"] .turn-prompt {
+    @apply border border-line;
+  }
+  :root[data-chat-layout="rail"] .turn-prompt {
+    @apply border-l-[3px] border-brand;
+  }
+  :root[data-chat-layout="transcript"] .turn-prompt {
+    @apply border-b border-line pb-5;
+  }
 }

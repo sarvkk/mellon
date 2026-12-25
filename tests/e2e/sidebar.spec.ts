@@ -39,6 +39,12 @@ test("narrow sidebar filters, navigates, and persists pins", async ({ page, requ
   }).toBe(true);
   await page.reload();
   await expect(sidebar.locator("[data-index='0']")).toContainText("Study calculus");
+  await sidebar.locator("[data-index='0']").hover();
+  await sidebar.getByRole("button", { name: "Unpin Study calculus" }).click();
+  await expect.poll(async () => {
+    const { workspace } = await (await request.get("/api/workspace")).json();
+    return workspace.sessions.find((track: {id: string}) => track.id === "study-2")?.pinned;
+  }).toBe(false);
   await page.keyboard.press("Alt+ArrowDown");
   await expect(sidebar.locator('[aria-current="page"]')).toContainText("Inference engines");
   await sidebar.getByRole("button", { name: "Filter tracks" }).click();
@@ -60,8 +66,8 @@ test("appearance presets follow system mode and control workspace surfaces", asy
       const palette = preset[colorScheme];
       await expect.poll(() => page.evaluate(() => {
         const css = getComputedStyle(document.documentElement);
-        return ["--bg", "--surface", "--sidebar", "--brand"].map(key => css.getPropertyValue(key).trim());
-      })).toEqual([palette.canvas, palette.surface, palette.sidebar, palette.brand]);
+        return ["--bg", "--surface", "--sidebar", "--brand", "--line-base", "--fg-muted", "--message-bg"].map(key => css.getPropertyValue(key).trim());
+      })).toEqual([palette.canvas, palette.surface, palette.sidebar, palette.brand, palette.line, palette.muted, palette.message]);
     }
   }
   const border = () => dialog.evaluate(el => getComputedStyle(el).borderTopColor);
