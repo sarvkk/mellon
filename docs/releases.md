@@ -74,6 +74,10 @@ development. The installer includes only `.next/standalone`, `electron/`, and
 `package.json`. The installer leaves out the rest of the repository's
 `node_modules` directory.
 
+Linux packages install desktop icons from `build/icons` (`16x16.png` through
+`512x512.png`). GNOME and Yaru index hicolor through `512x512`, which is the
+range those packages install.
+
 On macOS, `build/entitlements.mac.plist` sets the Hardened Runtime permissions
 for JIT compilation and library validation that Electron and its ACP agents
 need.

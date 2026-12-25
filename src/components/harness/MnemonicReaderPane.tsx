@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {
-  BookOpenCheck,
+  BookOpenText,
   Brain,
   CheckCircle2,
   Circle,
@@ -271,7 +271,7 @@ export function MnemonicReaderPane({
     >
       <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <BookOpenCheck className="h-4 w-4 shrink-0 text-brand" />
+          <BookOpenText className="h-4 w-4 shrink-0 text-brand" />
           <div className="min-w-0">
             <h2 className="truncate text-[12.5px] font-semibold text-ink">
               {doc ? doc.title : "Mnemonic Reader"}
