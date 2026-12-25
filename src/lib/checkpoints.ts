@@ -252,6 +252,17 @@ export async function revertToCheckpoint(
   const restoredFiles: string[] = [];
   const deletedFiles: string[] = [];
 
+  const readBlobMode = async (relPath: string): Promise<number> => {
+    try {
+      const entry = (await gitText(resolved, ["ls-tree", targetCommit, "--", relPath])).trim();
+      const gitMode = entry.split(/\s+/)[0];
+      if (gitMode === "100755") return 0o755;
+    } catch {
+      // fall through to default mode
+    }
+    return 0o644;
+  };
+
   for (let i = 0; i < parts.length; ) {
     const status = parts[i++];
     if (!status) continue;
@@ -264,10 +275,13 @@ export async function revertToCheckpoint(
         fs.rmSync(newFull, { force: true });
         deletedFiles.push(newPath);
       }
-      const oldData = await readBlobAtCommit(resolved, targetCommit, oldPath);
+      const [oldData, oldMode] = await Promise.all([
+        readBlobAtCommit(resolved, targetCommit, oldPath),
+        readBlobMode(oldPath),
+      ]);
       const oldFull = path.join(resolved, oldPath);
       fs.mkdirSync(path.dirname(oldFull), { recursive: true });
-      writeFileAtomicSync(oldFull, oldData, { backup: false });
+      writeFileAtomicSync(oldFull, oldData, { backup: false, mode: oldMode });
       restoredFiles.push(oldPath);
       continue;
     }
@@ -281,9 +295,12 @@ export async function revertToCheckpoint(
       continue;
     }
     // M, D, T: restore the file from the snapshot.
-    const data = await readBlobAtCommit(resolved, targetCommit, relPath);
+    const [data, mode] = await Promise.all([
+      readBlobAtCommit(resolved, targetCommit, relPath),
+      readBlobMode(relPath),
+    ]);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    writeFileAtomicSync(fullPath, data, { backup: false });
+    writeFileAtomicSync(fullPath, data, { backup: false, mode });
     restoredFiles.push(relPath);
   }
 

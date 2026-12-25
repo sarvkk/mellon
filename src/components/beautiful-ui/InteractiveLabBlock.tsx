@@ -186,8 +186,12 @@ export function CrucibleRefereeLab({
 
   const isPython = spec.language === "python";
   const langBadge = isPython ? "python" : spec.language === "typescript" ? "ts" : "js";
+  const specKey = `${spec.title}\0${spec.language}\0${spec.starterCode}\0${spec.harnessCode}`;
+  const prevSpecKeyRef = React.useRef(specKey);
 
   React.useEffect(() => {
+    if (prevSpecKeyRef.current === specKey) return;
+    prevSpecKeyRef.current = specKey;
     abortRef.current?.abort();
     abortRef.current = null;
     activeRunIdRef.current = null;
@@ -200,7 +204,7 @@ export function CrucibleRefereeLab({
     setStdout(null);
     setFailedAttempts(0);
     setRevealedHintCount(0);
-  }, [spec]);
+  }, [specKey, spec.starterCode]);
 
   React.useEffect(() => {
     return () => {

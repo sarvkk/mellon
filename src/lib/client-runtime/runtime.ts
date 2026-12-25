@@ -327,11 +327,12 @@ export class ClientRuntime {
   }
 
   private async syncTurns(): Promise<void> {
-    let serverTurns: TurnSummary[] = [];
+    let serverTurns: TurnSummary[];
     try {
       serverTurns = await this.transport.listTurns();
     } catch {
-      serverTurns = [];
+      // Transient fetch failure — keep current local streaming state instead of clearing it.
+      return;
     }
     const localTurns = this.state.turnsByTrack;
     const byId = new Map<string, HarnessTurn>();
@@ -779,11 +780,18 @@ export class ClientRuntime {
     const entry = this.activeTurns.get(trackId);
     const agentId = entry?.agentId ?? fallback?.agentId ?? "agy";
     const cwd = entry?.cwd ?? fallback?.cwd;
-    void this.transport.cancelTurn({ agentId, trackId, cwd }).then(() => {
-      if (!entry || this.activeTurns.get(trackId) !== entry) return;
-      entry.cancelled = true;
-      entry.close?.();
-    }).catch(() => this.hooks.onToast?.("Failed to stop the agent turn.", "error"));
+    void this.transport
+      .cancelTurn({ agentId, trackId, cwd })
+      .then((res) => {
+        if (!entry || this.activeTurns.get(trackId) !== entry) return;
+        if (res.cancelled) {
+          entry.cancelled = true;
+          entry.close?.();
+        } else {
+          this.hooks.onToast?.("Agent turn could not be cancelled.", "error");
+        }
+      })
+      .catch(() => this.hooks.onToast?.("Failed to stop the agent turn.", "error"));
   }
 
   async resolvePermission(

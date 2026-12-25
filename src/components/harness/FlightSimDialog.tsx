@@ -237,16 +237,23 @@ export function FlightSimDialog({
           confidence,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
         session?: PublicFlightSession;
         graph?: KnowledgeGraphData;
-      };
-      if (data.session) setSession(data.session);
-      if (data.graph) {
+      } | null;
+      if (!res.ok) {
+        toast.error(data?.error || `Failed to abort flight (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.session) setSession(data.session);
+      if (data?.graph) {
         broadcastKnowledgeGraphUpdate(data.graph);
         onGraphSynced(data.graph);
       }
       toast("Forfeited flight — sabotage diff unmasked and worktree cleaned up.");
+    } catch {
+      toast.error("Failed to contact flight server to abort.");
     } finally {
       setChecking(false);
     }

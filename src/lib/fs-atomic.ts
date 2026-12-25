@@ -6,6 +6,7 @@ const writeQueues = new Map<string, Promise<void>>();
 
 export interface AtomicWriteOptions {
   backup?: boolean;
+  mode?: number;
 }
 
 export type AtomicWriteContent = string | Uint8Array;
@@ -15,7 +16,7 @@ export function writeFileAtomicSync(
   content: AtomicWriteContent,
   options: AtomicWriteOptions = {},
 ): void {
-  const { backup = true } = options;
+  const { backup = true, mode = 0o600 } = options;
   const resolved = path.resolve(filePath);
   const dir = path.dirname(resolved);
   fs.mkdirSync(dir, { recursive: true });
@@ -28,7 +29,12 @@ export function writeFileAtomicSync(
   const backupTemp = backup && fs.existsSync(resolved) ? temporary() : undefined;
 
   try {
-    fs.writeFileSync(tmpPath, content, { mode: 0o600, flush: true });
+    fs.writeFileSync(tmpPath, content, { mode, flush: true });
+    try {
+      fs.chmodSync(tmpPath, mode);
+    } catch {
+      // ignore platform chmod errors
+    }
     if (backupTemp) {
       fs.copyFileSync(resolved, backupTemp);
       fs.chmodSync(backupTemp, 0o600);

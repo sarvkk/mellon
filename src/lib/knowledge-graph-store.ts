@@ -214,8 +214,9 @@ export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData>
     const dbTs = Date.parse(fromDb.updatedAt || "");
     const jsonTs = Date.parse(jsonGraph.updatedAt || "");
     if (Number.isFinite(jsonTs) && (!Number.isFinite(dbTs) || jsonTs > dbTs)) {
-      writeGraphToDb(db, jsonGraph);
-      return jsonGraph;
+      const reconciled = reconcileKnowledgeGraphs(fromDb, jsonGraph, [], Date.now());
+      writeGraphToDb(db, reconciled);
+      return reconciled;
     }
     return fromDb;
   }
@@ -298,7 +299,7 @@ export async function gradeConceptInStore(input: {
   const current = await loadKnowledgeGraphFromStore();
   const result = gradeConceptInGraph(current, input);
   if (!result.updatedNode) return result;
-  const saved = await saveKnowledgeGraphToStore(result.graph, { replace: true });
+  const saved = await saveKnowledgeGraphToStore(result.graph);
   return {
     ...result,
     graph: saved,

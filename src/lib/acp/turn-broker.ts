@@ -122,12 +122,7 @@ export function pruneExpiredTurns(now = Date.now()): void {
   for (const [id, turn] of turns.entries()) {
     if (turn.status === "running") continue;
     if ((turn.finishedAtMs ?? turn.createdAtMs) + TURN_RETENTION_MS < now) {
-      if (getJournal()) {
-        turn.events = [];
-        turn.bufferedBytes = 0;
-      } else {
-        turns.delete(id);
-      }
+      turns.delete(id);
     }
   }
 }

@@ -128,14 +128,12 @@ export function createHttpTransport(): ClientTransport {
     },
 
     async listTurns() {
-      try {
-        const res = await fetch("/api/acp/turns", { cache: "no-store" });
-        if (!res.ok) return [];
-        const data = (await res.json()) as { turns?: unknown[] };
-        return Array.isArray(data.turns) ? (data.turns as Awaited<ReturnType<ClientTransport["listTurns"]>>) : [];
-      } catch {
-        return [];
+      const res = await fetch("/api/acp/turns", { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`Failed to list turns (HTTP ${res.status})`);
       }
+      const data = (await res.json()) as { turns?: unknown[] };
+      return Array.isArray(data.turns) ? (data.turns as Awaited<ReturnType<ClientTransport["listTurns"]>>) : [];
     },
 
     startTurn(params) {
@@ -148,18 +146,16 @@ export function createHttpTransport(): ClientTransport {
     },
 
     async cancelTurn(params) {
-      try {
-        const res = await fetch("/api/acp/abort", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
-        });
-        if (!res.ok) return { cancelled: false };
-        const data = (await res.json()) as { cancelled?: boolean };
-        return { cancelled: Boolean(data.cancelled) };
-      } catch {
-        return { cancelled: false };
+      const res = await fetch("/api/acp/abort", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to cancel turn (HTTP ${res.status})`);
       }
+      const data = (await res.json()) as { cancelled?: boolean };
+      return { cancelled: Boolean(data.cancelled) };
     },
 
     async resolvePermission(requestId, optionId) {

@@ -99,6 +99,9 @@ export function slugifyConceptId(label: string): string {
   return (
     label
       .toLowerCase()
+      .replace(/\+\+/g, "-plus-plus")
+      .replace(/\+/g, "-plus-")
+      .replace(/#/g, "-sharp-")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 64) || "concept"
@@ -612,6 +615,10 @@ export function loadKnowledgeGraph(): KnowledgeGraphData {
     return {
       version: 1,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+      ...(typeof parsed.revision === "string" && parsed.revision ? { revision: parsed.revision } : {}),
+      ...(parsed.tombstones && typeof parsed.tombstones === "object" && !Array.isArray(parsed.tombstones)
+        ? { tombstones: parsed.tombstones }
+        : {}),
       nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
       edges: Array.isArray(parsed.edges) ? parsed.edges : [],
     };
