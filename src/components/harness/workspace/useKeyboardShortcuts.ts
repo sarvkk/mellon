@@ -36,6 +36,7 @@ interface UseKeyboardShortcutsParams {
   setInspectorOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   setModelPickerOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   setSetupOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
+  setMicroDrillOpen?: (value: boolean | ((prev: boolean) => boolean)) => void;
   setLearningMode: (value: LearningMode | ((prev: LearningMode) => LearningMode)) => void;
   handleAgentChange: (id: AcpAgentId) => void;
   handleSelectSession: (id: string) => void;
@@ -47,9 +48,6 @@ interface UseKeyboardShortcutsParams {
   promptTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
 }
 
-/**
- * Extracted from page.tsx: global keyboard shortcut handler
- */
 export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
   const {
     keybinds,
@@ -79,6 +77,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     setInspectorOpen,
     setModelPickerOpen,
     setSetupOpen,
+    setMicroDrillOpen,
     setLearningMode,
     handleAgentChange,
     handleSelectSession,
@@ -134,7 +133,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       notesOpen ||
       Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
 
-    // 1. Built-in shortcuts (user-configurable)
     if (matchesCombo(e, getEffectiveCombo(keybinds, "commandPalette"))) {
       e.preventDefault();
       setCmdOpen((o) => !o);
@@ -178,10 +176,14 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       return;
     }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "stashMessage"))) {
-      if (anyOverlayOpen) return;
       e.preventDefault();
       if (e.repeat) return;
       onStashOrPopMessage?.();
+      return;
+    }
+    if (matchesCombo(e, "Mod+Shift+M") && setMicroDrillOpen) {
+      e.preventDefault();
+      setMicroDrillOpen((o) => !o);
       return;
     }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "openSetup"))) {
@@ -229,7 +231,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       return;
     }
 
-    // 2. User-defined custom shortcuts
     for (const custom of keybinds.custom) {
       if (!matchesCombo(e, custom.combo)) continue;
       const hasMod = custom.combo.includes("Mod+") || custom.combo.includes("Alt+");

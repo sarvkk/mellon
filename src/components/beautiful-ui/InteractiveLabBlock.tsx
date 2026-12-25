@@ -6,6 +6,7 @@ import {
   Code2,
   Copy,
   Flame,
+  Lightbulb,
   Play,
   RotateCcw,
   Send,
@@ -20,6 +21,7 @@ import {
   buildRefereeIframeDocument,
   emitLabSubmission,
   extractHumanTodoSegments,
+  getLabHintState,
   type CrucibleLabSpec,
   type RefereeCheckResult,
 } from "@/lib/interactive-labs";
@@ -175,14 +177,40 @@ export function CrucibleRefereeLab({
   const [runnerDoc, setRunnerDoc] = React.useState<{ runId: string; srcDoc: string } | null>(null);
   const [results, setResults] = React.useState<RefereeCheckResult[]>([]);
   const [error, setError] = React.useState<string | null>(null);
+  const [stdout, setStdout] = React.useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = React.useState(0);
+  const [revealedHintCount, setRevealedHintCount] = React.useState(0);
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
+  const activeRunIdRef = React.useRef<string | null>(null);
+
+  const isPython = spec.language === "python";
+  const langBadge = isPython ? "python" : spec.language === "typescript" ? "ts" : "js";
+  const specKey = `${spec.title}\0${spec.language}\0${spec.starterCode}\0${spec.harnessCode}`;
+  const prevSpecKeyRef = React.useRef(specKey);
 
   React.useEffect(() => {
+    if (prevSpecKeyRef.current === specKey) return;
+    prevSpecKeyRef.current = specKey;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeRunIdRef.current = null;
     setCode(spec.starterCode);
     setGeneration(0);
+    setRunning(false);
+    setRunnerDoc(null);
     setResults([]);
     setError(null);
-  }, [spec]);
+    setStdout(null);
+    setFailedAttempts(0);
+    setRevealedHintCount(0);
+  }, [specKey, spec.starterCode]);
+
+  React.useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!runnerDoc) return;
@@ -190,6 +218,7 @@ export function CrucibleRefereeLab({
     const timeout = window.setTimeout(() => {
       setRunning(false);
       setError("Execution timed out after 2 seconds (possible infinite loop).");
+      setFailedAttempts((n) => n + 1);
       setRunnerDoc(null);
     }, 2000);
 
@@ -211,9 +240,14 @@ export function CrucibleRefereeLab({
       if (data.error) {
         setError(data.error);
         setResults([]);
+        setFailedAttempts((n) => n + 1);
       } else {
+        const nextResults = Array.isArray(data.results) ? data.results : [];
         setError(null);
-        setResults(Array.isArray(data.results) ? data.results : []);
+        setResults(nextResults);
+        if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
+          setFailedAttempts((n) => n + 1);
+        }
       }
     };
 
@@ -226,9 +260,61 @@ export function CrucibleRefereeLab({
 
   const runAdversary = () => {
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeRunIdRef.current = runId;
     setGeneration((g) => g + 1);
     setRunning(true);
     setError(null);
+    setStdout(null);
+
+    if (isPython) {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      void fetch("/api/labs/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          language: "python",
+          learnerCode: code,
+          harnessCode: spec.harnessCode,
+        }),
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            results?: RefereeCheckResult[];
+            error?: string;
+            stdout?: string;
+          };
+          if (activeRunIdRef.current !== runId) return;
+          setRunning(false);
+          setStdout(typeof data.stdout === "string" && data.stdout ? data.stdout : null);
+          if (!res.ok || data.error) {
+            setError(data.error || `Python referee request failed (${res.status}).`);
+            setResults([]);
+            setFailedAttempts((n) => n + 1);
+          } else {
+            const nextResults = Array.isArray(data.results) ? data.results : [];
+            setError(null);
+            setResults(nextResults);
+            if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
+              setFailedAttempts((n) => n + 1);
+            }
+          }
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          if (activeRunIdRef.current !== runId) return;
+          setRunning(false);
+          setError(err instanceof Error ? err.message : "Failed to reach local Python referee.");
+          setResults([]);
+          setFailedAttempts((n) => n + 1);
+        });
+      return;
+    }
+
     setRunnerDoc({
       runId,
       srcDoc: buildRefereeIframeDocument(runId, code, spec.harnessCode),
@@ -237,12 +323,31 @@ export function CrucibleRefereeLab({
 
   const passedCount = results.filter((r) => r.passed).length;
   const allPassed = results.length > 0 && passedCount === results.length;
+  const hintState = getLabHintState(spec, failedAttempts);
+  const revealedHints = hintState.availableHints.slice(0, revealedHintCount);
+  const hasMoreHints = revealedHintCount < hintState.availableHints.length;
+
+  const handleRequestHintFromTutor = () => {
+    const failing = results
+      .filter((r) => !r.passed)
+      .map((r) => `- [KILL] ${r.name}: ${r.detail}`)
+      .join("\n");
+    const prompt = `Give me ONLY a single small nudge (Level 1 hint — do NOT give the full solution) for why my v${generation} failed after ${failedAttempts} failed attempt${failedAttempts === 1 ? "" : "s"}:\n\n\`\`\`${langBadge}\n${code}\n\`\`\`\n\nFailing checks:\n${failing || error || "(runtime error)"}`;
+    if (onSendToTutor) {
+      onSendToTutor(prompt);
+      return;
+    }
+    const sent = emitLabSubmission(prompt);
+    if (sent) toast.success("Loaded hint request into composer");
+    else toast.error("Could not reach composer");
+  };
 
   const handleSendAttempt = () => {
     const summary = results
       .map((r) => `- [${r.passed ? "PASS" : "KILL"}] ${r.name}: ${r.detail}`)
       .join("\n");
-    const prompt = `Here is my Crucible v${generation} implementation and sandboxed referee output:\n\n\`\`\`js\n${code}\n\`\`\`\n\nReferee telemetry:\n${summary || error || "(not run yet)"}\n\nRespond as the Crucible adversary (or unmask in Phase 3 if all invariants survived).`;
+    const stdoutSection = stdout ? `\n\nCaptured stdout:\n\`\`\`\n${stdout}\n\`\`\`` : "";
+    const prompt = `Here is my Crucible v${generation} implementation and sandboxed referee output:\n\n\`\`\`${langBadge}\n${code}\n\`\`\`\n\nReferee telemetry:\n${summary || error || "(not run yet)"}${stdoutSection}\n\nRespond as the Crucible adversary (or unmask in Phase 3 if all invariants survived).`;
     if (onSendToTutor) {
       onSendToTutor(prompt);
       return;
@@ -258,6 +363,9 @@ export function CrucibleRefereeLab({
         <div className="flex items-center gap-2">
           <Flame className="h-4 w-4 text-brand" />
           <span className="text-[12.5px] font-semibold text-ink">{spec.title}</span>
+          <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-dim">
+            {langBadge}
+          </span>
           <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
             v{generation}
           </span>
@@ -284,10 +392,18 @@ export function CrucibleRefereeLab({
             size="xs"
             variant="ghost"
             onClick={() => {
+              abortRef.current?.abort();
+              abortRef.current = null;
+              activeRunIdRef.current = null;
               setCode(spec.starterCode);
               setGeneration(0);
+              setRunning(false);
+              setRunnerDoc(null);
               setResults([]);
               setError(null);
+              setStdout(null);
+              setFailedAttempts(0);
+              setRevealedHintCount(0);
             }}
           >
             <RotateCcw className="h-3 w-3" aria-hidden />
@@ -363,7 +479,8 @@ export function CrucibleRefereeLab({
           {results.length === 0 && !error ? (
             <p className="rounded-lg border border-dashed border-line p-4 text-[12px] text-dim">
               Edit <code className="font-mono text-ink">v{generation}</code> on the left and click{" "}
-              <strong className="text-ink">Run Adversary</strong> to test your design in an isolated sandbox.
+              <strong className="text-ink">Run Adversary</strong> to test your design in{" "}
+              {isPython ? "an isolated local Python 3 runner" : "an isolated sandbox"}.
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -390,6 +507,89 @@ export function CrucibleRefereeLab({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {stdout && (
+            <div className="rounded-lg border border-line bg-canvas px-2.5 py-2">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                Stdout
+              </div>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-snug text-ink">
+                {stdout}
+              </pre>
+            </div>
+          )}
+
+          {!allPassed && failedAttempts > 0 && (
+            <div className="rounded-lg border border-line bg-canvas/80 px-2.5 py-2">
+              {!hintState.unlocked ? (
+                <div className="flex items-center gap-1.5 text-[11px] text-dim">
+                  <Lightbulb className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                  <span>
+                    No-hints mode — safety-net hint unlocks after{" "}
+                    <strong className="font-mono tabular-nums text-ink">
+                      {hintState.attemptsRemaining}
+                    </strong>{" "}
+                    more failed {hintState.attemptsRemaining === 1 ? "try" : "tries"}.
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                      <Lightbulb className="h-3.5 w-3.5 text-brand" aria-hidden />
+                      <span>
+                        {hintState.noHintsMode
+                          ? `Safety-net hints (${failedAttempts} failed tries)`
+                          : "Progressive hints"}
+                      </span>
+                      {hintState.availableHints.length > 0 && (
+                        <span className="tabular-nums text-ink">
+                          {revealedHintCount}/{hintState.availableHints.length}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {hasMoreHints && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setRevealedHintCount((c) => c + 1)}
+                        >
+                          <Lightbulb className="h-3 w-3 text-brand" aria-hidden />
+                          {revealedHintCount === 0 ? "Reveal hint" : "Next hint"}
+                        </Button>
+                      )}
+                      {(!hasMoreHints || hintState.availableHints.length === 0) && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          onClick={handleRequestHintFromTutor}
+                        >
+                          <Send className="h-3 w-3" aria-hidden />
+                          Ask tutor for nudge
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {revealedHints.length > 0 && (
+                    <ol className="space-y-1.5 pl-4 text-[11.5px] leading-snug text-ink list-decimal">
+                      {revealedHints.map((hint, idx) => (
+                        <li
+                          key={`${idx}-${hint.slice(0, 20)}`}
+                          className="rounded border border-brand/25 bg-brand-soft/20 px-2 py-1"
+                        >
+                          {hint}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

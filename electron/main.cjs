@@ -17,10 +17,10 @@ const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const net = require("node:net");
 const { hydrateMacProcessPath } = require("./mac-env.cjs");
 const {
   createReadySignalDetector,
+  tryBindPort,
   waitForServer,
   createBootReadinessGate,
 } = require("./readiness.cjs");
@@ -282,19 +282,6 @@ function setAppZoom(nextFactor) {
   }
 }
 
-function tryBindPort(port) {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(port, "127.0.0.1", () => {
-      const address = server.address();
-      const boundPort = typeof address === "object" && address ? address.port : port;
-      server.close(() => resolve(boundPort));
-    });
-  });
-}
-
 async function getPreferredPort(preferred) {
   // Prefer a deterministic loopback port so Chromium's origin-scoped localStorage
   // survives Electron restarts; fall back to an ephemeral port only if occupied.
@@ -533,6 +520,35 @@ function centeredDrillBounds(size = { width: 620, height: 390 }) {
 
 let microDrillLastUrl = null;
 
+const windowPreferences = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  preload: path.join(__dirname, "preload.cjs"),
+};
+
+function guardNavigation(webContents) {
+  webContents.setWindowOpenHandler(({ url: target }) => {
+    if (target.startsWith("http://") || target.startsWith("https://")) {
+      shell.openExternal(target);
+    }
+    return { action: "deny" };
+  });
+
+  webContents.on("will-navigate", (event, target) => {
+    try {
+      const targetOrigin = new URL(target).origin;
+      if (currentOrigin && targetOrigin === currentOrigin) return;
+    } catch {
+      // fall through and block
+    }
+    event.preventDefault();
+    if (target.startsWith("http://") || target.startsWith("https://")) {
+      shell.openExternal(target);
+    }
+  });
+}
+
 function createMicroDrillWindow(targetUrl) {
   microDrillLastUrl = targetUrl;
   microDrillWindow = new BrowserWindow({
@@ -550,33 +566,10 @@ function createMicroDrillWindow(targetUrl) {
     show: false,
     backgroundColor: currentBackgroundColor || "#0b111b",
     title: "Mellon Micro-Drill",
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      preload: path.join(__dirname, "preload.cjs"),
-    },
+    webPreferences: windowPreferences,
   });
 
-  microDrillWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      shell.openExternal(target);
-    }
-    return { action: "deny" };
-  });
-
-  microDrillWindow.webContents.on("will-navigate", (event, target) => {
-    try {
-      const targetOrigin = new URL(target).origin;
-      if (currentOrigin && targetOrigin === currentOrigin) return;
-    } catch {
-      // fall through and block
-    }
-    event.preventDefault();
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      shell.openExternal(target);
-    }
-  });
+  guardNavigation(microDrillWindow.webContents);
 
   microDrillWindow.on("blur", () => {
     if (microDrillWindow && !microDrillWindow.isDestroyed() && !isDev) {
@@ -719,12 +712,7 @@ function createWindow(url) {
       : { frame: false }),
     autoHideMenuBar: true,
     show: false,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      preload: path.join(__dirname, "preload.cjs"),
-    },
+    webPreferences: windowPreferences,
   });
 
   if (state.maximized) {
@@ -820,26 +808,7 @@ function createWindow(url) {
       }, 4000);
     }
   });
-  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      shell.openExternal(target);
-    }
-    return { action: "deny" };
-  });
-
-  // Prevent top-level navigation away from the local Mellon server.
-  mainWindow.webContents.on("will-navigate", (event, target) => {
-    try {
-      const targetOrigin = new URL(target).origin;
-      if (currentOrigin && targetOrigin === currentOrigin) return;
-    } catch {
-      // fall through and block
-    }
-    event.preventDefault();
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      shell.openExternal(target);
-    }
-  });
+  guardNavigation(mainWindow.webContents);
 
   mainWindow.on("close", () => saveWindowState(mainWindow));
   mainWindow.on("closed", () => {

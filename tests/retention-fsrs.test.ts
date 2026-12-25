@@ -1,7 +1,7 @@
+import { withTempEnv } from "./temp-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import {
@@ -172,12 +172,7 @@ test("buildTriagePlan identifies Knowledge Frontier nodes whose prerequisites ar
 });
 
 test("SQLite knowledge-graph store persists FSRS state, recall prompts, and grades across reopen", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fsrs-store-"));
-  const prevHome = process.env.MELLON_HOME;
-  const prevDb = process.env.MELLON_DB_PATH;
-  process.env.MELLON_HOME = tmp;
-  process.env.MELLON_DB_PATH = path.join(tmp, "mellon.db");
-  try {
+  await withTempEnv(async (tmp) => {
     const graph = mergeConceptsIntoGraph(
       EMPTY_KNOWLEDGE_GRAPH,
       {
@@ -221,23 +216,11 @@ test("SQLite knowledge-graph store persists FSRS state, recall prompts, and grad
     assert.equal(preserved?.fsrs?.reps, 1);
     assert.equal(preserved?.mastery, "practiced");
     assert.equal(afterStaleSave.nodes.length, 2);
-  } finally {
-    closeLocalDatabase();
-    if (prevHome === undefined) delete process.env.MELLON_HOME;
-    else process.env.MELLON_HOME = prevHome;
-    if (prevDb === undefined) delete process.env.MELLON_DB_PATH;
-    else process.env.MELLON_DB_PATH = prevDb;
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 });
 
 test("cross-window deletion tombstones prevent stale resurrection while preserving unrelated additions and intentional relearning", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fsrs-tombstone-"));
-  const prevHome = process.env.MELLON_HOME;
-  const prevDb = process.env.MELLON_DB_PATH;
-  process.env.MELLON_HOME = tmp;
-  process.env.MELLON_DB_PATH = path.join(tmp, "mellon.db");
-  try {
+  await withTempEnv(async () => {
     const t0 = Date.now() - 60_000;
     const initial: KnowledgeGraphData = {
       version: 1,
@@ -311,14 +294,7 @@ test("cross-window deletion tombstones prevent stale resurrection while preservi
     assert.ok(relearnedNode);
     assert.equal(relearnedNode.mastery, "practiced");
     assert.equal(afterRelearn.tombstones?.promises, undefined);
-  } finally {
-    closeLocalDatabase();
-    if (prevHome === undefined) delete process.env.MELLON_HOME;
-    else process.env.MELLON_HOME = prevHome;
-    if (prevDb === undefined) delete process.env.MELLON_DB_PATH;
-    else process.env.MELLON_DB_PATH = prevDb;
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 });
 
 test("reconcileKnowledgeGraphs preserves non-due FIRe fractional credit against stale snapshots", () => {

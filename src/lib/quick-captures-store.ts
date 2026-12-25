@@ -14,6 +14,16 @@ export interface QuickCaptureItem {
   createdAt: string;
 }
 
+interface QuickCaptureRow {
+  id: string;
+  text: string;
+  source_title: string | null;
+  source_url: string | null;
+  project_id: string | null;
+  status: string;
+  created_at: string;
+}
+
 export async function listQuickCaptures(
   status?: QuickCaptureStatus | "all",
   limit = 50,
@@ -23,24 +33,8 @@ export async function listQuickCaptures(
   const capped = Math.max(1, Math.min(200, Math.floor(limit)));
   const rows =
     !status || status === "all"
-      ? db.all<{
-          id: string;
-          text: string;
-          source_title: string | null;
-          source_url: string | null;
-          project_id: string | null;
-          status: string;
-          created_at: string;
-        }>("SELECT * FROM quick_captures ORDER BY created_at DESC LIMIT ?", [capped])
-      : db.all<{
-          id: string;
-          text: string;
-          source_title: string | null;
-          source_url: string | null;
-          project_id: string | null;
-          status: string;
-          created_at: string;
-        }>("SELECT * FROM quick_captures WHERE status = ? ORDER BY created_at DESC LIMIT ?", [
+      ? db.all<QuickCaptureRow>("SELECT * FROM quick_captures ORDER BY created_at DESC LIMIT ?", [capped])
+      : db.all<QuickCaptureRow>("SELECT * FROM quick_captures WHERE status = ? ORDER BY created_at DESC LIMIT ?", [
           status,
           capped,
         ]);

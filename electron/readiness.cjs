@@ -129,7 +129,21 @@ function createBootReadinessGate() {
   };
 }
 
+function tryBindPort(port) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      const address = server.address();
+      const boundPort = typeof address === "object" && address ? address.port : port;
+      server.close(() => resolve(boundPort));
+    });
+  });
+}
+
 module.exports = {
+  tryBindPort,
   createReadySignalDetector,
   waitForServer,
   createBootReadinessGate,

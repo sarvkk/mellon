@@ -1,3 +1,4 @@
+import { serverError } from "@/lib/wire-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getGraphTriagePlan } from "@/lib/knowledge-graph";
 import { loadKnowledgeGraphFromStore } from "@/lib/knowledge-graph-store";
@@ -16,9 +17,6 @@ export async function GET(req: NextRequest) {
       totalConcepts: graph.nodes.length,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to build review triage." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to build review triage.");
   }
 }

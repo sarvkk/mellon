@@ -34,34 +34,23 @@ export default function MellonPage() {
               aria-label="Split-pane mobile view"
               className="flex shrink-0 items-center gap-1 border-b border-line bg-panel px-3 py-1.5"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMobilePane === "reader"}
-                onClick={() => setMobileReaderPane("reader")}
-                className={cn(
-                  "flex-1 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
-                  activeMobilePane === "reader"
-                    ? "bg-brand-soft font-medium text-ink"
-                    : "text-dim hover:text-ink",
-                )}
-              >
-                Reader
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMobilePane === "tutor"}
-                onClick={() => setMobileReaderPane("tutor")}
-                className={cn(
-                  "flex-1 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
-                  activeMobilePane === "tutor"
-                    ? "bg-brand-soft font-medium text-ink"
-                    : "text-dim hover:text-ink",
-                )}
-              >
-                Tutor
-              </button>
+              {(["reader", "tutor"] as const).map((pane) => (
+                <button
+                  key={pane}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeMobilePane === pane}
+                  onClick={() => setMobileReaderPane(pane)}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
+                    activeMobilePane === pane
+                      ? "bg-brand-soft font-medium text-ink"
+                      : "text-dim hover:text-ink",
+                  )}
+                >
+                  {pane === "reader" ? "Reader" : "Tutor"}
+                </button>
+              ))}
             </div>
           )}
           <div className="flex min-h-0 flex-1 overflow-hidden">

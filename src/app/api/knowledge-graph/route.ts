@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { EMPTY_KNOWLEDGE_GRAPH, type KnowledgeGraphData } from "@/lib/knowledge-graph";
+import type { KnowledgeGraphData } from "@/lib/knowledge-graph";
 import {
   loadKnowledgeGraphFromStore,
   saveKnowledgeGraphToStore,
 } from "@/lib/knowledge-graph-store";
 import { SCHEMA_VERSIONS, schemaErrorResponseMessage } from "@/lib/store-schema";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 import { knowledgeGraphPostRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -22,7 +22,10 @@ export async function GET() {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json({ graph: EMPTY_KNOWLEDGE_GRAPH });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load knowledge graph." },
+      { status: 500 },
+    );
   }
 }
 
@@ -51,9 +54,6 @@ export async function POST(req: NextRequest) {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save knowledge graph." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save knowledge graph.");
   }
 }

@@ -20,10 +20,13 @@ export const studyPackSurvivalSpecSchema = z.object({
 });
 
 export const studyPackRefereeSchema = z.object({
-  language: z.enum(["javascript", "typescript"]).default("javascript"),
+  language: z.enum(["javascript", "typescript", "python"]).default("javascript"),
   starterCode: z.string().max(12_000),
   harnessCode: z.string().max(16_000),
   entryFn: z.string().trim().min(1).max(64).optional(),
+  hints: z.array(z.string().trim().min(1).max(320)).max(4).optional(),
+  noHints: z.boolean().optional(),
+  hintsUnlockAfter: z.number().int().min(1).max(10).optional(),
 });
 
 export const mellonStudyPackSchema = z.object({
@@ -152,6 +155,121 @@ export const BUILT_IN_STUDY_PACKS: MellonStudyPack[] = [
       { from: "Safe Softmax Shifting", to: "Online Softmax Rescaling", relation: "prerequisite" },
       { from: "Online Softmax Rescaling", to: "HBM IO-Awareness", relation: "prerequisite" },
     ],
+    referee: {
+      language: "python",
+      entryFn: "tiled_attention",
+      hints: [
+        "Track a running row maximum `m` initialized to `-math.inf` alongside your running denominator `l` and output vector `acc`.",
+        "When a new tile produces a larger max `m_new = max(m, tile_max)`, multiply the previously accumulated `l` and `acc` by `exp(m - m_new)` before adding the new tile's shifted weights `exp(score - m_new)`.",
+        "Guard the very first tile (`m == -math.inf`) with `alpha = 0.0` so `exp(-inf - m_new)` doesn't misbehave when all scores are strongly negative.",
+      ],
+      starterCode: `import math
+
+def tiled_attention(Q, K, V, block_size=2):
+    """Compute exact softmax(Q @ K.T / sqrt(d)) @ V tile-by-tile over K/V.
+    Do not materialize the full N x N attention matrix.
+    """
+    d = len(Q[0])
+    scale = 1.0 / math.sqrt(d)
+    out = []
+    for q in Q:
+        # v0: naive unshifted tiled accumulator — overflows on +1000 outliers
+        # and divides by zero on -1000 scores. Replace with online softmax rescaling.
+        denom = 0.0
+        acc = [0.0] * d
+        for start in range(0, len(K), block_size):
+            for k, v in zip(K[start:start + block_size], V[start:start + block_size]):
+                score = sum(qi * ki for qi, ki in zip(q, k)) * scale
+                w = math.exp(score)
+                denom += w
+                for j in range(d):
+                    acc[j] += w * v[j]
+        out.append([x / denom for x in acc])
+    return out`,
+      harnessCode: `import math
+
+def _reference_attention(Q, K, V):
+    d = len(Q[0])
+    scale = 1.0 / math.sqrt(d)
+    out = []
+    for q in Q:
+        scores = [sum(qi * ki for qi, ki in zip(q, k)) * scale for k in K]
+        m = max(scores)
+        exps = [math.exp(s - m) for s in scores]
+        denom = sum(exps)
+        row = [0.0] * d
+        for w, v in zip(exps, V):
+            p = w / denom
+            for j in range(d):
+                row[j] += p * v[j]
+        out.append(row)
+    return out
+
+def _max_abs_err(a, b):
+    return max(abs(x - y) for ra, rb in zip(a, b) for x, y in zip(ra, rb))
+
+results = []
+
+# Test 1: benign multi-tile exactness
+Q1 = [[1.0, 0.5], [-0.5, 1.0], [0.2, -0.8], [0.7, 0.3]]
+K1 = [[0.5, 1.0], [1.0, -0.5], [-0.4, 0.9], [0.3, 0.2]]
+V1 = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]]
+try:
+    got1 = tiled_attention(Q1, K1, V1, block_size=2)
+    ref1 = _reference_attention(Q1, K1, V1)
+    err1 = _max_abs_err(got1, ref1)
+    results.append({
+        "name": "Exactness on benign multi-tile input",
+        "passed": err1 < 1e-5,
+        "detail": f"max_abs_err={err1:.2e} (tolerance 1e-5)",
+    })
+except Exception as exc:
+    results.append({
+        "name": "Exactness on benign multi-tile input",
+        "passed": False,
+        "detail": f"Raised {type(exc).__name__}: {exc}",
+    })
+
+# Test 2: +1000 outlier score in the final K tile after earlier tiles accumulated
+Q2 = [[1.0, 1.0], [1.0, 0.0]]
+K2 = [[1.0, 0.0], [0.0, 1.0], [1000.0, 1000.0], [1000.0, 999.0]]
+V2 = [[1.0, 0.0], [0.0, 1.0], [10.0, 20.0], [30.0, 40.0]]
+try:
+    got2 = tiled_attention(Q2, K2, V2, block_size=2)
+    ref2 = _reference_attention(Q2, K2, V2)
+    err2 = _max_abs_err(got2, ref2)
+    results.append({
+        "name": "Survives +1000 outlier in final K tile",
+        "passed": math.isfinite(err2) and err2 < 1e-5,
+        "detail": f"max_abs_err={err2:.2e} after late tile max jump",
+    })
+except Exception as exc:
+    results.append({
+        "name": "Survives +1000 outlier in final K tile",
+        "passed": False,
+        "detail": f"Raised {type(exc).__name__}: {exc}",
+    })
+
+# Test 3: all strongly negative scores (-1000 underflow guard)
+Q3 = [[1.0, 1.0]]
+K3 = [[-1000.0, -1000.0], [-1001.0, -1000.0], [-999.0, -1000.0]]
+V3 = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
+try:
+    got3 = tiled_attention(Q3, K3, V3, block_size=2)
+    ref3 = _reference_attention(Q3, K3, V3)
+    err3 = _max_abs_err(got3, ref3)
+    results.append({
+        "name": "Survives -1000 underflow regime without NaN/ZeroDivision",
+        "passed": math.isfinite(err3) and err3 < 1e-5,
+        "detail": f"max_abs_err={err3:.2e} on strongly negative logits",
+    })
+except Exception as exc:
+    results.append({
+        "name": "Survives -1000 underflow regime without NaN/ZeroDivision",
+        "passed": False,
+        "detail": f"Raised {type(exc).__name__}: {exc}",
+    })`,
+    },
   },
   {
     version: 1,
@@ -201,6 +319,11 @@ export const BUILT_IN_STUDY_PACKS: MellonStudyPack[] = [
     referee: {
       language: "javascript",
       entryFn: "allowRequest",
+      hints: [
+        "Fixed wall-clock buckets reset sharply at multiples of 1000ms, which is why t=999ms and t=1001ms fall into different buckets.",
+        "Store continuous state per key (tokens remaining + last timestamp) and refill lazily on each request using `(nowMs - lastMs) * (5 / 1000)` capped at 5.",
+        "Allow the request only when `tokens >= 1`, then subtract 1 and update `lastMs = nowMs`.",
+      ],
       starterCode: `// Return true if the request at nowMs (for key) should be allowed.
 // Budget: max 5 requests per 1000ms window, O(1) state per key.
 const state = new Map();
@@ -347,6 +470,10 @@ return results;`,
     referee: {
       language: "javascript",
       entryFn: "createHookRuntime",
+      hints: [
+        "Each `useState` call claims the next index from a per-render cursor reset to 0 in `beginRender()`.",
+        "Inside `setState`, capture `idx` by closure and read `slots[idx]` at call time when `next` is a function (`next(slots[idx])`) rather than closing over the stale render value.",
+      ],
       starterCode: `// Implement a minimal useState hook runtime supporting multiple states & functional updates.
 function createHookRuntime() {
   const slots = [];

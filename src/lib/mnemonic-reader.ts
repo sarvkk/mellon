@@ -48,9 +48,44 @@ function isPrivateIpv4Tuple(parts: number[]): boolean {
   return false;
 }
 
+function parseIpv6Groups(raw: string): number[] | null {
+  const withoutZone = raw.split("%")[0] ?? "";
+  let input = withoutZone;
+  const lastColon = input.lastIndexOf(":");
+  if (lastColon !== -1 && input.slice(lastColon + 1).includes(".")) {
+    const ipv4 = input.slice(lastColon + 1).split(".").map(Number);
+    if (ipv4.length !== 4 || ipv4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hi = ((ipv4[0] << 8) | ipv4[1]).toString(16);
+    const lo = ((ipv4[2] << 8) | ipv4[3]).toString(16);
+    input = `${input.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const halves = input.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+
+  const parts = [...left, ...Array.from({ length: missing }, () => "0"), ...right];
+  if (parts.length !== 8) return null;
+  const groups: number[] = [];
+  for (const part of parts) {
+    if (!/^[0-9a-f]{1,4}$/i.test(part)) return null;
+    groups.push(parseInt(part, 16));
+  }
+  return groups;
+}
+
+function groupsToIpv4Tuple(hi: number, lo: number): number[] {
+  return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
+}
+
 /**
- * Blocks loopback, link-local, RFC1918, CGNAT, ULA, and IPv4-mapped IPv6 targets
- * (both dotted and hex-normalized forms from `new URL()`).
+ * Blocks loopback, link-local, RFC1918, CGNAT, ULA, and IPv4-embedded IPv6 targets
+ * (IPv4-mapped, IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo).
  */
 export function isBlockedReaderHost(hostname: string): boolean {
   const lower = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
@@ -71,23 +106,43 @@ export function isBlockedReaderHost(hostname: string): boolean {
     return isPrivateIpv4Tuple(lower.split(".").map(Number));
   }
 
-  // IPv4-mapped IPv6 in dotted (::ffff:127.0.0.1) or hex (::ffff:7f00:1) form
-  const mappedDotted = lower.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (mappedDotted) {
-    return isPrivateIpv4Tuple(mappedDotted[1].split(".").map(Number));
-  }
-  const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mappedHex) {
-    const hi = parseInt(mappedHex[1], 16);
-    const lo = parseInt(mappedHex[2], 16);
-    return isPrivateIpv4Tuple([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-  }
-
-  // IPv6 loopback expanded (0:0:0:0:0:0:0:1), unspecified, ULA (fc00::/7), link-local (fe80::/10)
   if (lower.includes(":")) {
-    if (/^(?:0+:){6,7}0*[01]$/.test(lower)) return true;
-    if (/^f[cd][0-9a-f]{0,2}:/i.test(lower)) return true;
-    if (/^fe[89ab][0-9a-f]:/i.test(lower)) return true;
+    const groups = parseIpv6Groups(lower);
+    if (!groups) return true; // Fail closed on malformed IPv6 literals.
+
+    const isAllZeroPrefix = (count: number) => groups.slice(0, count).every((g) => g === 0);
+
+    // Unspecified (::) and loopback (::1)
+    if (isAllZeroPrefix(7) && (groups[7] === 0 || groups[7] === 1)) return true;
+    // IPv4-compatible (::/96)
+    if (isAllZeroPrefix(6) && isPrivateIpv4Tuple(groupsToIpv4Tuple(groups[6], groups[7]))) return true;
+    // IPv4-mapped (::ffff:0:0/96)
+    if (isAllZeroPrefix(5) && groups[5] === 0xffff && isPrivateIpv4Tuple(groupsToIpv4Tuple(groups[6], groups[7]))) {
+      return true;
+    }
+    // IPv4-translated (::ffff:0:0:0/96)
+    if (isAllZeroPrefix(4) && groups[4] === 0xffff && groups[5] === 0 && isPrivateIpv4Tuple(groupsToIpv4Tuple(groups[6], groups[7]))) {
+      return true;
+    }
+    // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b) {
+      if (groups[2] === 0x0001) return true;
+      if (groups.slice(2, 6).every((g) => g === 0) && isPrivateIpv4Tuple(groupsToIpv4Tuple(groups[6], groups[7]))) {
+        return true;
+      }
+    }
+    // 6to4 (2002::/16) embeds IPv4 in groups[1..2]
+    if (groups[0] === 0x2002 && isPrivateIpv4Tuple(groupsToIpv4Tuple(groups[1], groups[2]))) return true;
+    // Teredo (2001:0::/32) embeds XOR-obfuscated IPv4 in groups[6..7]
+    if (groups[0] === 0x2001 && groups[1] === 0x0000) {
+      const hi = groups[6] ^ 0xffff;
+      const lo = groups[7] ^ 0xffff;
+      if (isPrivateIpv4Tuple(groupsToIpv4Tuple(hi, lo))) return true;
+    }
+    // ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8)
+    if ((groups[0] & 0xfe00) === 0xfc00) return true;
+    if ((groups[0] & 0xffc0) === 0xfe80) return true;
+    if ((groups[0] & 0xff00) === 0xff00) return true;
   }
 
   return false;
@@ -263,8 +318,6 @@ export function splitDocumentIntoSections(
 
   return sections.slice(0, 80);
 }
-
-/* --------------- ChatGPT / Claude "What Did I Forget?" Audit --------------- */
 
 export interface AuditTopicCluster {
   id: string;

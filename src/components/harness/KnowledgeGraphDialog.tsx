@@ -5,13 +5,15 @@ import {
   ArrowUpRight,
   BookOpen,
   Box,
+  ChevronRight,
   Clock3,
   Layers,
   Link2,
   ListChecks,
-  Share2,
+  MessagesSquare,
   Plus,
   Search,
+  Share2,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -91,6 +93,10 @@ export function KnowledgeGraphDialog({
 }) {
   const [scope, setScope] = React.useState<"track" | "all">(initialScope);
   const [viewMode, setViewMode] = React.useState<"2d" | "3d" | "queue">("2d");
+  const startConceptPractice = (mode: LearningMode, prompt: string) => {
+    onOpenChange(false);
+    onStudyConcept(mode, prompt);
+  };
   const [graphView, setGraphView] = React.useState<"all" | "neighborhood">("all");
   const [masteryFilter, setMasteryFilter] = React.useState<"all" | "due" | MasteryLevel>("all");
   const [query, setQuery] = React.useState("");
@@ -101,12 +107,23 @@ export function KnowledgeGraphDialog({
   const [linkingOpen, setLinkingOpen] = React.useState(false);
   const [linkTargetId, setLinkTargetId] = React.useState("");
   const [linkRelation, setLinkRelation] = React.useState<ConceptRelation>("prerequisite");
+  const [connectionsOpen, setConnectionsOpen] = React.useState(false);
+  const [seenInOpen, setSeenInOpen] = React.useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) {
       setScope(initialScope === "track" && activeTrackId ? "track" : "all");
+    } else {
+      setConfirmDeleteId(null);
+      setLinkingOpen(false);
     }
   }, [open, initialScope, activeTrackId]);
+
+  React.useEffect(() => {
+    setConfirmDeleteId(null);
+    setLinkingOpen(false);
+  }, [selectedId]);
 
   const baseNodes = React.useMemo(
     () =>
@@ -239,7 +256,7 @@ export function KnowledgeGraphDialog({
     };
     return scopedNodes
       .map((node) => ({ node, ...score(node) }))
-      .sort((a, b) => a.rank - b.rank || b.node.updatedAt.localeCompare(a.node.updatedAt));
+      .sort((a, b) => a.rank - b.rank || (b.node.updatedAt ?? "").localeCompare(a.node.updatedAt ?? ""));
   }, [scopedNodes, scopedEdges, dueIdSet, nodeById]);
 
   const setNodeMastery = (id: string, mastery: MasteryLevel) => {
@@ -363,27 +380,27 @@ export function KnowledgeGraphDialog({
         showCloseButton
         className="flex h-[min(760px,88vh)] max-w-[1080px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1080px]"
       >
-        <DialogHeader className="shrink-0 border-b border-line px-5 py-3.5 pr-12">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+        <DialogHeader className="shrink-0 border-b border-line px-5 py-3 pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
-                <Share2 className="h-4 w-4 text-brand" strokeWidth={1.75} />
+                <Share2 className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden />
                 <span>Knowledge Graph</span>
                 <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
-                  {counts.total} concept{counts.total === 1 ? "" : "s"}
+                  {counts.total}
                 </span>
               </DialogTitle>
-              <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
+              <DialogDescription className="sr-only">
                 Track prerequisites, spot memory gaps, and launch targeted recall or teach-back drills.
               </DialogDescription>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {counts.due > 0 && (
                 <Button
                   type="button"
                   size="xs"
-                  variant="accent"
+                  variant="outline"
                   onClick={() => {
                     onOpenChange(false);
                     onStudyConcept(
@@ -393,19 +410,21 @@ export function KnowledgeGraphDialog({
                       )}. Ask one question at a time and test transfer to a new example.`,
                     );
                   }}
+                  className="border-brand/40 bg-brand-soft/45 text-ink hover:bg-brand-soft"
                 >
-                  <Clock3 className="h-3 w-3" />
+                  <Clock3 className="h-3 w-3 text-brand" aria-hidden />
                   Review {counts.due} due
                 </Button>
               )}
 
               {activeTrackId && (
-                <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
+                <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11px]">
                   <button
                     type="button"
+                    aria-pressed={scope === "track"}
                     onClick={() => setScope("track")}
                     className={cn(
-                      "rounded px-2.5 py-1 transition-colors",
+                      "rounded-md px-2 py-0.5 transition-colors",
                       scope === "track"
                         ? "bg-panel-2 font-medium text-ink"
                         : "text-dim hover:text-ink",
@@ -415,9 +434,10 @@ export function KnowledgeGraphDialog({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={scope === "all"}
                     onClick={() => setScope("all")}
                     className={cn(
-                      "rounded px-2.5 py-1 transition-colors",
+                      "rounded-md px-2 py-0.5 transition-colors",
                       scope === "all"
                         ? "bg-panel-2 font-medium text-ink"
                         : "text-dim hover:text-ink",
@@ -428,69 +448,33 @@ export function KnowledgeGraphDialog({
                 </div>
               )}
 
-              <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("2d")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                    viewMode === "2d"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <Layers className="h-3 w-3" />
-                  2D
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("3d")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                    viewMode === "3d"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <Box className="h-3 w-3" />
-                  3D
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("queue")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                    viewMode === "queue"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <ListChecks className="h-3 w-3" />
-                  Study queue
-                </button>
+              <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: "2d", label: "2D", Icon: Layers },
+                    { id: "3d", label: "3D", Icon: Box },
+                    { id: "queue", label: "Study queue", Icon: ListChecks },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={viewMode === id}
+                    onClick={() => setViewMode(id)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors",
+                      viewMode === id
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden />
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
-
-          {/* Mastery progress bar */}
-          {counts.total > 0 && (
-            <div
-              className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-canvas"
-              aria-hidden
-            >
-              {MASTERY_ORDER.map((lvl) => {
-                const pct = (counts[lvl] / counts.total) * 100;
-                if (pct <= 0) return null;
-                return (
-                  <div
-                    key={lvl}
-                    style={{ width: `${pct}%`, backgroundColor: MASTERY_COLOR_VARS[lvl] }}
-                    title={`${MASTERY_LABELS[lvl]}: ${counts[lvl]}`}
-                  />
-                );
-              })}
-            </div>
-          )}
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
@@ -507,12 +491,13 @@ export function KnowledgeGraphDialog({
                     <button
                       key={level}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setMasteryFilter(level)}
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors",
+                        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-colors",
                         active
-                          ? "border-brand bg-brand-soft font-medium text-ink"
-                          : "border-line bg-canvas text-dim hover:text-ink",
+                          ? "border-line-strong bg-panel-2 font-medium text-ink"
+                          : "border-transparent bg-canvas/60 text-dim hover:border-line hover:text-ink",
                       )}
                     >
                       {level === "due" ? (
@@ -527,50 +512,39 @@ export function KnowledgeGraphDialog({
                       <span>
                         {level === "all" ? "All" : level === "due" ? "Due" : MASTERY_LABELS[level]}
                       </span>
-                      <span className="font-mono text-[10px] opacity-80">{count}</span>
+                      <span className="font-mono text-[10px] tabular-nums opacity-80">{count}</span>
                     </button>
                   );
                 },
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {viewMode !== "queue" && (
-                <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11.5px]">
-                  <button
-                    type="button"
-                    onClick={() => setGraphView("all")}
-                    className={cn(
-                      "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none",
-                      graphView === "all"
-                        ? "bg-panel-2 font-medium text-ink"
-                        : "text-dim hover:text-ink",
-                    )}
-                    title="Show every concept in scope"
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGraphView("neighborhood")}
-                    disabled={!selectedNode}
-                    className={cn(
-                      "rounded px-2 py-0.5 transition-colors motion-reduce:transition-none disabled:opacity-40",
-                      graphView === "neighborhood"
-                        ? "bg-panel-2 font-medium text-ink"
-                        : "text-dim hover:text-ink",
-                    )}
-                    title="Focus selected concept and its 1-hop prerequisites/dependents"
-                  >
-                    Neighborhood
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-pressed={graphView === "neighborhood"}
+                  disabled={!selectedNode}
+                  onClick={() =>
+                    setGraphView((v) => (v === "neighborhood" ? "all" : "neighborhood"))
+                  }
+                  title="Focus selected concept and its 1-hop prerequisites/dependents"
+                  className={cn(
+                    "inline-flex h-7 items-center rounded-md border px-2 text-[11px] transition-colors disabled:opacity-40",
+                    graphView === "neighborhood"
+                      ? "border-brand/50 bg-brand-soft font-medium text-ink"
+                      : "border-line bg-canvas text-dim hover:text-ink",
+                  )}
+                >
+                  Neighborhood
+                </button>
               )}
-              <div className="relative w-44">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" />
+              <div className="relative w-40 sm:w-44">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" aria-hidden />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Filter concepts"
                   placeholder="Filter concepts…"
                   className="h-7 border-line bg-canvas pl-7 text-[11.5px] text-ink"
                 />
@@ -578,11 +552,11 @@ export function KnowledgeGraphDialog({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant={addingOpen ? "accent" : "outline"}
                 onClick={() => setAddingOpen((o) => !o)}
               >
-                <Plus className="h-3 w-3" />
-                Add concept
+                <Plus className="h-3 w-3" aria-hidden />
+                Add
               </Button>
             </div>
           </div>
@@ -590,7 +564,7 @@ export function KnowledgeGraphDialog({
           {addingOpen && (
             <form
               onSubmit={handleAddConcept}
-              className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas p-2"
+              className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas p-2"
             >
               <Input
                 value={newLabel}
@@ -693,7 +667,7 @@ export function KnowledgeGraphDialog({
                       <Button
                         type="button"
                         size="xs"
-                        variant="accent"
+                        variant="outline"
                         onClick={() => {
                           onOpenChange(false);
                           onStudyConcept(
@@ -709,7 +683,7 @@ export function KnowledgeGraphDialog({
                     </div>
                   </div>
                 )}
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {studyQueue.map(({ node, reason }) => {
                     const isSelected = selectedNode?.id === node.id;
                     const retr = Math.round(getNodeRetrievability(node) * 100);
@@ -719,7 +693,7 @@ export function KnowledgeGraphDialog({
                         className={cn(
                           "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
                           isSelected
-                            ? "border-brand bg-brand-soft/45"
+                            ? "border-line-strong bg-panel-2"
                             : "border-line bg-panel hover:border-line-strong",
                         )}
                       >
@@ -755,13 +729,12 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="outline"
-                            onClick={() => {
-                              onOpenChange(false);
-                              onStudyConcept(
+                            onClick={() =>
+                              startConceptPractice(
                                 "quiz",
                                 `/quiz Test my understanding of ${node.label} with a prediction and transfer question.`,
-                              );
-                            }}
+                              )
+                            }
                           >
                             Quiz
                           </Button>
@@ -769,13 +742,12 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="ghost"
-                            onClick={() => {
-                              onOpenChange(false);
-                              onStudyConcept(
+                            onClick={() =>
+                              startConceptPractice(
                                 "feynman",
                                 `/feynman Let me explain ${node.label} in plain words and probe my mental model.`,
-                              );
-                            }}
+                              )
+                            }
                           >
                             Teach-back
                           </Button>
@@ -821,168 +793,366 @@ export function KnowledgeGraphDialog({
             )}
           </div>
 
-          {/* Inspector panel */}
-          <aside className="flex min-h-0 flex-col overflow-y-auto bg-panel-2/30 p-4">
+          <aside className="flex min-h-0 flex-col bg-panel-2/25">
             {selectedNode ? (
-              <div className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-[14px] font-semibold text-ink">{selectedNode.label}</h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-dim">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: MASTERY_COLOR_VARS[selectedNode.mastery] }}
-                        />
-                        <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
-                      </span>
-                      {dueIdSet.has(selectedNode.id) && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 text-[10px] font-medium text-ink">
-                          <Clock3 className="h-2.5 w-2.5 text-brand" />
-                          Due for review
+              <>
+                <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-[14px] font-semibold text-ink">{selectedNode.label}</h3>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-dim">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: MASTERY_COLOR_VARS[selectedNode.mastery] }}
+                          />
+                          <span>{MASTERY_LABELS[selectedNode.mastery]}</span>
                         </span>
-                      )}
+                        {dueIdSet.has(selectedNode.id) && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-px text-[10px] font-medium text-ink">
+                            <Clock3 className="h-2.5 w-2.5 text-brand" aria-hidden />
+                            Due
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    {confirmDeleteId === selectedNode.id ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteNode(selectedNode.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="rounded bg-danger/15 px-1.5 py-0.5 text-[10.5px] font-medium text-danger hover:bg-danger/25"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded px-1.5 py-0.5 text-[10.5px] text-dim hover:bg-panel-2 hover:text-ink"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(selectedNode.id)}
+                        title="Delete concept"
+                        aria-label={`Delete ${selectedNode.label}`}
+                        className="shrink-0 rounded p-1 text-dim transition-colors hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteNode(selectedNode.id)}
-                    title="Delete concept"
-                    aria-label={`Delete ${selectedNode.label}`}
-                    className="rounded p-1 text-dim transition-colors hover:bg-danger/10 hover:text-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
 
-                {selectedNode.summary && (
-                  <p className="rounded-md border border-line bg-canvas/70 px-3 py-2 text-[12px] leading-relaxed text-ink">
-                    {selectedNode.summary}
-                  </p>
-                )}
+                  {selectedNode.summary && (
+                    <p className="rounded-md border border-line bg-canvas/70 px-3 py-2 text-[12px] leading-relaxed text-ink">
+                      {selectedNode.summary}
+                    </p>
+                  )}
 
-                {(() => {
-                  const fsrs = ensureNodeFsrs(selectedNode);
-                  const retrPct = Math.round(getNodeRetrievability(selectedNode) * 100);
-                  const targetMatch = triagePlan.targets.find((t) => t.conceptId === selectedNode.id);
-                  return (
-                    <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
-                      <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
-                        <span>FSRS memory</span>
-                        <span className="font-mono tabular-nums text-ink">
-                          <NumberFlow value={retrPct} suffix="%" /> recall
-                        </span>
+                  {(() => {
+                    const fsrs = ensureNodeFsrs(selectedNode);
+                    const retrPct = Math.round(getNodeRetrievability(selectedNode) * 100);
+                    const targetMatch = triagePlan.targets.find((t) => t.conceptId === selectedNode.id);
+                    return (
+                      <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
+                        <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
+                          <span>FSRS memory</span>
+                          <span className="font-mono tabular-nums text-ink">
+                            <NumberFlow value={retrPct} suffix="%" /> recall
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px] tabular-nums">
+                          <div className="rounded border border-line bg-panel px-1.5 py-1">
+                            <div className="text-[9.5px] text-dim">Stability</div>
+                            <div className="text-ink">{fsrs.stability.toFixed(1)}d</div>
+                          </div>
+                          <div className="rounded border border-line bg-panel px-1.5 py-1">
+                            <div className="text-[9.5px] text-dim">Difficulty</div>
+                            <div className="text-ink">{fsrs.difficulty.toFixed(1)}</div>
+                          </div>
+                          <div className="rounded border border-line bg-panel px-1.5 py-1">
+                            <div className="text-[9.5px] text-dim">Reps / Gap</div>
+                            <div className="text-ink">{fsrs.reps}/{fsrs.lapses}</div>
+                          </div>
+                        </div>
+                        {targetMatch && targetMatch.knocksOutIds.length > 0 && (
+                          <p className="text-[11px] text-brand">
+                            FIRe: passing refreshes {targetMatch.knocksOutIds.length} due prerequisite{targetMatch.knocksOutIds.length === 1 ? "" : "s"}.
+                          </p>
+                        )}
+                        <div className="grid grid-cols-4 gap-1 pt-0.5">
+                          {FSRS_RATING_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.rating}
+                              type="button"
+                              onClick={() => quickRateNode(selectedNode.id, opt.rating)}
+                              aria-label={`Rate ${selectedNode.label} as ${opt.label} (${opt.sublabel})`}
+                              title={opt.sublabel}
+                              className={cn(
+                                "rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors",
+                                opt.rating === 1
+                                  ? "hover:border-danger/60 hover:bg-danger/10"
+                                  : opt.rating === 4
+                                    ? "hover:border-ok/60 hover:bg-ok/10"
+                                    : "hover:border-brand hover:bg-brand-soft/50",
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px] tabular-nums">
-                        <div className="rounded border border-line bg-panel px-1.5 py-1">
-                          <div className="text-[9.5px] text-dim">Stability</div>
-                          <div className="text-ink">{fsrs.stability.toFixed(1)}d</div>
-                        </div>
-                        <div className="rounded border border-line bg-panel px-1.5 py-1">
-                          <div className="text-[9.5px] text-dim">Difficulty</div>
-                          <div className="text-ink">{fsrs.difficulty.toFixed(1)}</div>
-                        </div>
-                        <div className="rounded border border-line bg-panel px-1.5 py-1">
-                          <div className="text-[9.5px] text-dim">Reps / Gap</div>
-                          <div className="text-ink">{fsrs.reps}/{fsrs.lapses}</div>
-                        </div>
-                      </div>
-                      {targetMatch && targetMatch.knocksOutIds.length > 0 && (
-                        <p className="text-[11px] text-brand">
-                          FIRe: passing refreshes {targetMatch.knocksOutIds.length} due prerequisite{targetMatch.knocksOutIds.length === 1 ? "" : "s"}.
-                        </p>
-                      )}
-                      <div className="grid grid-cols-4 gap-1 pt-0.5">
-                        {FSRS_RATING_OPTIONS.map((opt) => (
+                    );
+                  })()}
+
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-dim">
+                      Mastery
+                    </div>
+                    <div className="grid grid-cols-4 rounded-lg border border-line bg-canvas p-0.5 text-[10.5px]">
+                      {MASTERY_ORDER.map((lvl) => {
+                        const active = selectedNode.mastery === lvl;
+                        return (
                           <button
-                            key={opt.rating}
+                            key={lvl}
                             type="button"
-                            onClick={() => quickRateNode(selectedNode.id, opt.rating)}
-                            aria-label={`Rate ${selectedNode.label} as ${opt.label} (${opt.sublabel})`}
-                            title={opt.sublabel}
+                            aria-pressed={active}
+                            onClick={() => setNodeMastery(selectedNode.id, lvl)}
                             className={cn(
-                              "rounded border border-line bg-panel px-1.5 py-1 text-[10.5px] font-medium text-ink transition-colors",
-                              opt.rating === 1
-                                ? "hover:border-danger/60 hover:bg-danger/10"
-                                : opt.rating === 4
-                                  ? "hover:border-ok/60 hover:bg-ok/10"
-                                  : "hover:border-brand hover:bg-brand-soft/50",
+                              "flex items-center justify-center gap-1 rounded-md py-1 transition-colors",
+                              active
+                                ? "bg-panel-2 font-medium text-ink"
+                                : "text-dim hover:text-ink",
                             )}
                           >
-                            {opt.label}
+                            <span
+                              aria-hidden
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: MASTERY_COLOR_VARS[lvl] }}
+                            />
+                            <span className="truncate">{MASTERY_LABELS[lvl]}</span>
                           </button>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-                  );
-                })()}
-
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
-                    Mastery status
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {MASTERY_ORDER.map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setNodeMastery(selectedNode.id, lvl)}
-                        className={cn(
-                          "flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-[11.5px] transition-colors",
-                          selectedNode.mastery === lvl
-                            ? "border-brand bg-brand-soft font-medium text-ink"
-                            : "border-line bg-canvas text-dim hover:text-ink",
+
+                  {/* Collapsible Connections & Seen In — matches sidebar Settled/Snoozed pattern */}
+                  <div className="space-y-1 border-t border-line/70 pt-2.5">
+                    <div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-expanded={connectionsOpen}
+                          onClick={() => setConnectionsOpen((v) => !v)}
+                          className="flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
+                        >
+                          <span className="flex-1 truncate">Connections</span>
+                          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-dim/80">
+                            <span>{selectedLinks.incoming.length + selectedLinks.outgoing.length}</span>
+                            <ChevronRight
+                              className={cn(
+                                "h-3 w-3 text-dim/70 transition-transform duration-150 motion-reduce:transition-none",
+                                connectionsOpen && "rotate-90",
+                              )}
+                              aria-hidden
+                            />
+                          </span>
+                        </button>
+                        {linkableNodes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConnectionsOpen(true);
+                              setLinkingOpen((o) => !o);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-brand transition-colors hover:bg-brand-soft/40"
+                          >
+                            <Link2 className="h-3 w-3" aria-hidden />
+                            <span>{linkingOpen ? "Cancel" : "Link"}</span>
+                          </button>
                         )}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: MASTERY_COLOR_VARS[lvl] }}
-                        />
-                        {MASTERY_LABELS[lvl]}
-                      </button>
-                    ))}
+                      </div>
+
+                      {connectionsOpen && (
+                        <div className="mt-1 space-y-1 pl-1.5">
+                          {linkingOpen && linkableNodes.length > 0 && (
+                            <form
+                              onSubmit={handleAddEdge}
+                              className="space-y-1.5 rounded-md border border-line bg-canvas p-2"
+                            >
+                              <select
+                                aria-label="Relation type"
+                                value={linkRelation}
+                                onChange={(e) => setLinkRelation(e.target.value as ConceptRelation)}
+                                className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
+                              >
+                                {(Object.keys(RELATION_LABELS) as ConceptRelation[]).map((rel) => (
+                                  <option key={rel} value={rel}>
+                                    {RELATION_LABELS[rel]}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                aria-label="Target concept"
+                                value={linkTargetId}
+                                onChange={(e) => setLinkTargetId(e.target.value)}
+                                className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
+                              >
+                                <option value="">Choose concept…</option>
+                                {linkableNodes.map((n) => (
+                                  <option key={n.id} value={n.id}>
+                                    {n.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <Button
+                                type="submit"
+                                size="xs"
+                                variant="accent"
+                                disabled={!linkTargetId}
+                                className="w-full"
+                              >
+                                Add link
+                              </Button>
+                            </form>
+                          )}
+
+                          {selectedLinks.incoming.length === 0 &&
+                          selectedLinks.outgoing.length === 0 &&
+                          !linkingOpen ? (
+                            <p className="px-2 py-1 text-[11px] text-dim">No linked concepts yet.</p>
+                          ) : (
+                            <>
+                              {(
+                                [
+                                  ...selectedLinks.incoming.map((link) => ({ ...link, dir: "in" as const })),
+                                  ...selectedLinks.outgoing.map((link) => ({ ...link, dir: "out" as const })),
+                                ]
+                              ).map(({ node, relation, dir }) => (
+                                <button
+                                  key={`${dir}-${node.id}-${relation}`}
+                                  type="button"
+                                  onClick={() => setSelectedId(node.id)}
+                                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-ink/[0.045]"
+                                >
+                                  <span className="flex min-w-0 items-center gap-1.5">
+                                    <span
+                                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                      style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
+                                    />
+                                    <span className="truncate">{node.label}</span>
+                                  </span>
+                                  <span className="shrink-0 font-mono text-[10px] text-dim">
+                                    {dir === "in"
+                                      ? `${relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →`
+                                      : `→ ${relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}`}
+                                  </span>
+                                </button>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedNode.evidence.length > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          aria-expanded={seenInOpen}
+                          onClick={() => setSeenInOpen((v) => !v)}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
+                        >
+                          <span className="flex-1 truncate">Seen in</span>
+                          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-dim/80">
+                            <span>{selectedNode.evidence.length}</span>
+                            <ChevronRight
+                              className={cn(
+                                "h-3 w-3 text-dim/70 transition-transform duration-150 motion-reduce:transition-none",
+                                seenInOpen && "rotate-90",
+                              )}
+                              aria-hidden
+                            />
+                          </span>
+                        </button>
+                        {seenInOpen && (
+                          <div className="mt-1 space-y-0.5 pl-1.5">
+                            {selectedNode.evidence.slice(-6).reverse().map((ev) => {
+                              const sess = sessions.find((s) => s.id === ev.trackId);
+                              return (
+                                <button
+                                  key={`${ev.trackId}-${ev.turnId}`}
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenChange(false);
+                                    onJumpToTurn(ev.trackId, ev.turnId);
+                                  }}
+                                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-ink/[0.045]"
+                                >
+                                  <span className="min-w-0">
+                                    <span className="block truncate">{sess?.title || ev.trackId}</span>
+                                    {ev.note && (
+                                      <span className="mt-0.5 block truncate text-[10.5px] text-dim">
+                                        {ev.note}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-dim">
+                                    /{ev.mode}
+                                    <ArrowUpRight className="h-3 w-3" aria-hidden />
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
-                    Practice this concept
-                  </div>
-                  <div className="flex flex-col gap-1.5">
+                <div className="shrink-0 space-y-1.5 border-t border-line bg-panel p-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="accent"
+                    onClick={() =>
+                      startConceptPractice(
+                        "quiz",
+                        `/quiz Test my understanding of ${selectedNode.label} with a prediction and transfer question.`,
+                      )
+                    }
+                    className="w-full text-xs"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                    Quiz me on this
+                  </Button>
+                  <div className="grid grid-cols-2 gap-1.5">
                     <Button
                       type="button"
-                      size="sm"
-                      variant="accent"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onStudyConcept(
-                          "quiz",
-                          `/quiz Test my understanding of ${selectedNode.label} with a prediction and transfer question.`,
-                        );
-                      }}
-                      className="w-full justify-start text-xs"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Quiz me on this
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onStudyConcept(
+                      onClick={() =>
+                        startConceptPractice(
                           "feynman",
                           `/feynman Let me explain ${selectedNode.label} in plain words and probe my mental model.`,
-                        );
-                      }}
-                      className="w-full justify-start text-xs"
+                        )
+                      }
+                      className="w-full text-[11px]"
                     >
-                      Feynman teach-back
+                      <MessagesSquare className="h-3 w-3" aria-hidden />
+                      Teach-back
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
                       onClick={() => {
                         onOpenChange(false);
@@ -991,157 +1161,16 @@ export function KnowledgeGraphDialog({
                           `/explain Walk me through ${selectedNode.label} from first principles with one concrete example.`,
                         );
                       }}
-                      className="w-full justify-start text-xs"
+                      className="w-full text-[11px]"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      Explain from first principles
+                      <BookOpen className="h-3 w-3" aria-hidden />
+                      Explain
                     </Button>
                   </div>
                 </div>
-
-                {/* Connected concepts & prerequisite linking */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
-                      Connections ({selectedLinks.incoming.length + selectedLinks.outgoing.length})
-                    </span>
-                    {linkableNodes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setLinkingOpen((o) => !o)}
-                        className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline"
-                      >
-                        <Link2 className="h-3 w-3" />
-                        <span>{linkingOpen ? "Cancel" : "Link"}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {linkingOpen && linkableNodes.length > 0 && (
-                    <form
-                      onSubmit={handleAddEdge}
-                      className="space-y-1.5 rounded-md border border-line bg-canvas p-2"
-                    >
-                      <select
-                        aria-label="Relation type"
-                        value={linkRelation}
-                        onChange={(e) => setLinkRelation(e.target.value as ConceptRelation)}
-                        className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
-                      >
-                        {(Object.keys(RELATION_LABELS) as ConceptRelation[]).map((rel) => (
-                          <option key={rel} value={rel}>
-                            {RELATION_LABELS[rel]}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label="Target concept"
-                        value={linkTargetId}
-                        onChange={(e) => setLinkTargetId(e.target.value)}
-                        className="h-7 w-full rounded border border-line bg-panel px-2 text-[11.5px] text-ink"
-                      >
-                        <option value="">Choose concept…</option>
-                        {linkableNodes.map((n) => (
-                          <option key={n.id} value={n.id}>
-                            {n.label}
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        type="submit"
-                        size="xs"
-                        variant="accent"
-                        disabled={!linkTargetId}
-                        className="w-full"
-                      >
-                        Add link
-                      </Button>
-                    </form>
-                  )}
-
-                  {(selectedLinks.incoming.length > 0 || selectedLinks.outgoing.length > 0) && (
-                    <div className="space-y-1">
-                      {selectedLinks.incoming.map(({ node, relation }) => (
-                        <button
-                          key={`in-${node.id}-${relation}`}
-                          type="button"
-                          onClick={() => setSelectedId(node.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
-                            />
-                            <span className="truncate">{node.label}</span>
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] text-dim">
-                            {relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →
-                          </span>
-                        </button>
-                      ))}
-                      {selectedLinks.outgoing.map(({ node, relation }) => (
-                        <button
-                          key={`out-${node.id}-${relation}`}
-                          type="button"
-                          onClick={() => setSelectedId(node.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
-                            />
-                            <span className="truncate">{node.label}</span>
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] text-dim">
-                            → {relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {selectedNode.evidence.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
-                      Seen in ({selectedNode.evidence.length})
-                    </div>
-                    <div className="space-y-1">
-                      {selectedNode.evidence.slice(-5).reverse().map((ev) => {
-                        const sess = sessions.find((s) => s.id === ev.trackId);
-                        return (
-                          <button
-                            key={`${ev.trackId}-${ev.turnId}`}
-                            type="button"
-                            onClick={() => {
-                              onOpenChange(false);
-                              onJumpToTurn(ev.trackId, ev.turnId);
-                            }}
-                            className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas/70 px-2.5 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:border-line-strong hover:bg-panel-2"
-                          >
-                            <span className="min-w-0">
-                              <span className="block truncate">{sess?.title || ev.trackId}</span>
-                              {ev.outcome && ev.note && (
-                                <span className="mt-0.5 block text-[10.5px] text-dim">
-                                  {ev.note}
-                                </span>
-                              )}
-                            </span>
-                            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-dim">
-                              /{ev.mode}
-                              <ArrowUpRight className="h-3 w-3" />
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
+              </>
             ) : (
-              <p className="text-[12px] text-dim">
+              <p className="p-4 text-[12px] text-dim">
                 Select a concept to inspect mastery, prerequisites, and launch a drill.
               </p>
             )}

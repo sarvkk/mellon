@@ -14,14 +14,16 @@
 │   └── adr/0001-vite-plus-spa-evaluation.md
 ├── electron/
 │   ├── launch.cjs                   # Electron launcher (unsets ELECTRON_RUN_AS_NODE, Linux sandbox check)
+│   ├── mac-env.cjs                  # macOS PATH/environment helper
 │   ├── main.cjs                     # Electron shell (port, bounds, notifications, auto-updater, navigation guard)
 │   ├── readiness.cjs                # Startup banner, HTTP fallback, and navigation checks
 │   └── preload.cjs                  # contextBridge: notify, version, updater IPC
 ├── public/
-│   ├── brand/                       # App icon, README banner, and skill badges
+│   ├── brand/                       # App icon, README banner, and brand SVGs
 │   └── brands/                      # Agent runtime brand SVGs (antigravity, claude, codex, copilot, opencode)
 ├── scripts/
 │   ├── mellon-ws-bridge.cjs         # WebSocket upgrade bridge for dev/standalone servers
+│   ├── package-mac.mjs              # macOS packaging helper (free ad-hoc or Developer ID signing)
 │   ├── postbuild-standalone.mjs     # Copies static assets, CHANGELOG, acp.config.json, sql.js-fts5, ws bridge, electron-updater bundle
 │   ├── release-plan.mjs             # Selects the next semantic-release version before matrix builds
 │   ├── release-notes.mjs            # Uses prepared CHANGELOG.md entry or generates notes from commits
@@ -32,6 +34,7 @@
 │   ├── dev-replay-agent.mjs         # Deterministic ACP replay agent used by E2E tests
 │   ├── profile-metrics.mjs          # Startup/response/turn/RSS perf probe (`pnpm perf`)
 │   ├── smoke-electron.mjs           # Packaged Electron smoke test (`pnpm smoke:electron`)
+│   ├── smoke-packaged-mac.mjs       # Packaged macOS smoke test (`pnpm smoke:mac`)
 │   └── run-tests.mjs                # Unit test runner (esbuild + node:test)
 ├── tests/                           # Unit tests + Playwright E2E (`tests/e2e`, `pnpm test:e2e`)
 ├── .agents/skills/                  # Study skills + UI/copywriting skills
@@ -51,6 +54,7 @@
     │   │   ├── search/              # FTS5 + notes + concepts unified search
     │   │   ├── mcp/                 # MCP JSON-RPC passthrough gateway
     │   │   ├── knowledge-graph/     # concept graph GET/POST (reconciled against SQLite)
+    │   │   ├── labs/                # local Python 3 referee execution (`POST /api/labs/run`)
     │   │   ├── calibration/         # epistemic calibration score, buckets, and blind spots
     │   │   ├── flights/             # isolated git-worktree Flight Simulator (scan, start, check, abort)
     │   │   ├── review/              # FSRS + FIRe triage (GET /triage) and grading (POST /grade)
@@ -69,7 +73,7 @@
     │   ├── harness/                 # Onboarding, pickers, knowledge graph, notes, settings panels, inspector
     │   └── ui/                      # shadcn/ui components on @base-ui/react
     ├── lib/
-    │   ├── acp/                     # protocol, binaries, runtime pool, registry, v2-events, resources, wsl, usage
+    │   ├── acp/                     # protocol, binaries, runtime pool, grok-sdk-runtime, registry, v2-events, resources, wsl, usage
     │   ├── llm/                     # providers.ts (browser-safe) + server-only tools.ts
     │   ├── auth.ts                  # Session token/cookie/header extraction + loopback checks
     │   ├── local-db.ts              # SQLite driver (node:sqlite or sql.js-fts5) + schema migrations
@@ -97,7 +101,8 @@
     │   ├── scar-tissue.ts           # Generational Crucible lineage extraction and SVG renderer
     │   ├── quick-captures-store.ts  # SQLite quick capture inbox store
     │   ├── mnemonic-reader.ts       # Sectioning, arXiv HTML normalization, AI export audit
-    │   └── interactive-labs.ts      # TODO(human) parser, sandboxed micro-sim & referee iframe builders
+    │   ├── python-referee.ts        # Local Python 3 referee runner for `mellon-lab` Python challenges
+    │   └── interactive-labs.ts      # TODO(human) parser, hint gating, sandboxed micro-sim & referee iframe builders
     └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
 ```
 
@@ -161,12 +166,22 @@ available and search falls back to LIKE.
 - Electron denies Chromium permission requests and blocks top-level
   navigation outside the local origin in both the main window and the tray
   micro-drill popover.
-- Interactive micro-simulations (`mellon-sim`) and executable Crucible referees
+- Interactive micro-simulations (`mellon-sim`) and JS/TS Crucible referees
   (`mellon-lab`) execute inside `<iframe sandbox="allow-scripts">` with strict
   `default-src 'none'; script-src 'unsafe-inline'` CSP (no `'unsafe-eval'`, no
   network, no storage, no parent DOM access) and a 2-second execution timeout.
+- Python `mellon-lab` referees execute locally through `POST /api/labs/run`
+  (`src/lib/python-referee.ts`) behind the `/api/*` loopback/origin/token guard,
+  with isolated interpreter flags (`-I -B`), temp working directory, an isolated
+  result channel (`fd 3` pipe on Unix, separate random-named directory on
+  Windows), `RLIMIT_CPU`/`RLIMIT_FSIZE`/`RLIMIT_AS`/`RLIMIT_NPROC` limits, and
+  process-group `SIGKILL` on timeout/exit.
+- `DELETE /api/projects/notes` validates the project path against
+  `~/.mellon/projects.json`, rejects traversal/non-`.md`/symlink targets, and
+  removes deleted notes from the FTS5 index.
 - `/api/reader/load` validates file paths against `~/.mellon/projects.json`
-  with symlink-escape checks and blocks loopback/private/RFC1918 hosts for URLs.
+  with symlink-escape checks, blocks loopback/private/RFC1918/IPv4-embedded IPv6
+  hosts for URLs, and fails closed if DNS lookup fails.
 - `/api/flights/*` validates project paths against `~/.mellon/projects.json`,
   isolates drills inside detached worktrees under `os.tmpdir()/mellon-flights/`,
   enforces 60-second test timeouts, unlinks the `node_modules` symlink before

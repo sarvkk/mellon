@@ -1,13 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { THEME_CHANGE_EVENT, THEME_PRESETS } from "@/lib/theme-presets";
+import type { CustomTheme } from "./settings-types";
+import { THEME_CHANGE_EVENT, THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
 
 const STORAGE_KEY = "mellon-theme";
 const LEGACY_STORAGE_KEY = "learnharness-theme";
 const PRESET_STORAGE_KEY = "mellon-preset";
 const CONTRAST_STORAGE_KEY = "mellon-contrast";
 const GLASS_STORAGE_KEY = "mellon-glass";
+const CHAT_LAYOUT_STORAGE_KEY = "mellon-chat-layout";
+const CHAT_LAYOUTS = ["bubbles", "notebook", "rail", "transcript"] as const;
+export type ChatLayout = (typeof CHAT_LAYOUTS)[number];
 const CHAT_WIDTH_STORAGE_KEY = "mellon-chat-width";
 const INTERFACE_SIZE_STORAGE_KEY = "mellon-interface-size";
 const MONO_SIZE_STORAGE_KEY = "mellon-mono-size";
@@ -101,16 +105,6 @@ function readEnum<T extends string>(key: string, allowed: readonly T[], fallback
   return fallback;
 }
 
-export interface CustomTheme {
-  id: string;
-  label: string;
-  canvas: string;
-  surface: string;
-  brand: string;
-  foreground: string;
-  sidebar: string;
-}
-
 function applyTheme(mode: ThemeMode, dark: boolean) {
   const root = document.documentElement;
   root.classList.toggle("dark", dark);
@@ -162,9 +156,6 @@ function readBoolean(key: string, fallback: boolean) {
   }
 }
 
-/**
- * Extracted from SettingsSheet.tsx: theme mode, preset, custom themes, and typography state management.
- */
 export function useThemeManagement() {
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(readTheme);
   const [themePreset, setThemePreset] = React.useState<string>(readPreset);
@@ -178,11 +169,15 @@ export function useThemeManagement() {
   });
   const [createThemeOpen, setCreateThemeOpen] = React.useState(false);
   const [themeName, setThemeName] = React.useState("");
+  const [detailOverrides, setDetailOverrides] = React.useState<Partial<ReturnType<typeof themeDetails>>>({});
   const [themeCanvas, setThemeCanvas] = React.useState("#151513");
   const [themeSurface, setThemeSurface] = React.useState("#1c1c19");
   const [themeSidebar, setThemeSidebar] = React.useState("#171715");
   const [themeBrand, setThemeBrand] = React.useState("#c9a86a");
   const [themeForeground, setThemeForeground] = React.useState("#ebe8de");
+  const details = { ...themeDetails(themeCanvas, themeSurface, themeForeground, themeBrand), ...detailOverrides };
+  const setDetail = (key: keyof typeof details, value: string) =>
+    setDetailOverrides((prev) => ({ ...prev, [key]: value }));
   const [contrast, setContrast] = React.useState(() => readNumber(CONTRAST_STORAGE_KEY, 70));
   const [glassOpacity, setGlassOpacity] = React.useState(() => readNumber(GLASS_STORAGE_KEY, 59));
   const [cornerRadius, setCornerRadius] = React.useState<CornerRadiusOption>(() =>
@@ -207,6 +202,9 @@ export function useThemeManagement() {
   });
   const [showMinimap, setShowMinimap] = React.useState(() => readBoolean(SHOW_MINIMAP_STORAGE_KEY, true));
   const [reduceMotion, setReduceMotion] = React.useState(() => readBoolean(REDUCE_MOTION_STORAGE_KEY, false));
+  const [chatLayout, setChatLayout] = React.useState(() =>
+    readEnum(CHAT_LAYOUT_STORAGE_KEY, CHAT_LAYOUTS, "bubbles"),
+  );
   const [chatWidth, setChatWidth] = React.useState(() => {
     try {
       const stored = window.localStorage.getItem(CHAT_WIDTH_STORAGE_KEY);
@@ -245,7 +243,6 @@ export function useThemeManagement() {
   }, []);
   const resolvedDark = themeMode === "system" ? systemDark : themeMode === "dark";
 
-  // Apply theme, preset, and typography settings to DOM
   React.useEffect(() => {
     applyTheme(themeMode, resolvedDark);
     const root = document.documentElement;
@@ -255,6 +252,9 @@ export function useThemeManagement() {
       "--bg": customTheme?.canvas,
       "--surface": customTheme?.surface,
       "--fg": customTheme?.foreground,
+      "--fg-muted": customTheme?.muted,
+      "--message-bg": customTheme?.message,
+      "--line-base": customTheme?.line,
       "--brand": customTheme?.brand,
       "--brand-contrast": customTheme?.canvas,
       "--sidebar": customTheme?.sidebar,
@@ -276,6 +276,7 @@ export function useThemeManagement() {
     } else {
       root.style.setProperty("--radius", RADIUS_VALUES[cornerRadius]);
     }
+    root.dataset.chatLayout = chatLayout;
     root.dataset.density = density;
     if (readingFont === "custom") ensureCustomFontsStylesheet();
     root.style.setProperty("--font-reading", resolveReadingFontCss(readingFont, customReadingFont));
@@ -288,6 +289,7 @@ export function useThemeManagement() {
       window.localStorage.setItem(PRESET_STORAGE_KEY, themePreset);
       window.localStorage.setItem(CONTRAST_STORAGE_KEY, String(contrast));
       window.localStorage.setItem(GLASS_STORAGE_KEY, String(glassOpacity));
+      window.localStorage.setItem(CHAT_LAYOUT_STORAGE_KEY, chatLayout);
       window.localStorage.setItem(CHAT_WIDTH_STORAGE_KEY, chatWidth);
       window.localStorage.setItem(INTERFACE_SIZE_STORAGE_KEY, String(interfaceSize));
       window.localStorage.setItem(MONO_SIZE_STORAGE_KEY, String(monoSize));
@@ -302,10 +304,10 @@ export function useThemeManagement() {
     } catch {
       // ignore
     }
-  }, [themeMode, resolvedDark, themePreset, customThemes, contrast, glassOpacity, chatWidth, interfaceSize, monoSize, wordWrap, cornerRadius, density, readingFont, customReadingFont, showMinimap, reduceMotion]);
+  }, [themeMode, resolvedDark, themePreset, customThemes, contrast, glassOpacity, chatLayout, chatWidth, interfaceSize, monoSize, wordWrap, cornerRadius, density, readingFont, customReadingFont, showMinimap, reduceMotion]);
 
   const openThemeCreator = React.useCallback(
-    (activePreset: string, presets: Array<{id: string; dark: any; light: any}>) => {
+    (activePreset: string, presets: typeof THEME_PRESETS) => {
       const activeCustom = customThemes.find((theme) => theme.id === activePreset);
       const activeBuiltin = presets.find((preset) => preset.id === activePreset);
       if (activeCustom) {
@@ -315,6 +317,8 @@ export function useThemeManagement() {
         setThemeSidebar(activeCustom.sidebar || activeCustom.surface);
         setThemeBrand(activeCustom.brand);
         setThemeForeground(activeCustom.foreground);
+        const { line, muted, message } = activeCustom;
+        setDetailOverrides({ ...(line && { line }), ...(muted && { muted }), ...(message && { message }) });
       } else if (activeBuiltin) {
         const palette = resolvedDark ? activeBuiltin.dark : activeBuiltin.light;
         setThemeName("");
@@ -323,6 +327,7 @@ export function useThemeManagement() {
         setThemeSidebar(palette.sidebar);
         setThemeBrand(palette.brand);
         setThemeForeground(palette.fg);
+        setDetailOverrides({ line: palette.line });
       } else {
         setThemeName("");
       }
@@ -342,12 +347,14 @@ export function useThemeManagement() {
       surface: themeSurface,
       brand: themeBrand,
       foreground: themeForeground,
+      ...themeDetails(themeCanvas, themeSurface, themeForeground, themeBrand),
+      ...detailOverrides,
       sidebar: themeSidebar,
     };
     setCustomThemes((current) => [...current, theme]);
     setThemePreset(id);
     setCreateThemeOpen(false);
-  }, [themeName, themeCanvas, themeSurface, themeSidebar, themeBrand, themeForeground]);
+  }, [themeName, themeCanvas, themeSurface, themeSidebar, themeBrand, themeForeground, detailOverrides]);
 
   const deleteCustomTheme = React.useCallback(
     (id: string) => {
@@ -358,6 +365,7 @@ export function useThemeManagement() {
   );
 
   const resetReadingDefaults = React.useCallback(() => {
+    setChatLayout("bubbles");
     setChatWidth("full");
     setInterfaceSize(16);
     setMonoSize(13);
@@ -371,6 +379,7 @@ export function useThemeManagement() {
   }, []);
 
   const readingIsCustom =
+    chatLayout !== "bubbles" ||
     chatWidth !== "full" ||
     interfaceSize !== 16 ||
     monoSize !== 13 ||
@@ -387,11 +396,12 @@ export function useThemeManagement() {
     themePreset,
     setThemePreset,
     customThemes,
-    setCustomThemes,
     createThemeOpen,
     setCreateThemeOpen,
     themeName,
     setThemeName,
+    details,
+    setDetail,
     themeCanvas,
     setThemeCanvas,
     themeSurface,
@@ -418,6 +428,8 @@ export function useThemeManagement() {
     setShowMinimap,
     reduceMotion,
     setReduceMotion,
+    chatLayout,
+    setChatLayout,
     chatWidth,
     setChatWidth,
     interfaceSize,

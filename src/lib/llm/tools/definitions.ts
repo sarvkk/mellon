@@ -185,7 +185,7 @@ const WRITE_TOOLS: HttpToolDefinition[] = [
 
 const HTTP_TOOL_DEFINITIONS: HttpToolDefinition[] = [...READ_ONLY_TOOLS, ...WRITE_TOOLS];
 
-/** Mirrors pi's read-only vs full toolset: `plan` mode omits write, edit, and bash. */
+/** `plan` mode omits write, edit, and bash. */
 export function getHttpToolDefinitions(sessionMode: AcpSessionMode = "plan"): HttpToolDefinition[] {
   return sessionMode === "plan" ? READ_ONLY_TOOLS : HTTP_TOOL_DEFINITIONS;
 }

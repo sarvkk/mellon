@@ -1,12 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, GitFork, RotateCcw, Undo2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, GitFork, Paperclip, RotateCcw, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
+import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
 import { formatCost, formatTokens } from "@/lib/acp/usage-analytics";
-import { modelConfigFor } from "./useWorkspaceDerived";
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
@@ -20,6 +19,8 @@ import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
 import type { WorkspaceShellContext } from "./workspace-types";
 
 const EMPTY_PERMISSIONS: RuntimePermissionRequest[] = [];
+const PROMPT_COLLAPSE_HEIGHT_PX = 180;
+const PROMPT_OVERFLOW_BUFFER_PX = 20;
 
 function formatTurnDuration(seconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
@@ -82,6 +83,24 @@ const TurnItem = React.memo(function TurnItem({
   onFollowUp,
 }: TurnItemProps) {
   const [copiedPrompt, setCopiedPrompt] = React.useState(false);
+  const [promptExpanded, setPromptExpanded] = React.useState(false);
+  const [promptOverflows, setPromptOverflows] = React.useState(false);
+  const promptTextRef = React.useRef<HTMLParagraphElement | null>(null);
+  const promptId = React.useId();
+
+  React.useLayoutEffect(() => {
+    const el = promptTextRef.current;
+    if (!el) return;
+    const measure = () => {
+      setPromptOverflows(el.scrollHeight > PROMPT_COLLAPSE_HEIGHT_PX + PROMPT_OVERFLOW_BUFFER_PX);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const isPromptCollapsed = promptOverflows && !promptExpanded;
 
   const timestamp = formatTurnTimestamp(turn.createdAt);
   const metaParts = [
@@ -112,50 +131,60 @@ const TurnItem = React.memo(function TurnItem({
 
   return (
     <article id={`turn-${turn.id}`} className="group/turn scroll-mt-6 pb-10">
-      {/* Prompt */}
-      <div className="group/prompt flex flex-col gap-1.5 border-b border-line pb-4 sm:flex-row sm:gap-4 sm:pb-5">
-        <span className="w-10 shrink-0 pt-1 text-[11px] font-medium text-dim">
-          You
-        </span>
-        <div className="min-w-0 flex-1">
-          {turn.attachments && turn.attachments.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {turn.attachments.map((attachment, index) => (
-                <span
-                  key={`${attachment.name}-${index}`}
-                  className="inline-flex max-w-[240px] items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 font-mono text-[10.5px] text-dim"
-                >
-                  <span className="truncate" title={attachment.name}>
-                    {attachment.name}
-                  </span>
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-[14.5px] leading-relaxed text-ink">
-              {turn.prompt}
-            </p>
-            <button
-              type="button"
-              onClick={handleCopyPrompt}
-              aria-label="Copy prompt"
-              title="Copy prompt"
-              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-dim opacity-0 transition-opacity hover:bg-panel-2 hover:text-ink focus-visible:opacity-100 group-hover/prompt:opacity-100 [@media(hover:none)]:opacity-100"
-            >
-              {copiedPrompt ? (
-                <Check className="h-3 w-3 text-ok" />
-              ) : (
-                <Copy className="h-3 w-3" />
-              )}
-            </button>
-          </div>
+      <div className="group/prompt turn-prompt relative text-ink">
+        <span className="turn-author">You</span>
+        <div
+          id={promptId}
+          style={isPromptCollapsed ? { maxHeight: PROMPT_COLLAPSE_HEIGHT_PX } : undefined}
+          className={isPromptCollapsed ? "overflow-hidden [mask-image:linear-gradient(black_72%,transparent)]" : undefined}
+        >
+          <p
+            ref={promptTextRef}
+            className="text-[14.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+          >
+            {turn.prompt}
+          </p>
         </div>
+        {promptOverflows && (
+          <button
+            type="button"
+            onClick={() => setPromptExpanded((expanded) => !expanded)}
+            aria-controls={promptId}
+            aria-expanded={promptExpanded}
+            className="mt-1 ml-auto flex items-center gap-1 rounded-md px-1 py-1 text-xs font-medium hover:bg-ink/10 focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {promptExpanded ? "Show less" : "Show full message"}
+            {promptExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+        )}
+        {turn.attachments && turn.attachments.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {turn.attachments.map((attachment, index) => (
+              <span
+                key={`${attachment.name}-${index}`}
+                className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium"
+              >
+                <Paperclip className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate" title={attachment.name}>
+                  {attachment.name}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={handleCopyPrompt}
+          aria-label="Copy prompt"
+          title="Copy prompt"
+          className="turn-copy absolute inline-flex size-8 items-center justify-center rounded-md text-dim opacity-0 transition-opacity group-hover/prompt:opacity-100 hover:bg-panel-2 hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        >
+          {copiedPrompt ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+        </button>
       </div>
 
-      {/* Response */}
-      <div className="flex gap-4 pt-5">
-        <div className="hidden w-10 shrink-0 pt-0.5 sm:flex sm:justify-start" aria-hidden>
+      <div className="turn-response flex gap-4">
+        <div className="turn-avatar w-10 shrink-0 pt-0.5" aria-hidden>
           <AgentAvatar agentId={turn.agentId} size="xs" />
         </div>
 

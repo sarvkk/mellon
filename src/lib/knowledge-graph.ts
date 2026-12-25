@@ -99,6 +99,9 @@ export function slugifyConceptId(label: string): string {
   return (
     label
       .toLowerCase()
+      .replace(/\+\+/g, "-plus-plus")
+      .replace(/\+/g, "-plus-")
+      .replace(/#/g, "-sharp-")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 64) || "concept"
@@ -223,6 +226,21 @@ function capMasteryForMode(
   return MASTERY_RANK[candidate] <= MASTERY_RANK[maxForMode] ? candidate : maxForMode;
 }
 
+function cloneGraphNodeMap(nodes: ConceptNode[], nowMs: number): Map<string, ConceptNode> {
+  const nodeMap = new Map<string, ConceptNode>();
+  for (const n of nodes) {
+    nodeMap.set(n.id, {
+      ...n,
+      trackIds: [...n.trackIds],
+      projectIds: [...n.projectIds],
+      evidence: [...n.evidence],
+      recallPrompts: n.recallPrompts ? [...n.recallPrompts] : undefined,
+      fsrs: ensureNodeFsrs(n, nowMs),
+    });
+  }
+  return nodeMap;
+}
+
 /**
  * Lazily computes a valid FSRS state for legacy nodes that predate FSRS
  * by replaying their timestamped evidence outcomes.
@@ -309,17 +327,7 @@ export function gradeConceptInGraph(
     return { graph, updatedNode: null, knockedOutIds: [], propagatedIds: [] };
   }
 
-  const nodeMap = new Map<string, ConceptNode>();
-  for (const n of graph.nodes) {
-    nodeMap.set(n.id, {
-      ...n,
-      trackIds: [...n.trackIds],
-      projectIds: [...n.projectIds],
-      evidence: [...n.evidence],
-      recallPrompts: n.recallPrompts ? [...n.recallPrompts] : undefined,
-      fsrs: ensureNodeFsrs(n, nowMs),
-    });
-  }
+  const nodeMap = cloneGraphNodeMap(graph.nodes, nowMs);
 
   const primary = nodeMap.get(input.conceptId)!;
   const nextFsrs = scheduleFsrsReview(primary.fsrs, input.rating, nowMs);
@@ -392,17 +400,7 @@ export function mergeConceptsIntoGraph(
 ): KnowledgeGraphData {
   const nowMs = meta.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
-  const nodeMap = new Map<string, ConceptNode>();
-  for (const n of graph.nodes) {
-    nodeMap.set(n.id, {
-      ...n,
-      trackIds: [...n.trackIds],
-      projectIds: [...n.projectIds],
-      evidence: [...n.evidence],
-      recallPrompts: n.recallPrompts ? [...n.recallPrompts] : undefined,
-      fsrs: ensureNodeFsrs(n, nowMs),
-    });
-  }
+  const nodeMap = cloneGraphNodeMap(graph.nodes, nowMs);
 
   const touchedIds: string[] = [];
   const passedOutcomes: Array<{ id: string; rating: FsrsRating }> = [];
@@ -612,6 +610,10 @@ export function loadKnowledgeGraph(): KnowledgeGraphData {
     return {
       version: 1,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+      ...(typeof parsed.revision === "string" && parsed.revision ? { revision: parsed.revision } : {}),
+      ...(parsed.tombstones && typeof parsed.tombstones === "object" && !Array.isArray(parsed.tombstones)
+        ? { tombstones: parsed.tombstones }
+        : {}),
       nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
       edges: Array.isArray(parsed.edges) ? parsed.edges : [],
     };

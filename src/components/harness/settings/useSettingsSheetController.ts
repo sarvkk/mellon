@@ -1,15 +1,15 @@
 "use client";
 
 import * as React from "react";
-import {ACP_AGENT_IDS, type AcpAgentId, type AcpBinaryStatus, type AcpConfigOptionValue, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { effortConfigFor, modelConfigFor, ACP_AGENT_IDS, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
 import {type HttpProviderConfig, type HttpProviderId} from "@/lib/llm/providers";
 import {eventToCombo, type BuiltinShortcutAction, type CustomShortcutKind, type KeybindConfig} from "@/lib/keybinds";
 import type {ReleaseInfo} from "@/lib/changelog";
 import {type LearnerProfile} from "@/lib/learner-profile";
 import {useThemeManagement} from "./useThemeManagement";
-import {CHAT_WIDTH_OPTIONS, NAV_ITEMS, THEME_PRESETS} from "./settings-constants";
-import {StyledSelect} from "./StyledSelect";
-import type {SettingsPanelContext, SettingsSection} from "./settings-types";
+import {NAV_ITEMS, probeErrorNeedsAuth} from "./settings-constants";
+import {THEME_PRESETS} from "@/lib/theme-presets";
+import type {SettingsPanelContext, SettingsSection, UpdateStatus} from "./settings-types";
 
 export interface SettingsSheetProps {
   open: boolean;
@@ -33,7 +33,6 @@ export interface SettingsSheetProps {
   onReplayWalkthrough?: () => void;
   onOpenUsage: () => void;
   onOpenInspector: () => void;
-  initialSection?: SettingsSection;
 }
 
 export function useSettingsSheetController({
@@ -58,12 +57,8 @@ export function useSettingsSheetController({
   onReplayWalkthrough,
   onOpenUsage,
   onOpenInspector,
-  initialSection,
 }: SettingsSheetProps) {
-  const [section, setSection] = React.useState<SettingsSection>(initialSection ?? "learner");
-  React.useEffect(() => {
-    if (open && initialSection) setSection(initialSection);
-  }, [open, initialSection]);
+  const [section, setSection] = React.useState<SettingsSection>("learner");
 
   const themeState = useThemeManagement();
 
@@ -73,13 +68,7 @@ export function useSettingsSheetController({
   const [showApiKey, setShowApiKey] = React.useState(false);
   const [releaseInfo, setReleaseInfo] = React.useState<ReleaseInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = React.useState(false);
-  const [updateStatus, setUpdateStatus] = React.useState<{
-    checked: boolean;
-    hasUpdate: boolean;
-    latestVersion?: string;
-    url?: string;
-    error?: string;
-  } | null>(null);
+  const [updateStatus, setUpdateStatus] = React.useState<UpdateStatus | null>(null);
 
   const checkForUpdates = React.useCallback(() => {
     setCheckingUpdate(true);
@@ -172,19 +161,8 @@ export function useSettingsSheetController({
     window.setTimeout(() => setRechecking(false), 650);
   };
 
-  const liveModelsFor = (id: AcpAgentId): AcpConfigOptionValue[] => {
-    const info = agentSessions[id];
-    const cfg = info?.configOptions.find((c) => c.id === "model" || c.category === "model");
-    return cfg?.options?.length ? cfg.options : [];
-  };
-
-  const liveEffortsFor = (id: AcpAgentId): AcpConfigOptionValue[] => {
-    const info = agentSessions[id];
-    const cfg = info?.configOptions.find(
-      (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-    );
-    return cfg?.options?.length ? cfg.options : [];
-  };
+  const liveModelsFor = (id: AcpAgentId) => modelConfigFor(agentSessions[id])?.options ?? [];
+  const liveEffortsFor = (id: AcpAgentId) => effortConfigFor(agentSessions[id])?.options ?? [];
 
   const handleModelChange = (id: AcpAgentId, value: string) => {
     onSelectedModelsChange({...selectedModels, [id]: value});
@@ -197,22 +175,16 @@ export function useSettingsSheetController({
   const readyCount = ACP_AGENT_IDS.filter((id) => {
     const status = agentStatuses.find((a) => a.id === id);
     const error = probeErrors[id];
-    const needsAuth = Boolean(error) && /auth|login|sign/i.test(error ?? "");
+    const needsAuth = probeErrorNeedsAuth(error);
     return Boolean(status?.installed) && !needsAuth;
   }).length;
 
   const activeNav = NAV_ITEMS.find((item) => item.id === section) ?? NAV_ITEMS[0];
 
   const panelContext: SettingsPanelContext = {
-    open,
     handleRecheck,
-    copyCommand,
-    agentSessions,
     keybinds,
     onKeybindsChange,
-    CHAT_WIDTH_OPTIONS,
-    StyledSelect,
-    THEME_PRESETS,
     agentStatuses,
     checkForUpdates,
     checkingUpdate,
@@ -230,7 +202,6 @@ export function useSettingsSheetController({
     probeErrors,
     recordingTarget,
     releaseInfo,
-    section,
     selectedEfforts,
     selectedModels,
     setRecordingTarget,
@@ -240,8 +211,6 @@ export function useSettingsSheetController({
     showApiKey,
     testingProvider,
     updateStatus,
-    onSelectedModelsChange,
-    onSelectedEffortsChange,
     liveModelsFor,
     liveEffortsFor,
     handleModelChange,

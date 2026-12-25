@@ -42,7 +42,6 @@ export function useDesktopPlatform() {
     isDesktop: state.isDesktop,
     isMacDesktop: state.platform === "darwin",
     showCustomControls: state.isDesktop && state.customTitlebar && state.platform !== "darwin",
-    platform: state.platform,
   };
 }
 
@@ -54,7 +53,6 @@ function applyMacFullScreen(value: boolean) {
   macFullScreen = value;
   if (typeof document !== "undefined") {
     document.body.toggleAttribute("data-window-fullscreen", value);
-    document.body.toggleAttribute("data-mac-window-buttons", !value);
   }
   for (const listener of macFullScreenListeners) listener();
 }

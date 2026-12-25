@@ -1,7 +1,9 @@
 import type { ComponentType } from "react";
 import { Cpu, Keyboard, Monitor, Palette, RefreshCw, User, Wrench } from "lucide-react";
 import type { SettingsSection } from "./settings-types";
-export { THEME_PRESETS } from "@/lib/theme-presets";
+export function probeErrorNeedsAuth(error?: string) {
+  return Boolean(error) && /auth|login|sign/i.test(error ?? "");
+}
 
 export const CHAT_WIDTH_OPTIONS = [
   { value: "660", label: "Narrow" },
