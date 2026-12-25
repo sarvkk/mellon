@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
       targets: ${{ steps.targets.outputs.targets }}
@@ -46,19 +46,22 @@ jobs:
       - id: targets
         env:
           PLATFORMS: ${{ inputs.platforms }}
+          LINUX_OS: ${{ vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+          MAC_OS: ${{ vars.CI_RUNNER_MACOS || 'macos-latest' }}
+          WIN_OS: ${{ vars.CI_RUNNER_WINDOWS || 'windows-latest' }}
         run: |
           case "$PLATFORMS" in
             all)
-              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"},{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
+              printf 'targets={"include":[{"os":"%s","platform":"linux","builder_args":"--linux"},{"os":"%s","platform":"mac","builder_args":"--mac"},{"os":"%s","platform":"win","builder_args":"--win"}]}\n' "$LINUX_OS" "$MAC_OS" "$WIN_OS" >> "$GITHUB_OUTPUT"
               ;;
             linux)
-              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"}]}' >> "$GITHUB_OUTPUT"
+              printf 'targets={"include":[{"os":"%s","platform":"linux","builder_args":"--linux"}]}\n' "$LINUX_OS" >> "$GITHUB_OUTPUT"
               ;;
             mac)
-              echo 'targets={"include":[{"os":"macos-latest","platform":"mac","builder_args":"--mac"}]}' >> "$GITHUB_OUTPUT"
+              printf 'targets={"include":[{"os":"%s","platform":"mac","builder_args":"--mac"}]}\n' "$MAC_OS" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"}]}' >> "$GITHUB_OUTPUT"
+              printf 'targets={"include":[{"os":"%s","platform":"linux","builder_args":"--linux"},{"os":"%s","platform":"mac","builder_args":"--mac"}]}\n' "$LINUX_OS" "$MAC_OS" >> "$GITHUB_OUTPUT"
               ;;
           esac
       - id: version
@@ -164,7 +167,7 @@ jobs:
   release:
     name: publish GitHub release
     needs: [plan, build]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
