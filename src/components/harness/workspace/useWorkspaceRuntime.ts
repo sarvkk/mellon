@@ -99,7 +99,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     setProbeErrors,
     setAgentStatuses,
   });
-  const {probingAgent, probeAgent, probeHttpProvider, clearProbeCache} = agentProbing;
+  const {probingAgent, probeAgent, probeHttpProvider, clearProbeCache, hydrateWarmSessions} = agentProbing;
   clearProbeCacheRef.current = clearProbeCache;
 
   const {refreshAgentStatuses} = useAgentStatus({
@@ -110,6 +110,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     setCwd,
     setAgentId: ui.setAgentId,
     setSessions,
+    onWarmSessions: hydrateWarmSessions,
   });
 
   const {hydrated} = useHydration({

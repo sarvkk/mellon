@@ -75,3 +75,54 @@ test("appearance presets follow system mode and control workspace surfaces", asy
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "iris");
 });
+
+test("switching to an existing custom reading font loads its stylesheet once", async ({ page }) => {
+  const link = page.locator("link#mellon-custom-fonts-css");
+  await expect(link).toHaveCount(0);
+  await page.route("**/api/fonts/css", route => route.fulfill({
+    contentType: "text/css",
+    body: '@font-face { font-family: "Saved Font"; src: local("Arial"); }',
+  }));
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  const custom = page.getByRole("dialog").locator("button[aria-pressed]").filter({hasText: /^Custom$/});
+  await custom.click();
+  await expect.poll(() => page.evaluate(() => Array.from(document.fonts, font => font.family)))
+    .toContain("Saved Font");
+  await page.getByRole("button", {name: "Georgia", exact: true}).click();
+  await custom.click();
+  await expect(link).toHaveCount(1);
+});
+
+test("a saved project ignores a warm session from the server directory", async ({page}) => {
+  await page.addInitScript(() => {
+    const project = {id: "saved", path: "/saved", name: "Saved", files: [], skillNames: []};
+    localStorage.setItem("mellon-projects:v1", JSON.stringify([project]));
+    localStorage.setItem("mellon-active-project:v1", project.id);
+  });
+  await page.route("**/api/acp/status", route => route.fulfill({json: {
+    agents: [{id: "opencode", installed: true, command: "opencode"}],
+    cwd: "/server",
+    warmSessions: {opencode: {sessionId: "wrong", configOptions: []}},
+  }}));
+  await page.route("**/api/acp/models?*", route => route.fulfill({json: {
+    session: {sessionId: "right", configOptions: []},
+  }}));
+  const probe = page.waitForRequest(request => request.url().includes("/api/acp/models?"));
+  await page.reload();
+  const params = new URL((await probe).url()).searchParams;
+  expect(params.get("agentId")).toBe("opencode");
+  expect(params.get("cwd")).toBe("/saved");
+});
+
+test("Updates shows the bundled notes for the installed version", async ({page, request}) => {
+  const response = await request.get("/api/release");
+  expect(response.ok()).toBeTruthy();
+  const {version, entries} = await response.json();
+  expect(entries[0].version).toBe(version);
+  await page.getByRole("button", {name: "Open settings"}).click();
+  await page.getByRole("button", {name: "Updates", exact: true}).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(`v${version}`, {exact: true})).toBeVisible();
+  await expect(dialog.getByText(entries[0].sections[0].items[0], {exact: true})).toBeVisible();
+});

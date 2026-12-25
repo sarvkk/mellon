@@ -47,6 +47,8 @@ export class PersistentAcpRuntime {
   private canLoadSession = false;
   private mcpServers: ReturnType<typeof configuredMcpServers> = [];
   private initPromise: Promise<void> | null = null;
+  private probePromise: Promise<AcpSessionInfo> | null = null;
+  private handshakeWireLog: Array<{ direction: "out" | "in"; payload: unknown }> = [];
   private activeTracks = new Set<string>();
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
 
@@ -70,6 +72,22 @@ export class PersistentAcpRuntime {
     });
   }
 
+  canBeAdopted(): boolean {
+    return this.activeTracks.size === 0 && !this.sessions.hasNonProbeSessions();
+  }
+
+  canServeProbe(): boolean {
+    return this.probePromise !== null || (this.sessions.getLastKnownSessionInfo() !== null && this.transport.isAlive());
+  }
+
+  getWarmSessionInfo(): AcpSessionInfo | null {
+    if (this.probePromise || !this.transport.isAlive()) return null;
+    const lastKnown = this.sessions.getLastKnownSessionInfo();
+    // Provider normalization can synthesize defaults before live options arrive.
+    if (!lastKnown?.configOptions.some((c) => c.id === "model" || c.category === "model")) return null;
+    return this.normalizeInfo(lastKnown);
+  }
+
   private readonly sendRequest: SessionRequest = (method, params, timeoutMs) =>
     this.transport.request(method, params, timeoutMs);
 
@@ -82,6 +100,12 @@ export class PersistentAcpRuntime {
     const inspected = message?.method === "session/new" && message.params?.mcpServers
       ? { ...message, params: { ...message.params, mcpServers: "[omitted]" } }
       : payload;
+    if (this.wireListeners.size === 0) {
+      if (this.probePromise && this.handshakeWireLog.length < 16) {
+        this.handshakeWireLog.push({ direction, payload: inspected });
+      }
+      return;
+    }
     for (const listener of this.wireListeners) {
       try {
         listener(direction, inspected);
@@ -243,6 +267,8 @@ export class PersistentAcpRuntime {
     }
     this.sessions.resetAll();
     this.initPromise = null;
+    this.probePromise = null;
+    this.handshakeWireLog = [];
     if (reason) this.transport.rejectAllPending(reason);
   }
 
@@ -310,6 +336,11 @@ export class PersistentAcpRuntime {
     const existing = this.sessions.getSessionForTrack(trackId);
     if (existing) return existing;
 
+    // Wait for an in-flight probe session/new so the first track adopts it cleanly.
+    if (trackId !== "__probe__" && this.probePromise) {
+      await this.probePromise.catch(() => {});
+    }
+
     const mcpServers = this.mcpServers;
     const db = this.canLoadSession && trackId !== "__probe__" ? await getLocalDatabase() : null;
     const key = `acpSession:${JSON.stringify([this.agentId, this.cwd, trackId])}`;
@@ -321,8 +352,21 @@ export class PersistentAcpRuntime {
         mcpServers,
       });
       if (!restored.error) {
+        this.handshakeWireLog = [];
         const result = (restored.result ?? {}) as Record<string, unknown>;
         return this.sessions.registerSession(trackId, { ...result, sessionId: saved.value });
+      }
+    }
+
+    if (trackId !== "__probe__") {
+      const adopted = this.sessions.adoptProbeSession(trackId);
+      if (adopted) {
+        db?.run(
+          `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+          [key, adopted.sessionId, new Date().toISOString()],
+        );
+        return adopted;
       }
     }
 
@@ -341,18 +385,29 @@ export class PersistentAcpRuntime {
     return this.sessions.registerSession(trackId, result);
   }
 
-  async probeSessionInfo(trackId = "__probe__"): Promise<AcpSessionInfo> {
-    const lastKnown = this.sessions.getLastKnownSessionInfo();
-    if (lastKnown && this.transport.isAlive()) {
-      return this.normalizeInfo(lastKnown);
+  async probeSessionInfo(): Promise<AcpSessionInfo> {
+    // Share the entire handshake, including the async configuration window.
+    // A track may take ownership of this runtime while the probe is pending.
+    if (this.probePromise) return this.probePromise;
+    const warm = this.getWarmSessionInfo();
+    if (warm) return warm;
+    const pending = this.readProbeInfo();
+    this.probePromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.probePromise === pending) this.probePromise = null;
     }
-    const entry = await this.ensureSession(trackId);
-    // Give async config_option_update notifications a brief beat to arrive (e.g. Copilot CLI).
-    if (!entry.info.configOptions.some((c) => c.id === "model" || c.category === "model")) {
-      await new Promise((r) => setTimeout(r, 350));
+  }
+
+  private async readProbeInfo(): Promise<AcpSessionInfo> {
+    const lastKnown = this.transport.isAlive() && this.sessions.getLastKnownSessionInfo();
+    const initial = lastKnown || (await this.ensureSession("__probe__")).info;
+    // Some agents (e.g. Copilot CLI) send config_option_update after session/new.
+    if (!initial.configOptions.some((c) => c.id === "model" || c.category === "model")) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
     }
-    const info = this.sessions.getSessionForTrack(trackId)?.info ?? entry.info;
-    return this.normalizeInfo(info);
+    return this.normalizeInfo(this.sessions.getLastKnownSessionInfo() ?? initial);
   }
 
   async runPrompt(options: {
@@ -381,6 +436,14 @@ export class PersistentAcpRuntime {
     }
     this.activeTracks.add(trackId);
     const wireListener = (dir: "out" | "in", payload: unknown) => callbacks.onWire(dir, payload);
+    // Drain the prefix synchronously before subscribing to live responses.
+    for (const frame of this.handshakeWireLog.splice(0)) {
+      try {
+        wireListener(frame.direction, frame.payload);
+      } catch {
+        // Inspector failures must not interrupt a turn.
+      }
+    }
     this.wireListeners.add(wireListener);
 
     const usedSessionIds = new Set<string>();
@@ -513,6 +576,8 @@ export class PersistentAcpRuntime {
     for (const sid of sessionIds) cancelPendingPermissionsForSession(sid);
     this.sessions.resetAll();
     this.initPromise = null;
+    this.probePromise = null;
+    this.handshakeWireLog = [];
     this.transport.dispose("ACP runtime disposed");
   }
 
@@ -549,6 +614,26 @@ export function getPersistentAcpRuntime(
   const pool = getPool();
   const key = JSON.stringify([agentId, cwd, trackId]);
   let runtime = pool.get(key);
+  if (!runtime && trackId !== undefined) {
+    // Adopt an already-warmed, idle probe runtime for the first real track so
+    // the first prompt skips a second process spawn + initialize + session/new.
+    const probeKey = JSON.stringify([agentId, cwd, undefined]);
+    const probeRuntime = pool.get(probeKey);
+    if (probeRuntime && probeRuntime.canBeAdopted()) {
+      pool.delete(probeKey);
+      pool.set(key, probeRuntime);
+      return probeRuntime;
+    }
+  }
+  if (!runtime && trackId === undefined) {
+    // When re-probing models after a track already adopted the probe runtime,
+    // reuse its pending handshake or cached session info.
+    for (const existing of pool.values()) {
+      if (existing.agentId === agentId && existing.cwd === cwd && existing.canServeProbe()) {
+        return existing;
+      }
+    }
+  }
   if (!runtime) {
     runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
     pool.set(key, runtime);

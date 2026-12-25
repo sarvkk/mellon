@@ -218,10 +218,10 @@ theme mode (light, dark, or system), reading width, reading font (installed
 system fonts or uploaded `.woff2`/`.woff`/`.ttf`/`.otf` files), and code font
 settings under **Settings → Appearance**.
 
-Settings groups related controls under **Learning**, **Appearance**, **Models &
-Agents**, **Shortcuts**, and **System & About**. The last section includes
-diagnostics, desktop notifications, runtime registry overrides, wire inspector,
-app version, changelog, and update controls.
+Select **Custom** to use a previously uploaded reading font immediately.
+Open **Settings → Updates** to read the bundled release notes offline.
+**Settings → Tools & Info** shows diagnostics, the installed version, and
+update controls.
 
 The chat follows the latest turn until you scroll away. Select **Jump to
 latest** to resume. Drag the sidebar's right edge to set its width between
@@ -259,13 +259,13 @@ change the directory, file size limit, and file count.
 Run `pnpm app:dev` for development or `pnpm app` for a production Electron
 build. The app uses loopback port `3933` and remembers the window size,
 position, and zoom level. Toggle desktop notifications under
-**Settings → System & About**.
+**Settings → Tools & Info**.
 
 Use `Ctrl` or `Cmd` with `+` or `=` to zoom in, `-` to zoom out, and `0` to
 reset. Zoom ranges from 70% to 160%.
 
 Shortly after launch, packaged builds check for updates through
-`electron-updater`. Open **Settings → System & About** to **Check for update**
+`electron-updater`. Open **Settings → Tools & Info** to **Check for update**
 or **Restart to update**. Development builds support only the manual GitHub
 Releases check.
 

@@ -153,9 +153,26 @@ function applyOverride(base: AcpAgentConfig, override: AcpAgentOverride): AcpAge
   };
 }
 
+function fileStamp(filePath: string | null): string {
+  if (!filePath) return "";
+  try {
+    const st = fs.statSync(filePath);
+    return `${filePath}:${st.mtimeMs}:${st.size}`;
+  } catch {
+    return `${filePath}:missing`;
+  }
+}
+
+let cachedDefaultRegistry: { key: string; snapshot: AcpRegistrySnapshot } | null = null;
+
 export function loadAcpRegistry(env: NodeJS.ProcessEnv = process.env): AcpRegistrySnapshot {
   const baseConfigPath = findBaseConfigPath(env);
   const userConfigPath = resolveUserAcpConfigPath(env);
+  const cacheKey = env === process.env ? `${fileStamp(baseConfigPath)}|${fileStamp(userConfigPath)}` : null;
+  if (cacheKey && cachedDefaultRegistry && cachedDefaultRegistry.key === cacheKey) {
+    return cachedDefaultRegistry.snapshot;
+  }
+
   const base = parseAcpConfigFile(baseConfigPath ? readJsonFile(baseConfigPath) : null);
   const user = parseAcpConfigFile(readJsonFile(userConfigPath));
 
@@ -178,7 +195,7 @@ export function loadAcpRegistry(env: NodeJS.ProcessEnv = process.env): AcpRegist
     agents[id] = override ? applyOverride(baseAgent, override) : baseAgent;
   }
 
-  return {
+  const snapshot: AcpRegistrySnapshot = {
     baseConfigPath,
     userConfigPath,
     defaultAgent: user.defaultAgent ?? base.defaultAgent,
@@ -186,6 +203,10 @@ export function loadAcpRegistry(env: NodeJS.ProcessEnv = process.env): AcpRegist
     overrides: user.overrides,
     configPaths: [baseConfigPath, userConfigPath].filter((p): p is string => Boolean(p)),
   };
+  if (cacheKey) {
+    cachedDefaultRegistry = { key: cacheKey, snapshot };
+  }
+  return snapshot;
 }
 
 export function getAcpAgentConfig(
@@ -233,6 +254,7 @@ export function saveAcpAgentOverride(
   else raw.agents = agentsRaw;
 
   writeFileAtomicSync(userConfigPath, `${JSON.stringify(raw, null, 2)}\n`, { backup: true });
+  cachedDefaultRegistry = null;
   return loadAcpRegistry(env);
 }
 

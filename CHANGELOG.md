@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.1](https://github.com/sarvkk/mellon/compare/v0.3.0...v0.3.1)
+
+### Startup and first answers
+
+- The desktop app starts its local server while the window opens. If the startup message is missing, Mellon checks the server directly.
+- The first prompt can reuse the agent session that loaded your model choices. The workspace also loads the answer renderer during idle time.
+
+### Agents and projects
+
+- Opening a saved project uses its own model choices. Mellon waits for the selected agent and project before starting a session.
+- The model picker waits for delayed Copilot options. The ACP Inspector shows setup requests and replies in order, even when you send a prompt during setup.
+- Windows finds agent commands with explicit .exe or .cmd extensions and handles quoted folders on PATH.
+
+### Workspace
+
+- Switch to a previously uploaded reading font without reloading the workspace.
+- The 2D knowledge graph has a revised layout. Workspace icons are refreshed, and Linux packages include desktop icons in multiple sizes.
+
 ## [0.3.0](https://github.com/sarvkk/mellon/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 ### Features

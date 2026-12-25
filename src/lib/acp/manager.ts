@@ -1,5 +1,6 @@
 import {
   getPersistentAcpRuntime,
+  listPersistentAcpRuntimes,
   type LiveAcpCallbacks,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
@@ -32,6 +33,20 @@ function getRuntimeForAgent(agentId: AcpAgentId, cwd: string, trackId?: string):
   return getPersistentAcpRuntime("agy", cwd, undefined, trackId);
 }
 
+/**
+ * Returns already-warmed ACP session info (models/modes/effort) for `cwd`
+ * without spawning processes or waiting on network/stdio I/O.
+ */
+export function getWarmAcpSessionsForCwd(cwd?: string): Partial<Record<AcpAgentId, AcpSessionInfo>> {
+  const resolved = resolveCwd(cwd);
+  const out: Partial<Record<AcpAgentId, AcpSessionInfo>> = {};
+  for (const runtime of listPersistentAcpRuntimes()) {
+    if (runtime.cwd !== resolved || out[runtime.agentId]) continue;
+    const info = runtime.getWarmSessionInfo();
+    if (info) out[runtime.agentId] = info;
+  }
+  return out;
+}
 
 /**
  * Probes an ACP runtime for its live configOptions (models, modes, effort)
