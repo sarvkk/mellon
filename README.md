@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mellon-site-ten.vercel.app/"><img src="https://img.shields.io/badge/website-mellon--site--ten.vercel.app-537008.svg" alt="Website" /></a>
   <a href="https://github.com/sarvkk/mellon/releases"><img src="https://img.shields.io/github/v/release/sarvkk/mellon" alt="GitHub Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node 20+" />
@@ -12,6 +13,8 @@
 # Mellon
 
 Mellon is a local-first active learning workbench for understanding technical concepts, research papers, and real codebases. Connect your coding agents (over ACP), local models, or API keys, and Mellon turns them into structured tutors that probe your mental model before giving away full answers.
+
+Visit [mellon-site-ten.vercel.app](https://mellon-site-ten.vercel.app/) for the project website.
 
 > Friction during learning is not what makes studying hard. It is what helps you understand a topic well enough to apply it elsewhere.
 
@@ -122,6 +125,7 @@ External MCP clients can call `POST /api/mcp` (JSON-RPC 2.0 over HTTP, read-only
 
 ## Documentation
 
+- [Website](https://mellon-site-ten.vercel.app/) — Live project site (hosted separately on Vercel)
 - [Features](docs/features.md) — Walkthrough, learner profile, study modes, knowledge graph, notes, image annotator, custom fonts, projects, and recovery
 - [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, WSL, and MCP gateway
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding
