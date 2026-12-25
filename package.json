@@ -19,7 +19,7 @@
     "test": "node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
-    "check": "pnpm typecheck && pnpm lint && pnpm knip && pnpm test",
+    "check": "node scripts/run-check.mjs",
     "replay:agent": "node scripts/dev-replay-agent.mjs",
     "smoke:electron": "node scripts/smoke-electron.mjs",
     "smoke:mac": "node scripts/smoke-packaged-mac.mjs",
