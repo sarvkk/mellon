@@ -11,7 +11,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect affected jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+      mac: ${{ steps.detect.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          sparse-checkout: |
+            .github/scripts/ci-changes.mjs
+          sparse-checkout-cone-mode: false
+
+      - id: detect
+        name: Classify changed files
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/ci-changes.mjs
+
   check:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -56,6 +80,8 @@ jobs:
 
   mac-package-smoke:
     name: macOS free build & packaged smoke
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -76,6 +102,15 @@ jobs:
             ~/Library/Caches/electron-builder
           key: electron-mac-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-mac-
+
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-mac-
 
       - run: pnpm install --frozen-lockfile
 
@@ -99,7 +134,28 @@ jobs:
         with:
           name: mellon-mac-preview
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
           path: |
             release/*.dmg
             release/*-mac.zip
+
+  ci-gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [changes, check, mac-package-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require affected jobs to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '
+            .changes.outputs as $gates
+            | {check: "code", "mac-package-smoke": "mac"} as $map
+            | all(to_entries[];
+                .value.result == "success"
+                or (.value.result == "skipped" and $gates[$map[.key]] == "false"))
+          ' > /dev/null
