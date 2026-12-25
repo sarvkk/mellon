@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { EMPTY_KNOWLEDGE_GRAPH, type KnowledgeGraphData } from "@/lib/knowledge-graph";
+import type { KnowledgeGraphData } from "@/lib/knowledge-graph";
 import {
   loadKnowledgeGraphFromStore,
   saveKnowledgeGraphToStore,
@@ -22,7 +22,10 @@ export async function GET() {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json({ graph: EMPTY_KNOWLEDGE_GRAPH });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load knowledge graph." },
+      { status: 500 },
+    );
   }
 }
 

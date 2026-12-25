@@ -25,8 +25,13 @@ await build({
   outfile: path.join(standalone, "electron-updater.cjs"),
 });
 
-function copy(source, target) {
-  if (!fs.existsSync(source)) return;
+function copy(source, target, required = true) {
+  if (!fs.existsSync(source)) {
+    if (required) {
+      throw new Error(`[postbuild] Required asset missing: ${path.relative(root, source)}`);
+    }
+    return;
+  }
   fs.cpSync(source, target, { recursive: true });
   console.log(`[postbuild] ${path.relative(root, source)} -> ${path.relative(root, target)}`);
 }

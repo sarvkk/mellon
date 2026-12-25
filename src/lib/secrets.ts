@@ -34,14 +34,15 @@ function getMasterKey(): Buffer {
   const dir = secretsDir();
   fs.mkdirSync(dir, { recursive: true });
   const file = masterKeyPath();
-  try {
+  if (fs.existsSync(file)) {
     const existing = fs.readFileSync(file);
     if (existing.length === 32) return existing;
-  } catch {
-    // generate below
+    throw new Error(
+      `Corrupt master key at ${file} (${existing.length} bytes; expected 32). Refusing to overwrite existing encrypted secrets.`,
+    );
   }
   const key = crypto.randomBytes(32);
-  fs.writeFileSync(file, key, { mode: 0o600 });
+  fs.writeFileSync(file, key, { mode: 0o600, flag: "wx" });
   try {
     fs.chmodSync(file, 0o600);
   } catch {
@@ -169,17 +170,10 @@ function keychainGet(account: string): string | null {
 function keychainSet(account: string, value: string): boolean {
   if (!keychainCommandAvailable()) return false;
   if (process.platform === "darwin") {
-    const res = runKeychain([
-      "security",
-      "add-generic-password",
-      "-U",
-      "-s",
-      KEYCHAIN_SERVICE,
-      "-a",
-      account,
-      "-w",
-      value,
-    ]);
+    // Pass via `security -i` stdin so the secret never appears in argv / `ps`.
+    const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    const script = `add-generic-password -U -s ${quote(KEYCHAIN_SERVICE)} -a ${quote(account)} -w ${quote(value)}\n`;
+    const res = runKeychain(["security", "-i"], script);
     return res.ok;
   }
   if (process.platform === "linux") {

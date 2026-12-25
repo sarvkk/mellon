@@ -84,12 +84,7 @@ export class AcpSessionManager {
   }
 
   resolveCallbacks(sessionId: string): LiveAcpCallbacks | undefined {
-    return (
-      (sessionId && this.activeCallbacks.get(sessionId)) ||
-      (this.activeCallbacks.size === 1
-        ? Array.from(this.activeCallbacks.values())[0]
-        : undefined)
-    );
+    return sessionId ? this.activeCallbacks.get(sessionId) : undefined;
   }
 
   setActiveCallbacks(sessionId: string, callbacks: LiveAcpCallbacks): void {
@@ -291,12 +286,14 @@ export class AcpSessionManager {
   resetTrack(trackId: string): void {
     const entry = this.sessionsByTrack.get(trackId);
     if (!entry) return;
+    this.activeCallbacks.delete(entry.sessionId);
     this.trackBySessionId.delete(entry.sessionId);
     this.primedContextBySession.delete(entry.sessionId);
     this.sessionsByTrack.delete(trackId);
   }
 
   resetAll(): void {
+    this.activeCallbacks.clear();
     this.sessionsByTrack.clear();
     this.trackBySessionId.clear();
     this.primedContextBySession.clear();
