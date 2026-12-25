@@ -19,6 +19,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
 const { hydrateMacProcessPath } = require("./mac-env.cjs");
+const {
+  createReadySignalDetector,
+  waitForServer,
+  createBootReadinessGate,
+} = require("./readiness.cjs");
 
 // Hydrate PATH early on macOS so Finder-launched apps discover Homebrew and user ACP CLIs.
 hydrateMacProcessPath();
@@ -190,6 +195,7 @@ let currentOrigin = null;
 let currentZoomFactor = 1.0;
 let currentBackgroundColor = "#f3f1eb";
 let quitting = false;
+const bootGate = createBootReadinessGate();
 
 function normalizeHexColor(value) {
   if (typeof value !== "string") return null;
@@ -299,71 +305,6 @@ async function getPreferredPort(preferred) {
   }
 }
 
-function canConnectLoopback(port, host = "127.0.0.1") {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ port, host });
-    const done = (ok) => {
-      socket.removeAllListeners();
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(250);
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-    socket.once("timeout", () => done(false));
-  });
-}
-
-async function waitForServer(url, timeoutMs = 90000, readySignal = null) {
-  const started = Date.now();
-  let lastError = "";
-  let signalFired = false;
-  let signalError = null;
-  if (readySignal) {
-    readySignal.then(
-      () => {
-        signalFired = true;
-      },
-      (err) => {
-        signalError = err;
-      },
-    );
-  }
-  const parsed = new URL(url);
-  const port = Number(parsed.port) || (parsed.protocol === "https:" ? 443 : 80);
-  const host = parsed.hostname === "localhost" ? "127.0.0.1" : parsed.hostname;
-
-  while (Date.now() - started < timeoutMs) {
-    if (signalError) throw signalError;
-    if (nextProcess && nextProcess.exitCode !== null) {
-      throw new Error(`Next.js exited early with code ${nextProcess.exitCode}. ${lastError}`);
-    }
-    if (readySignal) {
-      // For our managed Next.js standalone child, `Ready in` is emitted only
-      // after Next's server is listening and prepare() has finished; verify the
-      // loopback socket accepts connections so we skip a redundant full GET /.
-      if (signalFired && (await canConnectLoopback(port, host))) return;
-    } else {
-      try {
-        const res = await fetch(url, { method: "GET" });
-        if (res.ok) return;
-        lastError = `HTTP ${res.status}`;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
-    if (readySignal && !signalFired) {
-      await Promise.race([
-        readySignal.catch(() => {}),
-        new Promise((r) => setTimeout(r, 25)),
-      ]);
-    } else {
-      await new Promise((r) => setTimeout(r, 25));
-    }
-  }
-  throw new Error(`Timed out waiting for ${url}: ${lastError}`);
-}
-
 let nextServerReadyPromise = null;
 
 function startNextServer(port) {
@@ -407,13 +348,15 @@ function startNextServer(port) {
   // Prevent unhandled rejection if Next exits before app.whenReady() awaits it.
   nextServerReadyPromise.catch(() => {});
 
-  const log = (chunk) => {
-    const text = chunk.toString("utf8").trimEnd();
+  const readyDetector = createReadySignalDetector(() => resolveReady());
+  const logStream = (streamKey) => (chunk) => {
+    const raw = chunk.toString("utf8");
+    const text = raw.trimEnd();
     if (text) console.log(`[next] ${text}`);
-    if (text.includes("Ready in")) resolveReady();
+    readyDetector.push(raw, streamKey);
   };
-  nextProcess.stdout.on("data", log);
-  nextProcess.stderr.on("data", log);
+  nextProcess.stdout.on("data", logStream("stdout"));
+  nextProcess.stderr.on("data", logStream("stderr"));
   nextProcess.on("error", (err) => {
     console.error("[next] spawn error:", err);
     rejectReady(err);
@@ -477,18 +420,14 @@ function stopNextServer() {
 
 async function primeSessionCookie() {
   if (!sessionToken || !currentOrigin) return;
-  try {
-    await session.defaultSession.cookies.set({
-      url: currentOrigin,
-      name: "mellon_session",
-      value: sessionToken,
-      httpOnly: true,
-      sameSite: "lax",
-      secure: currentOrigin.startsWith("https://"),
-    });
-  } catch (err) {
-    console.error("[mellon] failed to set session cookie:", err);
-  }
+  await session.defaultSession.cookies.set({
+    url: currentOrigin,
+    name: "mellon_session",
+    value: sessionToken,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: currentOrigin.startsWith("https://"),
+  });
 }
 
 function registerDesktopIpc() {
@@ -549,12 +488,11 @@ function registerDesktopIpc() {
     }
   });
   ipcMain.handle("mellon:open-micro-drill", (_event, payload) => {
-    toggleMicroDrillPopover({
+    return toggleMicroDrillPopover({
       tab: payload?.tab === "capture" ? "capture" : "drill",
       clip: typeof payload?.clip === "string" ? payload.clip : "",
       forceShow: true,
     });
-    return true;
   });
   ipcMain.handle("mellon:focus-main", (_event, payload) => {
     if (microDrillWindow && !microDrillWindow.isDestroyed()) {
@@ -664,19 +602,20 @@ function createMicroDrillWindow(targetUrl) {
 }
 
 function toggleMicroDrillPopover(opts = {}) {
-  if (!currentOrigin) return;
+  const readyOrigin = bootGate.getReadyOrigin();
+  if (!readyOrigin) return false;
   const tab = opts.tab === "capture" ? "capture" : "drill";
   const params = new URLSearchParams();
   params.set("tab", tab);
   if (typeof opts.clip === "string" && opts.clip.trim()) {
     params.set("clip", opts.clip.trim().slice(0, 2000));
   }
-  const targetUrl = `${currentOrigin}/micro-drill?${params.toString()}`;
+  const targetUrl = `${readyOrigin}/micro-drill?${params.toString()}`;
 
   if (microDrillWindow && !microDrillWindow.isDestroyed()) {
     if (!opts.forceShow && microDrillWindow.isVisible()) {
       microDrillWindow.hide();
-      return;
+      return true;
     }
     microDrillWindow.setBounds(centeredDrillBounds(microDrillWindow.getBounds()));
     if (microDrillLastUrl !== targetUrl) {
@@ -685,9 +624,10 @@ function toggleMicroDrillPopover(opts = {}) {
     }
     microDrillWindow.show();
     microDrillWindow.focus();
-    return;
+    return true;
   }
   createMicroDrillWindow(targetUrl);
+  return true;
 }
 
 function setupTrayAndShortcuts() {
@@ -717,10 +657,14 @@ function setupTrayAndShortcuts() {
       {
         label: "Open Mellon Workspace",
         click: () => {
+          const readyUrl = bootGate.getReadyUrl();
+          if (!readyUrl) return;
           if (mainWindow && !mainWindow.isDestroyed()) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.show();
             mainWindow.focus();
+          } else {
+            createWindow(readyUrl);
           }
         },
       },
@@ -972,8 +916,9 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed() && bootGate.canNavigate()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });
@@ -985,11 +930,19 @@ if (!gotLock) {
     const portReady = getPreferredPort(PREFERRED_PORT).then((port) => {
       currentOrigin = `http://127.0.0.1:${port}`;
       currentUrl = currentOrigin;
+      bootGate.setTarget(currentUrl, currentOrigin);
       startNextServer(port);
       return currentUrl;
     });
     const serverReady = portReady.then((url) =>
-      waitForServer(url, 90000, nextServerReadyPromise),
+      waitForServer(url, {
+        timeoutMs: 90000,
+        readySignal: nextServerReadyPromise,
+        getProcessState: () => ({
+          exited: Boolean(nextProcess && nextProcess.exitCode !== null),
+          exitCode: nextProcess ? nextProcess.exitCode : null,
+        }),
+      }),
     );
     portReady.catch(() => {});
     serverReady.catch(() => {});
@@ -1023,20 +976,28 @@ if (!gotLock) {
         }
         currentOrigin = parsedCustom.origin;
         currentUrl = parsedCustom.toString();
-        await waitForServer(currentUrl);
+        bootGate.setTarget(currentUrl, currentOrigin);
+        await waitForServer(currentUrl, { timeoutMs: 90000 });
+        bootGate.markServerReady();
         await primeSessionCookie();
-        createWindow(currentUrl);
+        bootGate.markCookiePrimed();
+        createWindow(bootGate.getReadyUrl());
         setupTrayAndShortcuts();
       } else {
         await earlyBoot.portReady;
-        await primeSessionCookie();
-        // Pre-create the hidden BrowserWindow while Next.js finishes booting so
-        // Chromium renderer startup overlaps with server initialization.
+        const cookieReady = primeSessionCookie().then(() => {
+          bootGate.markCookiePrimed();
+        });
+        // Pre-create the hidden BrowserWindow while Next.js finishes booting and
+        // the session cookie is primed so Chromium renderer startup overlaps with
+        // server initialization.
         createWindow(null);
+        await Promise.all([earlyBoot.serverReady, cookieReady]);
+        bootGate.markServerReady();
         setupTrayAndShortcuts();
-        await earlyBoot.serverReady;
-        if (mainWindow && !mainWindow.isDestroyed() && currentUrl) {
-          mainWindow.loadURL(currentUrl);
+        const readyUrl = bootGate.getReadyUrl();
+        if (mainWindow && !mainWindow.isDestroyed() && readyUrl) {
+          mainWindow.loadURL(readyUrl);
         }
       }
     } catch (err) {
@@ -1050,8 +1011,9 @@ if (!gotLock) {
   });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0 && currentUrl) {
-      createWindow(currentUrl);
+    const readyUrl = bootGate.getReadyUrl();
+    if (BrowserWindow.getAllWindows().length === 0 && readyUrl) {
+      createWindow(readyUrl);
     }
   });
 
