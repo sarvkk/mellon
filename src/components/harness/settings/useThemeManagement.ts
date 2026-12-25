@@ -71,6 +71,17 @@ function quoteFontStack(raw: string): string {
     .join(", ");
 }
 
+export function ensureCustomFontsStylesheet(refresh = false) {
+  const id = "mellon-custom-fonts-css";
+  const existing = document.getElementById(id) as HTMLLinkElement | null;
+  if (existing && !refresh) return;
+  const link = existing ?? document.createElement("link");
+  link.id = id;
+  link.rel = "stylesheet";
+  link.href = refresh ? `/api/fonts/css?v=${Date.now()}` : "/api/fonts/css";
+  if (!existing) document.head.appendChild(link);
+}
+
 export function resolveReadingFontCss(font: ReadingFont, customFont: string): string {
   if (font === "custom") {
     const cleaned = quoteFontStack(customFont);
@@ -266,6 +277,7 @@ export function useThemeManagement() {
       root.style.setProperty("--radius", RADIUS_VALUES[cornerRadius]);
     }
     root.dataset.density = density;
+    if (readingFont === "custom") ensureCustomFontsStylesheet();
     root.style.setProperty("--font-reading", resolveReadingFontCss(readingFont, customReadingFont));
     if (showMinimap) delete root.dataset.hideMinimap;
     else root.dataset.hideMinimap = "true";

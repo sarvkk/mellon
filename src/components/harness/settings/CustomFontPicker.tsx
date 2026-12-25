@@ -4,7 +4,7 @@ import * as React from "react";
 import { Check, ChevronDown, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { resolveReadingFontCss } from "./useThemeManagement";
+import { ensureCustomFontsStylesheet, resolveReadingFontCss } from "./useThemeManagement";
 
 interface UploadedFontItem {
   id: string;
@@ -18,19 +18,6 @@ interface UploadedFontItem {
 interface CustomFontPickerProps {
   value: string;
   onChange: (family: string) => void;
-}
-
-function refreshCustomFontsStylesheet() {
-  const link = document.getElementById("mellon-custom-fonts-css") as HTMLLinkElement | null;
-  if (link) {
-    link.href = `/api/fonts/css?v=${Date.now()}`;
-  } else {
-    const next = document.createElement("link");
-    next.id = "mellon-custom-fonts-css";
-    next.rel = "stylesheet";
-    next.href = `/api/fonts/css?v=${Date.now()}`;
-    document.head.appendChild(next);
-  }
 }
 
 /**
@@ -130,7 +117,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
         return;
       }
 
-      refreshCustomFontsStylesheet();
+      ensureCustomFontsStylesheet(true);
       await loadFonts();
       onChange(data.font.family);
 
@@ -155,7 +142,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
         toast.error("Could not remove font.");
         return;
       }
-      refreshCustomFontsStylesheet();
+      ensureCustomFontsStylesheet(true);
       setUploaded((prev) => prev.filter((item) => item.id !== font.id));
       if (value.trim().toLowerCase() === font.family.toLowerCase()) {
         onChange("");

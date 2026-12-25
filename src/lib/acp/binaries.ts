@@ -143,11 +143,14 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
   ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
 }
 
-function isExecutableFile(candidate: string): boolean {
+function isExecutableFile(
+  candidate: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   try {
     const stat = fs.statSync(candidate);
     if (!stat.isFile()) return false;
-    if (process.platform !== "win32") {
+    if (platform !== "win32") {
       fs.accessSync(candidate, fs.constants.X_OK);
     }
     return true;
@@ -156,28 +159,59 @@ function isExecutableFile(candidate: string): boolean {
   }
 }
 
-async function resolveOnPath(command: string): Promise<string | undefined> {
-  if (command.includes("/") || command.includes("\\")) {
-    return isExecutableFile(command) ? command : undefined;
+export function splitPathEnv(value: string, platform = process.platform): string[] {
+  if (platform !== "win32") return value.split(":").filter(Boolean);
+  // Semicolons inside quoted Windows directory names are literal.
+  const dirs: string[] = [];
+  let quoted = false;
+  let dir = "";
+  for (const char of value) {
+    if (char === '"') quoted = !quoted;
+    else if (char === ";" && !quoted) {
+      if (dir.trim()) dirs.push(dir.trim());
+      dir = "";
+    } else dir += char;
   }
-  const pathEnv = process.env.PATH || "";
-  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  if (process.platform === "darwin") {
+  if (dir.trim()) dirs.push(dir.trim());
+  return dirs;
+}
+
+function windowsCandidates(command: string, pathExt?: string): string[] {
+  const defaults = ".COM;.EXE;.BAT;.CMD";
+  const extensions = (pathExt || defaults).toLowerCase().split(";").map(ext => ext.trim()).filter(Boolean);
+  const suffix = path.win32.extname(command).toLowerCase();
+  if (extensions.includes(suffix) || defaults.toLowerCase().split(";").includes(suffix)) {
+    return [command];
+  }
+  // Prefer Windows wrappers over extensionless POSIX shims in the same directory.
+  return extensions.map(ext => command + ext);
+}
+
+export async function resolveOnPath(
+  command: string,
+  { platform = process.platform, env = process.env }: {
+    platform?: NodeJS.Platform;
+    env?: Record<string, string | undefined>;
+  } = {},
+): Promise<string | undefined> {
+  const windows = platform === "win32";
+  const name = windows ? command.trim().replace(/^"(.*)"$/, "$1") : command;
+  if (!name) return undefined;
+  const names = windows ? windowsCandidates(name, env.PATHEXT) : [name];
+  const exists = (candidate: string) => isExecutableFile(candidate, platform);
+  if (name.includes("/") || name.includes("\\")) {
+    return names.find(exists) ?? (exists(name) ? name : undefined);
+  }
+  const dirs = splitPathEnv(env.PATH ?? (windows ? env.Path : "") ?? "", platform);
+  if (platform === "darwin") {
     for (const extra of ["/opt/homebrew/bin", "/usr/local/bin", expandHome("~/.local/bin")]) {
       if (!dirs.includes(extra)) dirs.push(extra);
     }
   }
-  const extensions =
-    process.platform === "win32"
-      ? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
-          .split(";")
-          .filter(Boolean)
-      : [""];
-
   for (const dir of dirs) {
-    for (const ext of extensions) {
-      const candidate = path.join(dir, ext ? `${command}${ext}` : command);
-      if (isExecutableFile(candidate)) return candidate;
+    for (const file of names) {
+      const candidate = path.join(dir, file);
+      if (exists(candidate)) return candidate;
     }
   }
   return undefined;
@@ -203,12 +237,7 @@ async function probeVersion(bin: string): Promise<string | undefined> {
   } catch {
     // Some ACP adapters (like claude-agent-acp) don't implement --version and exit non-zero;
     // if the file exists and is executable, treat it as installed.
-    try {
-      fs.accessSync(bin, fs.constants.X_OK);
-      return "acp";
-    } catch {
-      return undefined;
-    }
+    return isExecutableFile(bin) ? "acp" : undefined;
   }
 }
 

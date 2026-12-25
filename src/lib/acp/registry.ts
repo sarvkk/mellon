@@ -254,6 +254,7 @@ export function saveAcpAgentOverride(
   else raw.agents = agentsRaw;
 
   writeFileAtomicSync(userConfigPath, `${JSON.stringify(raw, null, 2)}\n`, { backup: true });
+  cachedDefaultRegistry = null;
   return loadAcpRegistry(env);
 }
 

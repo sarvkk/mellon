@@ -1,5 +1,22 @@
 # Mellon Startup & ACP Initialization Performance Log
 
+## Changes after review
+
+The original results below describe commit `1a5abaf`. Cold startup now warms SQLite and discovers binaries. Only a request for a selected agent and directory starts a session. A cold browser therefore makes a models request. Status can still supply completed model options for a matching warm directory. This supersedes the original claims about eliminating the cold models request and launching an agent during server boot.
+
+A local Linux x64 check on Node 20.20.2 with the deterministic replay agent recorded these medians over 10 cold runs per suite. The machine and Node version differ from the original baseline, so these numbers cannot establish a relative speedup.
+
+| Suite | Metric | Median |
+|---|---|---:|
+| Server | Cold models request | 50.3 ms |
+| Server | Spawn to first delta | 914.1 ms |
+| Server | ACP child count | 1 |
+| Web | Navigation to model picker ready | 489.6 ms |
+| Web | Prompt to first rendered answer | 211.1 ms |
+| Web | Spawn to first rendered answer | 1611.2 ms |
+
+## Original benchmark environment
+
 **Environment:** Linux x86_64 (4 vCPUs, 15 GiB RAM), Node `v22.23.5`, pnpm `12.16.1`, Next.js `15.5.31`, Electron `45.8.2`, Chromium `158.0.8127.36` (headless) / `xvfb-run` (Electron).  
 **Benchmark harness:** `node bench/startup-acp.mjs --runs=10` (10 fresh cold runs per suite, isolated `MELLON_HOME`, deterministic ACP v1 agent `scripts/dev-replay-agent.mjs --delay-ms=0`).  
 **Correctness gate:** `pnpm test` + `pnpm typecheck` + `pnpm lint` + `pnpm build` + `node bench/verify-study-session.mjs` (exact match across `/explain`, `/plan`, `/feynman`, `/quiz`, `/code` — 63 ACP v1 wire frames, SSE state transitions, and rendered DOM/KaTeX).
