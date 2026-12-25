@@ -1,6 +1,6 @@
 {
   "name": "mellon",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "MIT",
   "private": true,
   "description": "An active learning workbench that helps you truly understand concepts, papers, and code through productive friction.",
