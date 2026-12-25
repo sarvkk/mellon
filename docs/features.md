@@ -84,8 +84,8 @@ competence first.
 
 ## Real-Repo Flight Simulator
 
-Open **Flight Simulator** from the header, empty state, `Cmd/Ctrl+K`, or
-`Alt+F` to drill directly on a registered git repository without touching your
+Open **Flight Simulator** from the header, empty state, or `Cmd/Ctrl+K` to
+drill directly on a registered git repository without touching your
 working tree or `HEAD`:
 
 - **Live Sabotage:** clones your repo into an ephemeral detached `git worktree`
@@ -147,17 +147,21 @@ hands-on learning widgets inside the feed:
   inline trailing): turns static code into editable fill-in slots with a
   one-click **Submit to tutor** handoff.
 - ```` ```mellon-lab ```` and Pack Live Labs: runs editable `v0 → vK`
-  implementations against a deterministic JS adversary harness inside an
-  isolated zero-network, no-`unsafe-eval` iframe sandbox with a 2-second
-  timeout — usable even before configuring an API key.
+  implementations against a deterministic referee harness — JavaScript/TypeScript
+  inside an isolated zero-network, no-`unsafe-eval` iframe sandbox with a
+  2-second timeout, and Python 3 via `POST /api/labs/run` (`MELLON_PYTHON_BIN`
+  overrides the interpreter path). Labs support progressive hint gating
+  (`hints`, `noHints`, `hintsUnlockAfter`): hints unlock after the first failed
+  attempt by default, or after 3 failed attempts when `noHints: true`.
 
 ## Menu-Bar Micro-Drill & Quick Capture
 
 In the Electron desktop app, Mellon adds a system tray icon and frameless
 popover window (`/micro-drill`) backed by pre-baked SQLite recall prompts:
 
-- **`Cmd/Ctrl+Shift+M`** (or tray click): opens a 60-second active-recall drill
-  with confidence calibration before reveal, FSRS rating, and FIRe feedback.
+- **`Cmd/Ctrl+Shift+M`** (global in Electron, or in-app): opens a 60-second
+  active-recall drill with confidence calibration before reveal, FSRS rating,
+  and FIRe feedback.
 - **`Cmd/Ctrl+Shift+C`**: captures clipboard text into the SQLite Quick Capture
   inbox (`/api/captures`) so confusing errors or snippets can be studied later.
 
@@ -181,7 +185,9 @@ Results appear under **Full-text search** in the palette and jump to the track,
 turn, Notes drawer, or Knowledge Graph.
 
 The HTTP tool `save_note` writes Markdown under `<project>/.mellon/notes/` or
-`~/.mellon/notes/`. The Notes drawer can filter notes by title or content.
+`~/.mellon/notes/`. The Notes drawer can filter notes by title or content and
+delete Markdown notes (`DELETE /api/projects/notes`), which also removes them
+from the FTS5 search index.
 
 ## Rich answers and tool calls
 
@@ -212,8 +218,8 @@ the main and child processes, and each persistent ACP runtime's PID and RSS.
 
 ## Appearance and accessibility
 
-The default preset is **Ocean** (light mode). Other presets include **Slate**,
-**True Dark**, **T3 Chat**, **Grove**, **Ember**, and **Iris**. Change presets,
+The default preset is **Mellon** (light mode). Other presets include **Slate**,
+**True Dark**, **T3 Chat**, **Grove**, **Ocean**, **Ember**, and **Iris**. Change presets,
 theme mode (light, dark, or system), reading width, reading font (installed
 system fonts or uploaded `.woff2`/`.woff`/`.ttf`/`.otf` files), and code font
 settings under **Settings → Appearance**.

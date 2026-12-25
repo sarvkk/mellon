@@ -18,6 +18,8 @@ switch learning modes, or switch runtimes.
 | Model picker | `⌘/Ctrl + M` |
 | Cycle learning mode | `Alt + M` |
 | Track setup | `⌘/Ctrl + Shift + S` |
+| 60s Micro-Drill | `⌘/Ctrl + Shift + M` |
+| Quick Capture (desktop global) | `⌘/Ctrl + Shift + C` |
 | Settings | `⌘/Ctrl + ,` |
 | Usage dashboard | `⌘/Ctrl + Shift + U` |
 | Toggle wire inspector | `⌘/Ctrl + J` |

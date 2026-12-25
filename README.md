@@ -30,8 +30,8 @@ Mellon is a local-first active learning workbench for understanding technical co
 - **Knowledge Graph, FSRS v5, & FIRe triage:** Automatically extracts concepts and recall prompts from tutoring turns into an interactive 2D/3D graph (`introduced`, `practiced`, `mastered`, `gap`), schedules reviews with FSRS v5, propagates Fractional Implicit Repetition (FIRe) down `prerequisite` edges, compresses overdue backlogs into guilt-free frontier triage sessions, and requires verified transfer evidence before promoting concepts to `mastered`.
 - **Portable Study Packs & Crucible Scar-Tissue Cards:** Ships 8 built-in Crucible packs (blind and zero-black-box), supports `.mellon-pack.json` import/export, and generates downloadable SVG/PNG Scar-Tissue lineage cards (`v0 → kill trace → vK → canon`).
 - **Split-Pane Mnemonic Reader & AI History Audit:** Study local project files, arXiv HTML papers, web articles, or pasted notes side-by-side with section-anchored `/quiz`, `/feynman`, and `/crucible` checkpoints (with automatic verification on passing checkpoints), or audit exported ChatGPT/Claude `conversations.json` locally to surface recurring blind spots.
-- **Sandboxed Interactive Labs & Menu-Bar Micro-Drills:** Renders locked-down zero-network `mellon-sim` micro-simulations, inline `// TODO(human)` fill-in blocks, and executable `mellon-lab` Crucible referees inside the feed, plus an Electron system-tray 60s Micro-Drill & clipboard Quick Capture popover (`Cmd/Ctrl+Shift+M` and `Cmd/Ctrl+Shift+C`).
-- **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, seven light/dark appearance presets (default **Ocean** light), and custom system or uploaded reading fonts.
+- **Sandboxed Interactive Labs & Menu-Bar Micro-Drills:** Renders locked-down zero-network `mellon-sim` micro-simulations, inline `// TODO(human)` fill-in blocks, and executable `mellon-lab` Crucible referees (JS/TS inside a zero-network iframe sandbox, plus Python 3 via `POST /api/labs/run`) with progressive hint gating (`noHints` delays hints to 3 failed attempts by default), plus an Electron system-tray 60s Micro-Drill & clipboard Quick Capture popover (`Cmd/Ctrl+Shift+M` and `Cmd/Ctrl+Shift+C`).
+- **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, eight light/dark appearance presets (default **Mellon** light), and custom system or uploaded reading fonts.
 - **Desktop app & security boundaries:** Ships as an Electron desktop app (Linux AppImage/deb, macOS dmg/zip, Windows NSIS) with auto-updates, OS keychain / AES-256-GCM secret storage, loopback/origin API guards, and an optional HTTP MCP gateway.
 
 <p align="center">
@@ -46,6 +46,7 @@ Mellon is a local-first active learning workbench for understanding technical co
 | Category | Runtimes / Providers | Notes |
 | --- | --- | --- |
 | **ACP Coding Agents** | Antigravity (`agy acp`), Claude Code (`claude-agent-acp`), Codex (`codex-acp`), OpenCode (`opencode acp`), GitHub Copilot (`copilot --acp`) | Persistent per-track sessions, live model/effort/mode pickers, approval cards, ACP v2 subagent & background shell chips, WSL support on Windows |
+| **Grok Build (SDK)** | Grok Build (`@cursor/sdk`) | Bundled SDK runtime; authenticate with `GROK_BUILD_API_KEY`, `CURSOR_API_KEY`, or browser sign-in |
 | **Local Models** | Ollama, llama.cpp server, LM Studio, custom loopback endpoint | Loopback-only guard; supports tool calling with automatic fallback |
 | **Hosted APIs** | OpenRouter, OpenAI, Anthropic, custom endpoint | Keys stored server-side in OS keychain or encrypted `~/.mellon/secrets.enc` |
 
