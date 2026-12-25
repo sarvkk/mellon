@@ -172,13 +172,16 @@ available and search falls back to LIKE.
   network, no storage, no parent DOM access) and a 2-second execution timeout.
 - Python `mellon-lab` referees execute locally through `POST /api/labs/run`
   (`src/lib/python-referee.ts`) behind the `/api/*` loopback/origin/token guard,
-  with isolated interpreter flags (`-I -B`), temp working directory, CPU/file-size
-  limits, and bounded timeout/output.
+  with isolated interpreter flags (`-I -B`), temp working directory, an isolated
+  result channel (`fd 3` pipe on Unix, separate random-named directory on
+  Windows), `RLIMIT_CPU`/`RLIMIT_FSIZE`/`RLIMIT_AS`/`RLIMIT_NPROC` limits, and
+  process-group `SIGKILL` on timeout/exit.
 - `DELETE /api/projects/notes` validates the project path against
   `~/.mellon/projects.json`, rejects traversal/non-`.md`/symlink targets, and
   removes deleted notes from the FTS5 index.
 - `/api/reader/load` validates file paths against `~/.mellon/projects.json`
-  with symlink-escape checks and blocks loopback/private/RFC1918 hosts for URLs.
+  with symlink-escape checks, blocks loopback/private/RFC1918/IPv4-embedded IPv6
+  hosts for URLs, and fails closed if DNS lookup fails.
 - `/api/flights/*` validates project paths against `~/.mellon/projects.json`,
   isolates drills inside detached worktrees under `os.tmpdir()/mellon-flights/`,
   enforces 60-second test timeouts, unlinks the `node_modules` symlink before
