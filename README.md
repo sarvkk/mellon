@@ -18,8 +18,7 @@ Mellon is a local-first active learning workbench for understanding technical co
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/workspace-light.png" />
-    <img src="docs/images/workspace-light.png" width="840" alt="Mellon active learning workspace showing a Crucible session, sidebar tracks across ACP agents, thinking trace, and composer" />
+    <img src="docs/images/workspace-light.png" width="840" alt="Mellon asks why deleting pear breaks a lookup for plum, with a table showing the two keys colliding at slot 4." />
   </picture>
 </p>
 
@@ -38,8 +37,7 @@ Mellon is a local-first active learning workbench for understanding technical co
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-graph-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/knowledge-graph-light.png" />
-    <img src="docs/images/knowledge-graph-light.png" width="840" alt="Mellon Knowledge Graph showing concept mastery levels, prerequisite links, FSRS memory recall stats, due reviews, and one-click drill actions" />
+    <img src="docs/images/knowledge-graph-light.png" width="840" alt="The knowledge graph connects linear probing to open addressing, tombstones and clustering. The review panel shows two concepts due." />
   </picture>
 </p>
 
@@ -53,14 +51,30 @@ Mellon is a local-first active learning workbench for understanding technical co
 
 See [Runtimes & Providers](docs/runtimes.md) for install commands, command overrides (`~/.mellon/acp.config.json`), and `.env.local` options.
 
-## Study Skills
+## Study Packs and live labs
+
+Open **Tools → Study &amp; Crucible Packs** to pick a challenge. In Tiled SRAM Attention, the goal is to compute attention without storing the full score matrix.
 
 <p align="center">
-  <img src="public/brand/skill-socratic.png" alt="/explain — Socratic Tutor" width="150" />
-  <img src="public/brand/skill-feynman.png" alt="/feynman — Feynman Teach-Back" width="150" />
-  <img src="public/brand/skill-recall.png" alt="/quiz — Active Recall Drill" width="150" />
-  <img src="public/brand/skill-principles.png" alt="/plan — First-Principles Study" width="150" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/study-packs-dark.png" />
+    <img src="docs/images/study-packs-light.png" width="840" alt="The Tiled SRAM Attention study pack lists allowed operations, memory limits and numerical stability checks." />
+  </picture>
 </p>
+
+<details>
+<summary>See the Python starter code and the checks it needs to pass</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/python-lab-dark.png" />
+    <img src="docs/images/python-lab-light.png" width="840" alt="Mellon’s live Python lab shows the initial tiled attention implementation beside checks for accuracy, memory use and overflow." />
+  </picture>
+</p>
+
+</details>
+
+## Study Skills
 
 Five study skills live in `.agents/skills/` and load automatically for ACP agents running in this workspace:
 
