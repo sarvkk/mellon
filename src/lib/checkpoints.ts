@@ -306,5 +306,3 @@ export async function revertToCheckpoint(
 
   return { restoredFiles, deletedFiles, safetyCheckpoint };
 }
-
-export type { SnapshotMeta };

@@ -184,7 +184,6 @@ export function ForgotAuditDialog({
             </>
           ) : (
             <div className="space-y-3">
-              {/* Compact summary bar replaces the importer once parsed */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2 text-[12px]">
                 <span className="text-dim">
                   Scanned <strong className="text-ink">{report.totalThreads}</strong>{" "}

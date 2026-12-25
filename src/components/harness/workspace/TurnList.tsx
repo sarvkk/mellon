@@ -3,10 +3,9 @@
 import * as React from "react";
 import { Check, ChevronDown, ChevronUp, Copy, GitFork, Paperclip, RotateCcw, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
+import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
 import { formatCost, formatTokens } from "@/lib/acp/usage-analytics";
-import { modelConfigFor } from "./useWorkspaceDerived";
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
@@ -132,7 +131,6 @@ const TurnItem = React.memo(function TurnItem({
 
   return (
     <article id={`turn-${turn.id}`} className="group/turn scroll-mt-6 pb-10">
-      {/* Prompt */}
       <div className="group/prompt turn-prompt relative text-ink">
         <span className="turn-author">You</span>
         <div
@@ -185,7 +183,6 @@ const TurnItem = React.memo(function TurnItem({
         </button>
       </div>
 
-      {/* Response */}
       <div className="turn-response flex gap-4">
         <div className="turn-avatar w-10 shrink-0 pt-0.5" aria-hidden>
           <AgentAvatar agentId={turn.agentId} size="xs" />

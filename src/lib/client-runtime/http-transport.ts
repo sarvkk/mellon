@@ -5,6 +5,7 @@ import {
   type TurnStreamFrame,
   type TurnStreamHandle,
 } from "./types";
+import { flushWorkspaceBeacon } from "./workspace-beacon";
 
 async function errorFromResponse(res: Response): Promise<TransportRpcError> {
   let message = `HTTP ${res.status} ${res.statusText}`;
@@ -19,7 +20,6 @@ async function errorFromResponse(res: Response): Promise<TransportRpcError> {
       }
     }
   } catch {
-    // keep status message
   }
   return new TransportRpcError(message, { status: res.status });
 }
@@ -46,7 +46,6 @@ function createSseHandle(
       try {
         await reader.cancel();
       } catch {
-        // ignore
       }
     }
   }
@@ -57,7 +56,6 @@ function createSseHandle(
       try {
         controller.abort();
       } catch {
-        // ignore
       }
     },
   };
@@ -117,15 +115,7 @@ export function createHttpTransport(): ClientTransport {
       return (await res.json()) as { savedAt?: string; revision?: string };
     },
 
-    flushWorkspaceBeacon(workspace) {
-      if (typeof navigator === "undefined") return;
-      try {
-        const blob = new Blob([JSON.stringify({ workspace })], { type: "application/json" });
-        navigator.sendBeacon("/api/workspace", blob);
-      } catch {
-        // best-effort flush
-      }
-    },
+    flushWorkspaceBeacon,
 
     async listTurns() {
       const res = await fetch("/api/acp/turns", { cache: "no-store" });
@@ -176,7 +166,6 @@ export function createHttpTransport(): ClientTransport {
         try {
           controller.abort();
         } catch {
-          // ignore
         }
       }
       openControllers.clear();

@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import net from "node:net";
+import { tryBindPort, waitForServer } from "../electron/readiness.cjs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -18,18 +18,6 @@ const serverEntry = path.join(root, ".next", "standalone", "server.js");
 if (!fs.existsSync(serverEntry)) {
   console.error("Missing .next/standalone/server.js — run `pnpm build` first.");
   process.exit(1);
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const port = srv.address().port;
-      srv.close(() => resolve(port));
-    });
-  });
 }
 
 function startMockOllama(port) {
@@ -78,28 +66,11 @@ function startMockOllama(port) {
   });
 }
 
-async function waitForServer(url, child, timeoutMs = 30_000) {
-  const started = performance.now();
-  let lastErr = "";
-  while (performance.now() - started < timeoutMs) {
-    if (child.exitCode !== null) throw new Error(`Server exited early (${child.exitCode}) ${lastErr}`);
-    try {
-      const res = await fetch(url);
-      if (res.ok) return performance.now() - started;
-      lastErr = `HTTP ${res.status}`;
-    } catch (err) {
-      lastErr = err instanceof Error ? err.message : String(err);
-    }
-    await new Promise((r) => setTimeout(r, 60));
-  }
-  throw new Error(`Timed out waiting for ${url}: ${lastErr}`);
-}
-
 async function main() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-profile-"));
-  const mockPort = await freePort();
+  const mockPort = await tryBindPort(0);
   const mock = await startMockOllama(mockPort);
-  const port = await freePort();
+  const port = await tryBindPort(0);
   const baseUrl = `http://127.0.0.1:${port}`;
   const sessionToken = randomBytes(24).toString("hex");
   const child = spawn(process.execPath, [serverEntry], {
@@ -124,7 +95,13 @@ async function main() {
 
   const results = {};
   try {
-    results.startupMs = Math.round(await waitForServer(`${baseUrl}/`, child));
+    const started = performance.now();
+    await waitForServer(`${baseUrl}/`, {
+      timeoutMs: 30_000,
+      httpPollIntervalMs: 60,
+      getProcessState: () => ({ exited: child.exitCode !== null, exitCode: child.exitCode }),
+    });
+    results.startupMs = Math.round(performance.now() - started);
     const pageStart = performance.now();
     const pageRes = await fetch(`${baseUrl}/`);
     await pageRes.text();

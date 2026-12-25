@@ -42,7 +42,6 @@ export class AcpStdioTransport {
     return this.child !== null && this.child.exitCode === null && !this.child.killed;
   }
 
-  /** OS pid of the live ACP child process, or null when stopped. */
   pid(): number | null {
     if (!this.isAlive() || !this.child) return null;
     return typeof this.child.pid === "number" ? this.child.pid : null;

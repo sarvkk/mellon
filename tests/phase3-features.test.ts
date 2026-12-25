@@ -1,3 +1,4 @@
+import { makeTurn } from "./make-turn";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,26 +17,12 @@ import { reduceTurnEvent, resetTurnForReplay } from "@/lib/client-runtime/reconc
 import type { ProjectSummary } from "@/lib/projects";
 import type { HarnessTurn } from "@/lib/acp/protocol";
 
-function makeTurn(overrides: Partial<HarnessTurn> = {}): HarnessTurn {
-  return {
-    id: "turn-1",
-    role: "assistant",
-    agentId: "claude",
-    sessionMode: "default",
-    learningMode: "explain",
-    prompt: "Explain closures",
-    createdAt: new Date().toISOString(),
-    elapsedSeconds: 0,
+function completedTurn(overrides: Partial<HarnessTurn> = {}): HarnessTurn {
+  return makeTurn({
     isStreaming: false,
-    thinkingSteps: [],
-    toolCalls: [],
     answerMarkdown: "A closure captures its lexical environment.",
-    sources: [],
-    followUps: [],
-    contextChunks: [],
-    rawWireEvents: [],
     ...overrides,
-  };
+  });
 }
 
 test("project-aware starters adapt to README, instructions, and skills", () => {
@@ -68,8 +55,8 @@ test("agent handoff prompt serializes recent turns, mastery, mode, and note", ()
     toAgentId: "codex",
     learningMode: "quiz",
     turns: [
-      makeTurn({ id: "t1", prompt: "Explain epoll", answerMarkdown: "Epoll is an event notification facility." }),
-      makeTurn({ id: "t2", prompt: "Quiz me on edge-triggered mode", answerMarkdown: "Edge-triggered wakes once." }),
+      completedTurn({ id: "t1", prompt: "Explain epoll", answerMarkdown: "Epoll is an event notification facility." }),
+      completedTurn({ id: "t2", prompt: "Quiz me on edge-triggered mode", answerMarkdown: "Edge-triggered wakes once." }),
     ],
     concepts: [
       {
@@ -94,17 +81,22 @@ test("agent handoff prompt serializes recent turns, mastery, mode, and note", ()
   assert.match(prompt, /one focused question/i);
 });
 
-test("hidden git-ref checkpoints snapshot and revert working tree edits without touching HEAD", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-checkpoints-"));
+function gitFor(cwd: string, extraEnv: Record<string, string> = {}) {
   const gitEnv = {
     ...process.env,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
+    ...extraEnv,
   };
-  const runGit = (...args: string[]) =>
-    execFileSync("git", args, { cwd: tmp, env: gitEnv, encoding: "utf8" }).trim();
+  return (...args: string[]) =>
+    execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8" }).trim();
+}
+
+test("hidden git-ref checkpoints snapshot and revert working tree edits without touching HEAD", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-checkpoints-"));
+  const runGit = gitFor(tmp);
   try {
     runGit("init");
     fs.writeFileSync(path.join(tmp, "app.ts"), "export const value = 1;\n", "utf8");
@@ -165,7 +157,7 @@ test("checkpoint creation is a no-op outside git repositories", async () => {
 });
 
 test("turn reconciliation stores and clears hidden checkpoint metadata", () => {
-  const turn = makeTurn();
+  const turn = completedTurn();
   const checkpoint = {
     id: "cp-1",
     ref: "refs/mellon/checkpoints/cp-1",
@@ -183,18 +175,10 @@ test("turn reconciliation stores and clears hidden checkpoint metadata", () => {
 
 test("checkpoint pruning previews old unlinked refs and preserves linked snapshots", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-prune-checkpoints-"));
-  const dated = {
-    ...process.env,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
+  const git = gitFor(dir, {
     GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z",
     GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z",
-  };
-  const git = (...args: string[]) => execFileSync("git", args, {
-    cwd: dir, env: dated, encoding: "utf8",
-  }).trim();
+  });
   const prune = (...args: string[]) => execFileSync(process.execPath, [
     "scripts/prune-checkpoints.mjs", dir, ...args,
   ], { encoding: "utf8" });

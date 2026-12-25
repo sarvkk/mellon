@@ -121,18 +121,12 @@ export function createInitialFsrsState(nowMs = Date.now()): ConceptFsrsState {
   };
 }
 
-/**
- * Maps a Mellon review outcome to an FSRS rating.
- */
 export function outcomeToFsrsRating(outcome: "recalled" | "transferred" | "gap"): FsrsRating {
   if (outcome === "gap") return 1;
   if (outcome === "transferred") return 4;
   return 3;
 }
 
-/**
- * Computes current retrievability of an FSRS state at `nowMs`.
- */
 export function getStateRetrievability(state: ConceptFsrsState, nowMs = Date.now()): number {
   const lastMs = Date.parse(state.lastReviewAt);
   if (!Number.isFinite(lastMs)) return 0;
@@ -140,9 +134,6 @@ export function getStateRetrievability(state: ConceptFsrsState, nowMs = Date.now
   return computeRetrievability(elapsedDays, state.stability);
 }
 
-/**
- * Applies a single explicit FSRS review and returns the updated state.
- */
 export function scheduleFsrsReview(
   prev: ConceptFsrsState | undefined,
   rating: FsrsRating,
@@ -272,6 +263,17 @@ export interface FireGraphEdge {
   relation: string;
 }
 
+function prerequisiteSourcesByTarget(edges: readonly FireGraphEdge[]): Map<string, string[]> {
+  const incoming = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.relation !== "prerequisite") continue;
+    const list = incoming.get(edge.target) ?? [];
+    list.push(edge.source);
+    incoming.set(edge.target, list);
+  }
+  return incoming;
+}
+
 /**
  * Walks backwards from `targetId` along `prerequisite` edges (source -> target)
  * returning each reachable prerequisite with its highest propagated FIRe weight.
@@ -282,13 +284,7 @@ export function computePrerequisiteWeights(
   baseDecay = 0.55,
   maxDepth = 4,
 ): Map<string, number> {
-  const incoming = new Map<string, string[]>();
-  for (const edge of edges) {
-    if (edge.relation !== "prerequisite") continue;
-    const list = incoming.get(edge.target) ?? [];
-    list.push(edge.source);
-    incoming.set(edge.target, list);
-  }
+  const incoming = prerequisiteSourcesByTarget(edges);
 
   const weights = new Map<string, number>();
   const queue: Array<{ id: string; depth: number; weight: number }> = [
@@ -470,13 +466,7 @@ export function buildTriagePlan(
   }
 
   // Knowledge Frontier: non-due introduced concepts whose prerequisites are all practiced/mastered.
-  const prereqsByTarget = new Map<string, string[]>();
-  for (const edge of edges) {
-    if (edge.relation !== "prerequisite") continue;
-    const list = prereqsByTarget.get(edge.target) ?? [];
-    list.push(edge.source);
-    prereqsByTarget.set(edge.target, list);
-  }
+  const prereqsByTarget = prerequisiteSourcesByTarget(edges);
 
   const frontier: FrontierCandidate[] = [];
   for (const node of nodes) {

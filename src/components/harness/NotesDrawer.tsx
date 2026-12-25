@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudyNoteItem } from "@/lib/projects";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import { BookMarked, Copy, RefreshCw, Search, Trash2, X } from "lucide-react";
@@ -21,13 +22,6 @@ const MarkdownBody = dynamic(
     loading: () => <p className="text-[12px] text-dim">Rendering note…</p>,
   },
 );
-
-interface StudyNoteItem {
-  name: string;
-  title: string;
-  updatedAt: string;
-  content: string;
-}
 
 const WIDTH_STORAGE_KEY = "mellon-notes-width:v1";
 const DEFAULT_WIDTH = 760;

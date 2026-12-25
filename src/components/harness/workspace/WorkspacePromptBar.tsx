@@ -11,9 +11,6 @@ export interface WorkspacePromptBarProps {
   dockRef?: React.Ref<HTMLDivElement>;
 }
 
-/**
- * Extracted from page.tsx: floating prompt dock with the jump-to-latest pill.
- */
 export const WorkspacePromptBar = React.memo(function WorkspacePromptBar({
   bar,
   showJump,

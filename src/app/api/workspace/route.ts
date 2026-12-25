@@ -4,7 +4,7 @@ import {
   saveWorkspaceForClient,
   UnsupportedDbSchemaError,
 } from "@/lib/workspace-service";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 import { workspaceWriteRequestSchema } from "@/lib/wire";
 import { WorkspaceConflictError, type WorkspaceSnapshot } from "@/lib/workspace-store";
 
@@ -21,10 +21,7 @@ export async function GET() {
     if (err instanceof UnsupportedDbSchemaError || err instanceof WorkspaceConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load workspace." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to load workspace.");
   }
 }
 
@@ -56,10 +53,7 @@ async function handleWrite(req: NextRequest) {
     if (err instanceof UnsupportedDbSchemaError || err instanceof WorkspaceConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save workspace." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save workspace.");
   }
 }
 

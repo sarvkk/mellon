@@ -497,36 +497,21 @@ export function PromptBar({
     );
   }, [agentId, capabilities.supportsAttachments, isStreaming, onQueue, onSubmit, setValue]);
 
-  const handleSend = () => {
+  const submitComposer = (submit: typeof onSubmit | undefined) => {
+    if (!submit) return;
     const trimmed = value.trim();
     const usableAttachments = capabilities.supportsAttachments ? attachments : undefined;
     if (!trimmed && (usableAttachments?.length ?? 0) === 0) return;
-    if (isStreaming) {
-      if (!onQueue) return;
-      onQueue(trimmed || "Review the attached files.", usableAttachments);
-      setValue("", true);
-      setAttachments([]);
-      setAttachmentError("");
-      setShowCommands(false);
-      return;
-    }
-    onSubmit(trimmed || "Review the attached files.", usableAttachments);
+    submit(trimmed || "Review the attached files.", usableAttachments);
     setValue("", true);
     setAttachments([]);
     setAttachmentError("");
     setShowCommands(false);
   };
 
+  const handleSend = () => submitComposer(isStreaming ? onQueue : onSubmit);
   const handleSteer = () => {
-    const trimmed = value.trim();
-    const usableAttachments = capabilities.supportsAttachments ? attachments : undefined;
-    if (!isStreaming || !onSteer) return;
-    if (!trimmed && (usableAttachments?.length ?? 0) === 0) return;
-    onSteer(trimmed || "Review the attached files.", usableAttachments);
-    setValue("", true);
-    setAttachments([]);
-    setAttachmentError("");
-    setShowCommands(false);
+    if (isStreaming) submitComposer(onSteer);
   };
 
   const placeholder = isStreaming
@@ -866,7 +851,6 @@ export function PromptBar({
 
             {compactNewThread ? null : (
               <>
-                {/* Learning mode — the work comes first */}
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -880,7 +864,6 @@ export function PromptBar({
 
                 <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
 
-                {/* Session mode */}
                 <ToolbarSelect
                   ariaLabel="ACP session mode"
                   value={sessionMode}
@@ -980,7 +963,6 @@ export function PromptBar({
         </div>
       </div>
 
-      {/* Two-pane Runtime & Model Picker — mounted only when open */}
       {modelPickerOpen && (
         <ModelPickerDialog
           open={modelPickerOpen}

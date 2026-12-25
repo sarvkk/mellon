@@ -19,9 +19,6 @@ function expandHomeDir(entry, homeDir = os.homedir()) {
   return entry;
 }
 
-/**
- * Merges PATH lists while preserving order and removing empty/duplicate entries.
- */
 function mergePathEntries(lists, delimiter = path.delimiter) {
   const seen = new Set();
   const merged = [];
@@ -94,7 +91,6 @@ function hydrateMacProcessPath(options = {}) {
 }
 
 module.exports = {
-  MAC_STANDARD_PATH_DIRS,
   mergePathEntries,
   parseShellPathOutput,
   hydrateMacProcessPath,

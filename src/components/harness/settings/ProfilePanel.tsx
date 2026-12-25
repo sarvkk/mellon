@@ -92,7 +92,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
 
   return (
     <div className="space-y-5">
-      {/* Identity */}
       <section className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="text-[11.5px] font-medium text-dim">Name (optional)</span>
@@ -120,11 +119,9 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
         </label>
       </section>
 
-      {/* Tutoring Calibration — compact settings rows matching Appearance */}
       <section className="space-y-2.5 border-t border-line pt-4">
         <h3 className="text-[12.5px] font-medium text-ink">Tutoring calibration</h3>
         <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
-          {/* Background level */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Background level</p>
@@ -153,7 +150,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             </div>
           </div>
 
-          {/* Productive friction */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Productive friction</p>
@@ -184,7 +180,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             </div>
           </div>
 
-          {/* Default mode */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Default mode</p>
@@ -216,7 +211,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             </div>
           </div>
 
-          {/* Response style */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-ink">Response style</p>
@@ -248,7 +242,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
         </div>
       </section>
 
-      {/* Focus Topics */}
       <section className="space-y-2 border-t border-line pt-4">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-[12.5px] font-medium text-ink">Focus topics</h3>
@@ -310,7 +303,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
         </div>
       </section>
 
-      {/* Standing Instructions (composes cleanly with calibration) */}
       <section className="space-y-1.5 border-t border-line pt-4">
         <label htmlFor="custom-instructions" className="block text-[12.5px] font-medium text-ink">
           Additional instructions
@@ -330,7 +322,6 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
         />
       </section>
 
-      {/* Active Tutoring System Prompt — read-only preview until explicit override */}
       <section className="space-y-2 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

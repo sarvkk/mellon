@@ -47,7 +47,6 @@ export function WorkspaceFeed({
   // so submitting a turn doesn't hit a sequential dynamic-import waterfall.
   React.useEffect(() => {
     if (feedChunksPreloaded) return;
-    if (typeof window === "undefined") return;
     const ric = (window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;

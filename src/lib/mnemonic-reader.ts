@@ -319,8 +319,6 @@ export function splitDocumentIntoSections(
   return sections.slice(0, 80);
 }
 
-/* --------------- ChatGPT / Claude "What Did I Forget?" Audit --------------- */
-
 export interface AuditTopicCluster {
   id: string;
   topic: string;

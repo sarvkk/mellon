@@ -1,3 +1,4 @@
+import { extractNoteTitle, type StudyNoteItem } from "@/lib/projects";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
@@ -5,26 +6,11 @@ import { isAllowedProjectPath } from "@/lib/project-registry";
 import { getLocalDatabase } from "@/lib/local-db";
 import { notesDirFor } from "@/lib/notes";
 import { ftsDeleteNote } from "@/lib/search-fts";
-import { parseQuery } from "@/lib/wire-server";
+import { parseQuery, serverError } from "@/lib/wire-server";
 import { projectNotesDeleteQuerySchema, projectNotesQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-export interface StudyNoteItem {
-  name: string;
-  title: string;
-  updatedAt: string;
-  content: string;
-}
-
-function extractNoteTitle(fileName: string, content: string): string {
-  const fmTitle = content.match(/^title:\s*(.+)$/m)?.[1]?.trim();
-  if (fmTitle) return fmTitle;
-  const heading = content.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  if (heading) return heading;
-  return fileName.replace(/\.md$/i, "");
-}
 
 export async function GET(req: NextRequest) {
   const parsedQuery = parseQuery(req, projectNotesQuerySchema);
@@ -36,7 +22,7 @@ export async function GET(req: NextRequest) {
 
   const dir = notesDirFor(projectPath);
   if (!fs.existsSync(dir)) {
-    return NextResponse.json({ dir, notes: [] as StudyNoteItem[] });
+    return NextResponse.json({ dir, notes: [] });
   }
 
   try {
@@ -66,10 +52,7 @@ export async function GET(req: NextRequest) {
     notes.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     return NextResponse.json({ dir, notes });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to read study notes." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to read study notes.");
   }
 }
 
@@ -125,9 +108,6 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ ok: true, name });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to delete study note." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to delete study note.");
   }
 }

@@ -8,8 +8,7 @@ export default function UpdatesPanel({ ctx }: { ctx: SettingsPanelContext }) {
   const { releaseInfo } = ctx;
 
   return (
-    <>
-<section className="border-t border-line pt-5">
+    <section className="border-t border-line pt-5">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-[12.5px] font-medium text-ink">What&apos;s new</h3>
                     <a
@@ -65,7 +64,6 @@ export default function UpdatesPanel({ ctx }: { ctx: SettingsPanelContext }) {
                       No release notes bundled with this build.
                     </p>
                   )}
-                </section>
-    </>
+    </section>
   );
 }

@@ -6,6 +6,21 @@ import type {AcpAgentId, HarnessTurn} from "@/lib/acp/protocol";
 import type {ProjectSummary} from "@/lib/projects";
 import type {RuntimeDraft, RuntimeSession} from "@/lib/client-runtime/types";
 
+function writeTrackDraft(
+  prev: Record<string, string>,
+  trackId: string,
+  liveInput: string,
+) {
+  if (liveInput.length === 0) {
+    if (!(trackId in prev)) return prev;
+    const copy = { ...prev };
+    delete copy[trackId];
+    return copy;
+  }
+  if (prev[trackId] === liveInput) return prev;
+  return { ...prev, [trackId]: liveInput };
+}
+
 export interface TrackControllerContext {
   promptInputRef: React.MutableRefObject<string>;
   activeDraftId: string | null;
@@ -37,10 +52,6 @@ export interface TrackControllerContext {
 
 const DRAFT_SESSION_ID = "";
 
-/**
- * Track/draft controller extracted from page.tsx: selection, drafts, fork,
- * archive/settle/snooze/restore/delete, and next-track fallback logic.
- */
 export function useTrackController(ctx: TrackControllerContext) {
   const {
     promptInputRef,
@@ -96,20 +107,10 @@ export function useTrackController(ctx: TrackControllerContext) {
   const flushTrackDraft = (trackId: string) => {
     if (!trackId) return;
     const liveInput = promptInputRef.current;
-    setDraftsByTrack((prev) => {
-      if (liveInput.length === 0) {
-        if (!(trackId in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[trackId];
-        return copy;
-      }
-      if (prev[trackId] === liveInput) return prev;
-      return { ...prev, [trackId]: liveInput };
-    });
+    setDraftsByTrack((prev) => writeTrackDraft(prev, trackId, liveInput));
   };
 
   const openNewDraft = () => {
-    // If inside an existing track, keep its per-thread draft saved in draftsByTrack and open a fresh composer.
     if (activeSessionId) {
       flushTrackDraft(activeSessionId);
       setActiveSessionId(DRAFT_SESSION_ID);
@@ -179,16 +180,7 @@ export function useTrackController(ctx: TrackControllerContext) {
       promptInputRef.current = next;
       setPromptInput(next);
       if (activeSessionId) {
-        setDraftsByTrack((prev) => {
-          if (next.length === 0) {
-            if (!(activeSessionId in prev)) return prev;
-            const copy = { ...prev };
-            delete copy[activeSessionId];
-            return copy;
-          }
-          if (prev[activeSessionId] === next) return prev;
-          return { ...prev, [activeSessionId]: next };
-        });
+        setDraftsByTrack((prev) => writeTrackDraft(prev, activeSessionId, next));
         return;
       }
       if (activeDraftId) {
@@ -398,14 +390,11 @@ export function useTrackController(ctx: TrackControllerContext) {
   );
 
   return {
-    stashCurrentInputAsDraft,
-    flushTrackDraft,
     openNewDraft,
     handleSelectSession,
     handleSelectDraft,
     handleDeleteDraft,
     handlePromptInputChange,
-    selectNextActiveSession,
     onArchiveSession,
     onSettleSession,
     onRestoreSession,

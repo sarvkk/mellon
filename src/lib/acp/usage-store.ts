@@ -37,8 +37,6 @@ export interface LiveProviderQuota {
   bars: LiveQuotaBar[];
 }
 
-export const USAGE_SCHEMA_VERSION = 1;
-
 export interface LocalUsagePayload {
   version?: number;
   records: LocalUsageRecord[];
@@ -739,7 +737,7 @@ export async function collectLocalUsage(rangeDays: number): Promise<LocalUsagePa
   if (orQuota) quotas.push(orQuota);
 
   return {
-    version: USAGE_SCHEMA_VERSION,
+    version: 1,
     records: [...ocRecords, ...cpResult.records, ...cxResult.records, ...clRecords].sort(
       (a, b) => b.timestampMs - a.timestampMs,
     ),

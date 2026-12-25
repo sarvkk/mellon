@@ -11,10 +11,6 @@ interface UseDesktopNotificationsParams {
   pendingPermissions: Record<string, RuntimePermissionRequest[]>;
 }
 
-/**
- * QOL: notify when a response finishes or an approval is needed while Mellon
- * is not focused (Electron main-process Notification or browser Notification).
- */
 export function useDesktopNotifications({
   isStreaming,
   turns,
@@ -35,7 +31,6 @@ export function useDesktopNotifications({
       const elapsed = Date.now() - streamingStartedAtRef.current;
       wasStreamingRef.current = false;
       if (elapsed < 350) return;
-      if (typeof document === "undefined") return;
       if (!document.hidden && document.hasFocus()) return;
       const prompt = latestPromptRef.current.trim().slice(0, 110);
       void sendDesktopNotification(
@@ -64,7 +59,6 @@ export function useDesktopNotifications({
       if (!activeIds.has(id)) seen.delete(id);
     }
     if (!newest) return;
-    if (typeof document === "undefined") return;
     if (!document.hidden && document.hasFocus()) return;
     const request = newest as RuntimePermissionRequest;
     void sendDesktopNotification(

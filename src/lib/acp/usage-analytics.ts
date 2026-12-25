@@ -2,7 +2,6 @@ import {
   ACP_AGENT_IDS,
   ACP_AGENTS,
   type AcpAgentId,
-  type AcpBinaryStatus,
   type HarnessTurn,
   type UsageSnapshot,
 } from "./protocol";
@@ -277,8 +276,6 @@ function turnsToRecords(
 
 export function buildUsageAnalytics(options: {
   turnsByTrack: Record<string, HarnessTurn[]>;
-  activeTrackId: string;
-  agentStatuses: AcpBinaryStatus[];
   localUsage?: LocalUsagePayload | null;
   range: UsageRange;
   providerFilter: "all" | AcpAgentId;

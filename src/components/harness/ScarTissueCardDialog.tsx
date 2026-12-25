@@ -79,15 +79,22 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
     [svgMarkup],
   );
 
-  const downloadSvg = () => {
-    const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+  const downloadBlob = (blob: Blob, filename: string, success: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${slugifyFilename(cardData.title)}-scar-tissue.svg`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Downloaded Scar-Tissue SVG");
+    toast.success(success);
+  };
+
+  const downloadSvg = () => {
+    downloadBlob(
+      new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" }),
+      `${slugifyFilename(cardData.title)}-scar-tissue.svg`,
+      "Downloaded Scar-Tissue SVG",
+    );
   };
 
   const downloadPng = () => {
@@ -102,13 +109,11 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((blob) => {
         if (!blob) return toast.error("Could not encode PNG");
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${slugifyFilename(cardData.title)}-scar-tissue.png`;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success("Downloaded Scar-Tissue PNG");
+        downloadBlob(
+          blob,
+          `${slugifyFilename(cardData.title)}-scar-tissue.png`,
+          "Downloaded Scar-Tissue PNG",
+        );
       }, "image/png");
     });
     img.addEventListener("error", () => {
@@ -123,14 +128,11 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
       turns,
       trackConcepts.map((c) => ({ label: c.label, summary: c.summary })),
     );
-    const blob = new Blob([serializeStudyPack(pack)], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${pack.id}.mellon-pack.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Exported track as .mellon-pack.json");
+    downloadBlob(
+      new Blob([serializeStudyPack(pack)], { type: "application/json;charset=utf-8" }),
+      `${pack.id}.mellon-pack.json`,
+      "Exported track as .mellon-pack.json",
+    );
   };
 
   return (
