@@ -114,3 +114,15 @@ test("a saved project ignores a warm session from the server directory", async (
   expect(params.get("agentId")).toBe("opencode");
   expect(params.get("cwd")).toBe("/saved");
 });
+
+test("Updates shows the bundled notes for the installed version", async ({page, request}) => {
+  const response = await request.get("/api/release");
+  expect(response.ok()).toBeTruthy();
+  const {version, entries} = await response.json();
+  expect(entries[0].version).toBe(version);
+  await page.getByRole("button", {name: "Open settings"}).click();
+  await page.getByRole("button", {name: "Updates", exact: true}).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(`v${version}`, {exact: true})).toBeVisible();
+  await expect(dialog.getByText(entries[0].sections[0].items[0], {exact: true})).toBeVisible();
+});
