@@ -33,11 +33,12 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node .github/scripts/ci-changes.mjs
 
-  check:
+  static-checks:
+    name: Static checks & unit tests
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -50,27 +51,144 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Typecheck, lint, knip, tests
+      - name: Typecheck, lint, knip, unit tests (parallel)
         run: pnpm check
+
+  build:
+    name: Production build (Linux)
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
 
       - name: Production build
         run: pnpm build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Archive standalone bundle (preserving pnpm symlinks)
+        run: tar -cf next-standalone-linux.tar -C .next standalone
+
+      - name: Upload standalone bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-standalone-linux
+          path: next-standalone-linux.tar
+          compression-level: 0
+          retention-days: 1
+
+  e2e:
+    name: E2E browser smoke (${{ matrix.shard }}/2)
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: next-standalone-linux
+          path: .
+
+      - name: Extract standalone bundle
+        run: mkdir -p .next && tar -xf next-standalone-linux.tar -C .next && rm -f next-standalone-linux.tar
 
       - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
 
-      - name: E2E browser smoke (onboarding, streaming, slash modes, approvals)
-        run: pnpm test:e2e
+      - name: E2E browser smoke (shard ${{ matrix.shard }}/2)
+        run: pnpm exec playwright test --shard=${{ matrix.shard }}/2
 
       - name: Upload Playwright artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-shard-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
           retention-days: 7
+
+  electron-smoke:
+    name: Electron Linux launch smoke
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Cache electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: next-standalone-linux
+          path: .
+
+      - name: Extract standalone bundle
+        run: mkdir -p .next && tar -xf next-standalone-linux.tar -C .next && rm -f next-standalone-linux.tar
 
       - name: Install xvfb for Electron smoke
         run: command -v xvfb-run >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y xvfb)
@@ -143,7 +261,7 @@ jobs:
   ci-gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [changes, check, mac-package-smoke]
+    needs: [changes, static-checks, build, e2e, electron-smoke, mac-package-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -154,7 +272,13 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e '
             .changes.outputs as $gates
-            | {check: "code", "mac-package-smoke": "mac"} as $map
+            | {
+                "static-checks": "code",
+                build: "code",
+                e2e: "code",
+                "electron-smoke": "code",
+                "mac-package-smoke": "mac"
+              } as $map
             | all(to_entries[];
                 .value.result == "success"
                 or (.value.result == "skipped" and $gates[$map[.key]] == "false"))
