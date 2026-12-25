@@ -20,7 +20,7 @@ import {
   Brain,
   SlidersHorizontal,
   Package,
-  BookOpenCheck,
+  BookOpenText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AddProjectDialog } from "@/components/harness/sidebar/AddProjectDialog";
@@ -455,7 +455,7 @@ export function EmptyStudyState({
                 onClick={() => setReaderOpen(true)}
                 className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
               >
-                <BookOpenCheck className="size-3.5 text-brand" />
+                <BookOpenText className="size-3.5 text-brand" />
                 Mnemonic reader
               </button>
             )}

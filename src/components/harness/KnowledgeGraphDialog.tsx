@@ -9,7 +9,7 @@ import {
   Layers,
   Link2,
   ListChecks,
-  Network,
+  Share2,
   Plus,
   Search,
   Sparkles,
@@ -367,7 +367,7 @@ export function KnowledgeGraphDialog({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
-                <Network className="h-4 w-4 text-brand" />
+                <Share2 className="h-4 w-4 text-brand" strokeWidth={1.75} />
                 <span>Knowledge Graph</span>
                 <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
                   {counts.total} concept{counts.total === 1 ? "" : "s"}
@@ -615,7 +615,7 @@ export function KnowledgeGraphDialog({
           <div className="relative min-h-0 overflow-hidden border-b border-line md:border-r md:border-b-0">
             {scopedNodes.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-                <Network className="h-7 w-7 text-dim/60" />
+                <Share2 className="h-7 w-7 text-dim/60" strokeWidth={1.75} />
                 <p className="mt-2.5 text-[13.5px] font-medium text-ink">
                   {graph.nodes.length === 0
                     ? "Your knowledge graph is empty"

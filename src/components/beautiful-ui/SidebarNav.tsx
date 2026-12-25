@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FolderPlus, ListFilter, PanelLeftClose, Search, Settings, Gauge, Network, SquarePen, X } from "lucide-react";
+import { ChartColumn, FolderPlus, ListFilter, PanelLeftClose, Search, Settings, Share2, SquarePen, X } from "lucide-react";
 import { formatCombo, getEffectiveCombo, type KeybindConfig, type BuiltinShortcutAction } from "@/lib/keybinds";
 import { cn } from "@/lib/utils";
 import { ACP_AGENTS, type AcpAgentId, type UsageSnapshot } from "@/lib/acp/protocol";
@@ -471,13 +471,13 @@ export function SidebarNav({
               <button
                 type="button"
                 onClick={onOpenKnowledgeGraph}
-                className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                className="inline-flex h-8 items-center justify-center gap-1 rounded-md px-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                 title={`Knowledge Graph${knowledgeNodeCount > 0 ? ` · ${knowledgeNodeCount} concepts` : ""}`}
               >
-                <Network className="h-4 w-4 text-brand" aria-hidden />
+                <Share2 className="h-[18px] w-[18px] text-brand" strokeWidth={1.75} aria-hidden />
                 <span className="sr-only">Open knowledge graph</span>
                 {knowledgeNodeCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 font-mono text-[8.5px] tabular-nums text-dim">
+                  <span className="font-mono text-[10px] tabular-nums text-dim">
                     {knowledgeNodeCount > 99 ? "99+" : knowledgeNodeCount}
                   </span>
                 )}
@@ -490,7 +490,7 @@ export function SidebarNav({
               aria-label="Open token usage"
               title={`Usage · ${formatTokens(trackUsage.totalTokens)} tokens${shortcut("openUsage") ? ` (${shortcut("openUsage")})` : ""}`}
             >
-              <Gauge className="h-4 w-4" />
+              <ChartColumn className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
             <button
               type="button"
