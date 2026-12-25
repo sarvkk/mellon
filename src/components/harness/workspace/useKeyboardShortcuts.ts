@@ -133,7 +133,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       notesOpen ||
       Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
 
-    // 1. Built-in shortcuts (user-configurable)
     if (matchesCombo(e, getEffectiveCombo(keybinds, "commandPalette"))) {
       e.preventDefault();
       setCmdOpen((o) => !o);
@@ -177,7 +176,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       return;
     }
     if (matchesCombo(e, getEffectiveCombo(keybinds, "stashMessage"))) {
-      if (anyOverlayOpen) return;
       e.preventDefault();
       if (e.repeat) return;
       onStashOrPopMessage?.();
@@ -233,7 +231,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       return;
     }
 
-    // 2. User-defined custom shortcuts
     for (const custom of keybinds.custom) {
       if (!matchesCombo(e, custom.combo)) continue;
       const hasMod = custom.combo.includes("Mod+") || custom.combo.includes("Alt+");

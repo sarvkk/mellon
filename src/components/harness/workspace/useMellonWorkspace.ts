@@ -9,7 +9,7 @@ import {createClientRuntime} from "@/lib/client-runtime/runtime";
 import {createBrowserTransport} from "@/lib/client-runtime/browser-transport";
 import {useWorkspaceUiState} from "./useWorkspaceUiState";
 import {useWorkspaceRuntime} from "./useWorkspaceRuntime";
-import {useWorkspaceDerived} from "./useWorkspaceDerived";
+import {contextUsagePct, useWorkspaceDerived} from "./useWorkspaceDerived";
 import {useWorkspaceActions} from "./useWorkspaceActions";
 import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
@@ -194,12 +194,7 @@ export function useMellonWorkspace() {
     }
   }, [popStashedMessage, setComposerForced, stashKey, ui.promptInputRef, updateStashed]);
 
-  const contextPct =
-    derived.trackUsage &&
-    derived.trackUsage.contextLimit > 0 &&
-    derived.trackUsage.contextUsed > 0
-      ? Math.min(100, Math.round((derived.trackUsage.contextUsed / derived.trackUsage.contextLimit) * 100))
-      : 0;
+  const contextPct = contextUsagePct(derived.trackUsage);
 
   const composerNotice: React.ComponentProps<typeof PromptBar>["composerNotice"] = React.useMemo(() => {
     const shortLabel = ACP_AGENTS[ui.agentId].shortLabel;
@@ -288,14 +283,7 @@ export function useMellonWorkspace() {
     promptTextareaRef: ui.promptTextareaRef,
   });
 
-  const onSettingsOpenChange = (open: boolean) => {
-    ui.setSettingsOpen(open);
-    if (!open) ui.setInitialSettingsSection(undefined);
-  };
-
   const modalContext = {
-    initialSettingsSection: ui.initialSettingsSection,
-    onSettingsOpenChange,
     drafts: rs.drafts,
     activeProjectId: workspace.activeProjectId,
     pendingPermissions: rs.pendingPermissions,
@@ -311,7 +299,6 @@ export function useMellonWorkspace() {
     allWireEvents: derived.allWireEvents,
     cmdOpen: ui.cmdOpen,
     copyCommand: actions.copyCommand,
-    cwd: agentState.cwd,
     effectiveCwd: workspace.effectiveCwd,
     exportActiveTrackMarkdown: actions.exportActiveTrackMarkdown,
     graphOpen: ui.graphOpen,

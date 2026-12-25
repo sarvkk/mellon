@@ -23,6 +23,7 @@ import {
   useMacTrafficLightInset,
 } from "./DesktopWindowControls";
 import type { WorkspaceShellContext } from "./workspace-types";
+import { contextUsagePct } from "./useWorkspaceDerived";
 
 const MENU_ROW_CLASS =
   "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none";
@@ -83,10 +84,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     return count;
   }, [sessions]);
 
-  const contextPct =
-    trackUsage && trackUsage.contextLimit > 0 && trackUsage.contextUsed > 0
-      ? Math.min(100, Math.round((trackUsage.contextUsed / trackUsage.contextLimit) * 100))
-      : 0;
+  const contextPct = contextUsagePct(trackUsage);
   const dueTargetCount = triagePlan?.targets.length ?? 0;
 
   const { isDesktop } = useDesktopPlatform();

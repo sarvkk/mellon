@@ -72,7 +72,6 @@ export function useAgentStatus(params: {
     refreshAgentStatuses(true);
   }, [refreshAgentStatuses]);
 
-  // Expire snoozed tracks automatically
   React.useEffect(() => {
     const expireSnoozed = () => {
       const now = Date.now();

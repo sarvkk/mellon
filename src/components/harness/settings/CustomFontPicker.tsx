@@ -20,10 +20,7 @@ interface CustomFontPickerProps {
   onChange: (family: string) => void;
 }
 
-/**
- * Checks whether a font family resolves to a distinct glyph width compared to
- * generic browser fallbacks, or is confirmed loaded via the Font Loading API.
- */
+/** True when the family measures a different glyph width than generic fallbacks. */
 function probeFontAvailable(familyName: string): boolean {
   const primary = familyName.split(",")[0]?.trim().replace(/^["']|["']$/g, "");
   if (!primary) return false;
@@ -89,7 +86,6 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
     void loadFonts();
   }, [loadFonts]);
 
-  // Close dropdown on outside click
   React.useEffect(() => {
     if (!pickerOpen) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -351,7 +347,6 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
         </button>
       </div>
 
-      {/* Live Preview */}
       <div className="rounded-lg border border-line bg-panel/70 px-3 py-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <span className="text-[10.5px] font-medium uppercase tracking-wider text-dim">

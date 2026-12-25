@@ -1,3 +1,4 @@
+import { serverError } from "@/lib/wire-server";
 import { NextRequest, NextResponse } from "next/server";
 import {
   deleteUploadedFont,
@@ -41,10 +42,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ font: result.font }, { status: 201 });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to upload font." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to upload font.");
   }
 }
 

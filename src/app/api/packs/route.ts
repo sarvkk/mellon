@@ -5,7 +5,7 @@ import {
   listStudyPacksFromStore,
   saveStudyPackToStore,
 } from "@/lib/study-packs-store";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -21,10 +21,7 @@ export async function GET() {
     const packs = await listStudyPacksFromStore();
     return NextResponse.json({ packs });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to list study packs." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to list study packs.");
   }
 }
 
@@ -39,10 +36,7 @@ export async function POST(req: NextRequest) {
     const saved = await saveStudyPackToStore(parsed.data.pack);
     return NextResponse.json({ ok: true, pack: saved });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save study pack." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save study pack.");
   }
 }
 
@@ -58,9 +52,6 @@ export async function DELETE(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, id });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to delete study pack." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to delete study pack.");
   }
 }

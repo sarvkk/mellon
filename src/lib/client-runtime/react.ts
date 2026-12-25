@@ -7,7 +7,6 @@ type RuntimeSetter<K extends keyof RuntimeState> = (
   value: RuntimeValue<K> | ((prev: RuntimeValue<K>) => RuntimeValue<K>),
 ) => void;
 
-/** Subscribes a React component to a slice of the framework-agnostic store. */
 export function useRuntimeState<K extends keyof RuntimeState>(
   runtime: ClientRuntime,
   key: K,

@@ -20,6 +20,39 @@ interface StoredTracksSectionsProps {
   startCustomSnooze: (session: StudySessionSummary) => void;
 }
 
+function StoredTrackRow({
+  session,
+  restoreTitle,
+  onRestore,
+  onRename,
+}: {
+  session: StudySessionSummary;
+  restoreTitle: string;
+  onRestore: (id: string) => void;
+  onRename: (session: StudySessionSummary) => void;
+}) {
+  return (
+    <div className="group flex items-center rounded-md transition-colors hover:bg-ink/[0.045]">
+      <button
+        type="button"
+        onClick={() => onRestore(session.id)}
+        title={restoreTitle}
+        className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[12.5px] text-dim transition-colors hover:text-ink"
+      >
+        <span className="truncate">{session.title}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onRename(session)}
+        className="mr-1 rounded p-1 text-dim opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+        aria-label={`Rename ${session.title}`}
+      >
+        <Pencil className="h-3 w-3" />
+      </button>
+    </div>
+  );
+}
+
 function StoredSection({
   label,
   count,
@@ -124,24 +157,13 @@ export function StoredTracksSections({
           onToggle={() => setArchivedOpen((open) => !open)}
         >
           {archivedTracks.map((s) => (
-            <div key={s.id} className="group flex items-center rounded-md transition-colors hover:bg-ink/[0.045]">
-              <button
-                type="button"
-                onClick={() => onRestoreSession(s.id)}
-                title="Restore and open track"
-                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[12.5px] text-dim transition-colors hover:text-ink"
-              >
-                <span className="truncate">{s.title}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => startRename(s)}
-                className="mr-1 rounded p-1 text-dim opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
-                aria-label={`Rename ${s.title}`}
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
-            </div>
+            <StoredTrackRow
+              key={s.id}
+              session={s}
+              restoreTitle="Restore and open track"
+              onRestore={onRestoreSession}
+              onRename={startRename}
+            />
           ))}
         </StoredSection>
       )}
@@ -154,24 +176,13 @@ export function StoredTracksSections({
           onToggle={() => setSettledOpen((open) => !open)}
         >
           {settledTracks.map((s) => (
-            <div key={s.id} className="group flex items-center rounded-md transition-colors hover:bg-ink/[0.045]">
-              <button
-                type="button"
-                onClick={() => onRestoreSession(s.id)}
-                title="Reopen track"
-                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[12.5px] text-dim transition-colors hover:text-ink"
-              >
-                <span className="truncate">{s.title}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => startRename(s)}
-                className="mr-1 rounded p-1 text-dim opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
-                aria-label={`Rename ${s.title}`}
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
-            </div>
+            <StoredTrackRow
+              key={s.id}
+              session={s}
+              restoreTitle="Reopen track"
+              onRestore={onRestoreSession}
+              onRename={startRename}
+            />
           ))}
         </StoredSection>
       )}

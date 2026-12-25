@@ -1,18 +1,8 @@
 "use client";
 
 import * as React from "react";
-import {type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { effortConfigFor, modelConfigFor, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
 import {isHttpAgentId, type HttpProviderConfig, type HttpProviderId} from "@/lib/llm/providers";
-
-function modelConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find((c) => c.id === "model" || c.category === "model");
-}
-
-function effortConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find(
-    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-  );
-}
 
 interface UseAgentProbingParams {
   agentId: AcpAgentId;
@@ -170,7 +160,6 @@ export function useAgentProbing({
     [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors],
   );
 
-  // Pre-load live models & effort options as soon as an installed runtime is selected
   React.useEffect(() => {
     probeAgent(agentId);
   }, [agentId, probeAgent]);

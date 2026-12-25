@@ -19,7 +19,6 @@ import { defaultEstimateTurnCostUsd, type AcpProviderHooks } from "./provider-ho
 import type { AcpAgentId, AcpAttachment, AcpSessionInfo, AcpSessionMode } from "./protocol";
 
 export { detectInstalledAcpAgents };
-export type { LiveAcpCallbacks };
 
 function resolveCwd(cwd?: string): string {
   return cwd || process.env.ACP_DEFAULT_CWD || process.cwd();
@@ -135,10 +134,6 @@ function hooksForAgent(agentId: AcpAgentId): AcpProviderHooks | undefined {
   }
 }
 
-/**
- * Provider-owned cost estimation so route handlers never special-case
- * free tiers or per-model pricing.
- */
 export function estimateTurnCostUsdForAgent(
   agentId: AcpAgentId,
   model: string | undefined,

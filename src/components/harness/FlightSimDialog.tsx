@@ -307,7 +307,6 @@ export function FlightSimDialog({
           </div>
         ) : !session ? (
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[340px_1fr]">
-            {/* Left config column */}
             <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-b border-line bg-canvas/55 p-4 md:border-r md:border-b-0">
               <div className="space-y-1.5">
                 <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
@@ -417,7 +416,6 @@ export function FlightSimDialog({
               )}
             </div>
 
-            {/* Right target selector */}
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-5">
               {scanError && (
                 <div className="rounded-lg border border-danger/35 bg-danger/10 px-3 py-2 text-[12px] whitespace-pre-wrap text-danger">
@@ -587,9 +585,7 @@ export function FlightSimDialog({
             </div>
           </div>
         ) : (
-          /* ------------------------- Active / Debrief Cockpit ------------------------ */
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[400px_1fr]">
-            {/* Left instrument panel: Failing symptom + Hypothesis + Calibration */}
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto border-b border-line bg-canvas/65 p-4 lg:border-r lg:border-b-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -712,7 +708,6 @@ export function FlightSimDialog({
               </div>
             </div>
 
-            {/* Right repair editor */}
             <div className="flex min-h-0 flex-col bg-canvas p-4">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

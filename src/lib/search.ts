@@ -1,11 +1,10 @@
+import { extractNoteTitle } from "./projects";
 import fs from "node:fs";
 import path from "node:path";
 import { getMellonHome } from "./backup";
 import { getLocalDatabase } from "./local-db";
 import { listRegisteredProjectPaths } from "./project-registry";
 import { ensureWorkspaceSearchIndex, isFtsAvailable, searchWorkspaceFts, syncSearchDocuments, type SearchDocument, type SearchHit } from "./search-fts";
-
-export type { SearchHit } from "./search-fts";
 
 const MAX_NOTE_BYTES = 512 * 1024;
 const MAX_NOTES_PER_DIR = 100;
@@ -45,14 +44,6 @@ function excerptAround(text: string, tokens: string[], maxLength = 180): string 
   const start = Math.max(0, idx - 50);
   const slice = flat.slice(start, start + maxLength);
   return `${start > 0 ? "…" : ""}${slice}${start + maxLength < flat.length ? "…" : ""}`;
-}
-
-function extractNoteTitle(fileName: string, content: string): string {
-  const fmTitle = content.match(/^title:\s*(.+)$/m)?.[1]?.trim();
-  if (fmTitle) return fmTitle;
-  const heading = content.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  if (heading) return heading;
-  return fileName.replace(/\.md$/i, "");
 }
 
 export interface NotesSearchOptions {

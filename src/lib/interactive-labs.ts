@@ -115,8 +115,6 @@ export function assembleHumanTodoCode(
     .join("\n");
 }
 
-/* --------------------- Sandboxed Interactive Micro-Sim --------------------- */
-
 /**
  * Wraps an agent-authored HTML/SVG/JS interactive simulation inside a strict
  * CSP document designed for `<iframe sandbox="allow-scripts">` (no network,
@@ -166,8 +164,6 @@ ${snippet}
 </body>
 </html>`;
 }
-
-/* ------------------ Sandboxed Executable Crucible Referee ------------------ */
 
 export const crucibleLabSpecSchema = z.object({
   title: z.string().trim().min(1).max(120).default("Executable Crucible Lab"),
@@ -333,8 +329,6 @@ ${safeHarness}
 </body>
 </html>`;
 }
-
-/* --------------------- Composer Submission Event Bus ----------------------- */
 
 type LabSubmitHandler = (promptText: string) => void;
 const labSubscribers = new Set<LabSubmitHandler>();

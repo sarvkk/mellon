@@ -1,3 +1,4 @@
+import { withTempEnv } from "./temp-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -15,7 +16,7 @@ import {
   loadVersionedJson,
   migrateDocument,
 } from "@/lib/store-schema";
-import { closeLocalDatabase, openLocalDatabase, UnsupportedDbSchemaError } from "@/lib/local-db";
+import { openLocalDatabase, UnsupportedDbSchemaError } from "@/lib/local-db";
 import {
   importLegacyProjectTracks,
   readWorkspace,
@@ -41,24 +42,6 @@ import {
   splitMarkdownBlocks,
   stripAgentControlTags,
 } from "@/lib/markdown-preprocess";
-
-function withTempEnv<T>(fn: (tmp: string) => Promise<T> | T): Promise<T> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-phase1-"));
-  const prevHome = process.env.MELLON_HOME;
-  const prevDb = process.env.MELLON_DB_PATH;
-  process.env.MELLON_HOME = tmp;
-  process.env.MELLON_DB_PATH = path.join(tmp, "mellon.db");
-  return Promise.resolve()
-    .then(() => fn(tmp))
-    .finally(() => {
-      closeLocalDatabase();
-      if (prevHome === undefined) delete process.env.MELLON_HOME;
-      else process.env.MELLON_HOME = prevHome;
-      if (prevDb === undefined) delete process.env.MELLON_DB_PATH;
-      else process.env.MELLON_DB_PATH = prevDb;
-      fs.rmSync(tmp, { recursive: true, force: true });
-    });
-}
 
 test("writeFileAtomicSync writes atomically, keeps a backup, and ignores stale temp files", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-atomic-"));

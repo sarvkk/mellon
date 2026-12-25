@@ -35,8 +35,8 @@ interface ModeIntentMeta {
   icon: typeof BookOpen;
 }
 
-const MODE_INTENTS: ModeIntentMeta[] = [
-  {
+const MODE_INTENT_BY_ID: Record<LearningMode, ModeIntentMeta> = {
+  plan: {
     id: "plan",
     verb: "Map out",
     object: "a study roadmap",
@@ -44,7 +44,7 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "intuition",
     icon: ListTree,
   },
-  {
+  explain: {
     id: "explain",
     verb: "Understand",
     object: "from first principles",
@@ -52,7 +52,7 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "intuition",
     icon: BookOpen,
   },
-  {
+  code: {
     id: "code",
     verb: "Build",
     object: "a minimal runnable toy",
@@ -60,7 +60,7 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "intuition",
     icon: Code2,
   },
-  {
+  feynman: {
     id: "feynman",
     verb: "Teach back",
     object: "in plain words",
@@ -68,7 +68,7 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "pressure",
     icon: MessagesSquare,
   },
-  {
+  quiz: {
     id: "quiz",
     verb: "Drill",
     object: "active recall & transfer",
@@ -76,7 +76,7 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "pressure",
     icon: Brain,
   },
-  {
+  crucible: {
     id: "crucible",
     verb: "Reinvent",
     object: "from day zero",
@@ -84,28 +84,11 @@ const MODE_INTENTS: ModeIntentMeta[] = [
     group: "pressure",
     icon: Flame,
   },
-];
-
-const MODE_INTENT_BY_ID: Record<LearningMode, ModeIntentMeta> = {
-  plan: MODE_INTENTS[0],
-  explain: MODE_INTENTS[1],
-  code: MODE_INTENTS[2],
-  feynman: MODE_INTENTS[3],
-  quiz: MODE_INTENTS[4],
-  crucible: MODE_INTENTS[5],
 };
 
+const MODE_INTENTS = Object.values(MODE_INTENT_BY_ID);
 const INTUITION_MODES = MODE_INTENTS.filter((m) => m.group === "intuition");
 const PRESSURE_MODES = MODE_INTENTS.filter((m) => m.group === "pressure");
-
-const modeIcons: Record<LearningMode, typeof BookOpen> = {
-  plan: ListTree,
-  code: Code2,
-  quiz: Brain,
-  feynman: MessagesSquare,
-  explain: BookOpen,
-  crucible: Flame,
-};
 
 export function EmptyStudyState({
   ctx,
@@ -373,30 +356,26 @@ export function EmptyStudyState({
           </div>
 
           <div className="mt-3 space-y-2 font-mono text-[11.5px]">
-            {needsInstall && (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2">
-                <span className="truncate text-ink">{ACP_AGENTS[agentId].installHint}</span>
-                <button
-                  type="button"
-                  onClick={() => copyCommand(ACP_AGENTS[agentId].installHint)}
-                  className="shrink-0 text-dim transition-colors hover:text-ink"
-                  aria-label="Copy install command"
+            {(["install", "login"] as const).map((action) => {
+              if (action === "install" && !needsInstall) return null;
+              const hint = ACP_AGENTS[agentId][action === "install" ? "installHint" : "loginHint"];
+              return (
+                <div
+                  key={action}
+                  className="flex items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2"
                 >
-                  <Copy className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2">
-              <span className="truncate text-ink">{ACP_AGENTS[agentId].loginHint}</span>
-              <button
-                type="button"
-                onClick={() => copyCommand(ACP_AGENTS[agentId].loginHint)}
-                className="shrink-0 text-dim transition-colors hover:text-ink"
-                aria-label="Copy login command"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                  <span className="truncate text-ink">{hint}</span>
+                  <button
+                    type="button"
+                    onClick={() => copyCommand(hint)}
+                    className="shrink-0 text-dim transition-colors hover:text-ink"
+                    aria-label={`Copy ${action} command`}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           {installedRuntimes.filter((r) => r.id !== agentId).length > 0 && (
@@ -467,7 +446,7 @@ export function EmptyStudyState({
         </div>
         <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel/45">
           {starterItems.map((item) => {
-            const Icon = modeIcons[item.mode];
+            const Icon = MODE_INTENT_BY_ID[item.mode].icon;
             return (
               <button
                 key={item.title}

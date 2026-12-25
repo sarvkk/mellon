@@ -17,14 +17,15 @@ export type SessionRequest = (
   timeoutMs?: number,
 ) => Promise<JsonRpcResponse>;
 
-export function findModeId(
+function pickSessionModeValue<T extends { name: string }>(
   sessionMode: AcpSessionMode,
-  modes: { id: string; name: string }[],
+  items: T[],
+  read: (item: T) => string,
 ): string | undefined {
   const pick = (patterns: RegExp[]) => {
     for (const pattern of patterns) {
-      const found = modes.find((m) => pattern.test(m.id) || pattern.test(m.name));
-      if (found) return found.id;
+      const found = items.find((item) => pattern.test(read(item)) || pattern.test(item.name));
+      if (found) return read(found);
     }
     return undefined;
   };
@@ -36,33 +37,22 @@ export function findModeId(
     );
   }
   return pick([/\bdefault\b/i, /#agent/i, /\bbuild\b/i]);
+}
+
+export function findModeId(
+  sessionMode: AcpSessionMode,
+  modes: { id: string; name: string }[],
+): string | undefined {
+  return pickSessionModeValue(sessionMode, modes, (mode) => mode.id);
 }
 
 export function findModeConfigValue(
   sessionMode: AcpSessionMode,
   options: { value: string; name: string }[],
 ): string | undefined {
-  const pick = (patterns: RegExp[]) => {
-    for (const pattern of patterns) {
-      const found = options.find((o) => pattern.test(o.value) || pattern.test(o.name));
-      if (found) return found.value;
-    }
-    return undefined;
-  };
-  if (sessionMode === "plan") return pick([/plan/i]);
-  if (sessionMode === "accept-edits") {
-    return (
-      pick([/accept[-_ ]?edits/i, /#autopilot/i, /autopilot/i, /\bauto\b/i]) ??
-      pick([/default/i, /#agent/i, /\bbuild\b/i])
-    );
-  }
-  return pick([/\bdefault\b/i, /#agent/i, /\bbuild\b/i]);
+  return pickSessionModeValue(sessionMode, options, (option) => option.value);
 }
 
-/**
- * Tracks per-track ACP session bindings, active callbacks, priming state, and
- * applies session config options (mode, model, effort) through the transport.
- */
 export class AcpSessionManager {
   private readonly sessionsByTrack = new Map<string, TrackSessionEntry>();
   private readonly trackBySessionId = new Map<string, string>();
@@ -72,10 +62,6 @@ export class AcpSessionManager {
 
   getSessionForTrack(trackId: string): TrackSessionEntry | undefined {
     return this.sessionsByTrack.get(trackId);
-  }
-
-  getTrackForSession(sessionId: string): string | undefined {
-    return this.trackBySessionId.get(sessionId);
   }
 
   getInfoForSession(sessionId: string): AcpSessionInfo | undefined {

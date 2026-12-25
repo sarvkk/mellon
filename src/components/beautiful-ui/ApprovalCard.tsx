@@ -3,15 +3,9 @@
 import * as React from "react";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
 
-export interface PermissionRequestItem {
-  requestId: string;
-  sessionId?: string;
-  title: string;
-  description?: string;
-  toolKind?: string;
-  options: Array<{ optionId: string; kind?: string; name: string }>;
-}
+export type PermissionRequestItem = RuntimePermissionRequest;
 
 export function PermissionApprovalCard({
   request,

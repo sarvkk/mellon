@@ -17,9 +17,10 @@ export type AcpSessionMode = "default" | "plan" | "accept-edits";
 
 export type LearningMode = "explain" | "plan" | "feynman" | "quiz" | "code" | "crucible";
 
+export const TEXT_ATTACHMENT_NAME_RE =
+  /\.(txt|md|markdown|json|csv|yaml|yml|xml|html|css|js|jsx|ts|tsx|py|go|rs|java|c|cpp|h|sql)$/i;
+
 export interface AcpProviderCapabilities {
-  /** Can switch models mid-session without restarting the runtime */
-  supportsLiveModelSwitch: boolean;
   /** Supports a reasoning effort / thought-level config option */
   supportsEffort: boolean;
   /** Supports ACP session rollback / checkpoints */
@@ -34,8 +35,6 @@ export interface AcpProviderCapabilities {
   supportsBackgroundShells?: boolean;
   /** Can ask for interactive tool permission approval */
   supportsPermissionRequests: boolean;
-  /** Emits structured tool call events */
-  supportsToolEvents: boolean;
 }
 
 export interface AcpAgentConfig {
@@ -44,8 +43,7 @@ export interface AcpAgentConfig {
   shortLabel: string;
   command: string;
   args: string[];
-  transport: "stdio" | "tcp" | "http";
-  tcpPort?: number;
+  transport: "stdio" | "http";
   modes: AcpSessionMode[];
   accent: string;
   description: string;
@@ -316,13 +314,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "agy acp --login",
     envVar: "AGY_BIN",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
     },
   },
   claude: {
@@ -339,13 +335,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "claude login",
     envVar: "CLAUDE_ACP_BIN",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: true,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
       supportsSubagentEvents: true,
       supportsBackgroundShells: true,
     },
@@ -364,13 +358,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "codex login",
     envVar: "CODEX_ACP_BIN",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
     },
   },
   opencode: {
@@ -387,13 +379,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "opencode auth login",
     envVar: "OPENCODE_BIN",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
     },
   },
   copilot: {
@@ -403,7 +393,6 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     command: "copilot",
     args: ["--acp"],
     transport: "stdio",
-    tcpPort: 8080,
     modes: ["default", "plan", "accept-edits"],
     accent: "#7c3aed",
     description: "GitHub Copilot CLI running in ACP mode.",
@@ -411,13 +400,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "copilot  # then run /login",
     envVar: "COPILOT_BIN",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
       supportsSubagentEvents: true,
     },
   },
@@ -435,13 +422,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "Set GROK_BUILD_API_KEY or CURSOR_API_KEY, or POST /api/acp/grok-login for browser sign-in",
     envVar: "GROK_BUILD_API_KEY",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: true,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: true,
-      supportsToolEvents: true,
     },
   },
   local: {
@@ -458,13 +443,11 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "No login needed — configure endpoint in Settings → Providers",
     envVar: "OLLAMA_HOST",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: false,
       supportsRollback: false,
       supportsAttachments: false,
       supportsAcpV2: false,
       supportsPermissionRequests: false,
-      supportsToolEvents: true,
     },
   },
   api: {
@@ -481,13 +464,21 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     loginHint: "Set API key in Settings → Providers (or OPENROUTER_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)",
     envVar: "OPENROUTER_API_KEY",
     capabilities: {
-      supportsLiveModelSwitch: true,
       supportsEffort: false,
       supportsRollback: false,
       supportsAttachments: true,
       supportsAcpV2: false,
       supportsPermissionRequests: false,
-      supportsToolEvents: true,
     },
   },
 };
+
+export function modelConfigFor(info?: AcpSessionInfo) {
+  return info?.configOptions.find((c) => c.id === "model" || c.category === "model");
+}
+
+export function effortConfigFor(info?: AcpSessionInfo) {
+  return info?.configOptions.find(
+    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
+  );
+}

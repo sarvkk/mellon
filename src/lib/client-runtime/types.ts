@@ -114,7 +114,6 @@ export interface ClientTransport {
 }
 
 export interface ClientRuntimeHooks {
-  getProjectId?: () => string | undefined;
   getCwd?: () => string | undefined;
   onAgentSession?: (agentId: AcpAgentId, info: AcpSessionInfo) => void;
   onAssistantDone?: (info: {

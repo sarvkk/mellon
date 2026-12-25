@@ -1,3 +1,4 @@
+import { serverError } from "@/lib/wire-server";
 import { NextResponse } from "next/server";
 import { loadKnowledgeGraphFromStore } from "@/lib/knowledge-graph-store";
 import { computeCalibrationStats } from "@/lib/learner-memory";
@@ -14,9 +15,6 @@ export async function GET() {
       totalConcepts: graph.nodes.length,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to compute calibration stats." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to compute calibration stats.");
   }
 }

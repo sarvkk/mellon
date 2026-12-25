@@ -7,7 +7,7 @@ import {
   updateQuickCaptureStatus,
   type QuickCaptureStatus,
 } from "@/lib/quick-captures-store";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,10 +34,7 @@ export async function GET(req: NextRequest) {
     const captures = await listQuickCaptures(status, 50);
     return NextResponse.json({ captures });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to list quick captures." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to list quick captures.");
   }
 }
 
@@ -48,10 +45,7 @@ export async function POST(req: NextRequest) {
     const capture = await createQuickCapture(parsed.data);
     return NextResponse.json({ ok: true, capture });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save capture." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save capture.");
   }
 }
 
@@ -65,10 +59,7 @@ export async function PATCH(req: NextRequest) {
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to update capture." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to update capture.");
   }
 }
 
@@ -84,9 +75,6 @@ export async function DELETE(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, id });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to delete capture." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to delete capture.");
   }
 }

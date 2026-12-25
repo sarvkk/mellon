@@ -243,7 +243,6 @@ export function useThemeManagement() {
   }, []);
   const resolvedDark = themeMode === "system" ? systemDark : themeMode === "dark";
 
-  // Apply theme, preset, and typography settings to DOM
   React.useEffect(() => {
     applyTheme(themeMode, resolvedDark);
     const root = document.documentElement;
@@ -397,7 +396,6 @@ export function useThemeManagement() {
     themePreset,
     setThemePreset,
     customThemes,
-    setCustomThemes,
     createThemeOpen,
     setCreateThemeOpen,
     themeName,

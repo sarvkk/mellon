@@ -95,7 +95,6 @@ export function useFeedScroll(params: {
   const lastTurnTextLength = turns.length > 0 ? turns[turns.length - 1].answerMarkdown.length : 0;
   const hasTurns = turns.length > 0;
 
-  // Reset auto-follow state before pinning effects run for the new track.
   React.useEffect(() => {
     isNearBottomRef.current = true;
     programmaticScrollRef.current = false;

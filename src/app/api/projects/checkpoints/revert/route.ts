@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedProjectPath } from "@/lib/project-registry";
 import { revertToCheckpoint } from "@/lib/checkpoints";
-import { parseJsonBody } from "@/lib/wire-server";
+import { parseJsonBody, serverError } from "@/lib/wire-server";
 import { checkpointRevertRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -18,9 +18,6 @@ export async function POST(req: NextRequest) {
     const result = await revertToCheckpoint(projectPath, checkpointId);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to revert checkpoint." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to revert checkpoint.");
   }
 }

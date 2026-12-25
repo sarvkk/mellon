@@ -58,7 +58,6 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     };
   }, []);
 
-  // Load from local storage on mount
   React.useEffect(() => {
     try {
       const rawProviders = window.localStorage.getItem(HTTP_PROVIDERS_STORAGE_KEY);
@@ -109,7 +108,6 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     if (localProfile.defaultMode) optionsRef.current.onDefaultModeChange?.(localProfile.defaultMode);
     setKnowledgeGraph(loadKnowledgeGraph());
 
-    // Server sync
     let cancelled = false;
     fetch("/api/profile")
       .then((r) => (r.ok ? r.json() : null))
@@ -320,22 +318,15 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   return {
     learnerProfile,
     profileLoaded,
-    setLearnerProfile,
     handleLearnerProfileChange,
     knowledgeGraph,
-    setKnowledgeGraph,
     handleUpdateKnowledgeGraph,
     httpProviders,
-    setHttpProviders,
     handleHttpProviderChange,
     keybinds,
-    setKeybinds,
     handleKeybindsChange,
     projects,
-    setProjects,
     activeProjectId,
-    setActiveProjectId,
-    persistProjects,
     handleAddProject,
     handleSelectProject,
     handleRemoveProject,

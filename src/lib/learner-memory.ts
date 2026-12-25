@@ -144,8 +144,6 @@ export function computeCalibrationStats(graph: KnowledgeGraphData): CalibrationS
   };
 }
 
-/* --------------------- Closed-Loop KG-RAG Tutor Memory --------------------- */
-
 const MEMORY_STOPWORDS = new Set([
   "about", "after", "again", "build", "check", "could", "explain", "from", "have",
   "help", "into", "just", "know", "like", "make", "more", "need", "only", "please",
@@ -229,7 +227,7 @@ export function buildGraphMemoryContext(
     frontier.splice(0, frontier.length, ...nextWave.slice(0, 8));
   }
 
-  // Fallback when prompt doesn't match specific nodes yet: pull project-scoped or global gaps/decay.
+  // Fallback when prompt doesn't match specific nodes yet: take the first 12 project-scoped or global nodes.
   const relevantNodes =
     subgraphIds.size > 0
       ? Array.from(subgraphIds)
@@ -258,7 +256,7 @@ export function buildGraphMemoryContext(
     }
   }
 
-  // Always include top global overconfident blind spots if none were in subgraph.
+  // Keep subgraph blind spots when a subgraph exists; otherwise keep the global list.
   const blindSpotsToMention = calibration.blindSpots.filter(
     (b) => subgraphIds.size === 0 || subgraphIds.has(b.conceptId),
   );

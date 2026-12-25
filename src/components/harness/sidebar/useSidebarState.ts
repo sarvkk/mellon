@@ -52,7 +52,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
         sidebarWidthRef.current = clamped;
       }
     } catch {
-      // ignore
     }
     const onResize = () => {
       setMaximumWidth(maxSidebarWidth());
@@ -116,7 +115,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
       try {
         window.localStorage.setItem("mellon-sidebar-width:v1", String(sidebarWidthRef.current));
       } catch {
-        // ignore
       }
     };
 
@@ -132,7 +130,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
     try {
       window.localStorage.setItem("mellon-sidebar-width:v1", String(width));
     } catch {
-      // ignore
     }
   };
 
@@ -170,7 +167,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
 
   return {
     sidebarWidth,
-    setSidebarWidth,
     isResizing,
     willCollapse,
     minimumWidth: MIN_SIDEBAR_WIDTH,
