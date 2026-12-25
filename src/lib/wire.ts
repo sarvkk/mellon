@@ -240,6 +240,11 @@ export const projectNotesQuerySchema = z.object({
   path: z.string().optional(),
 });
 
+export const projectNotesDeleteQuerySchema = z.object({
+  path: z.string().optional(),
+  name: z.string().trim().min(1).max(200),
+});
+
 
 /* ------------------------------ WebSocket RPC ------------------------------ */
 

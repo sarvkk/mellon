@@ -311,6 +311,9 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
               starterCode: pack.referee.starterCode,
               harnessCode: pack.referee.harnessCode,
               invariants: pack.survivalSpec?.invariants,
+              hints: pack.referee.hints,
+              noHints: pack.referee.noHints,
+              hintsUnlockAfter: pack.referee.hintsUnlockAfter,
             });
           }}
           onLaunchPack={(pack, prompt) => {

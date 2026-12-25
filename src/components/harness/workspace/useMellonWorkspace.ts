@@ -281,6 +281,7 @@ export function useMellonWorkspace() {
     setInspectorOpen: ui.setInspectorOpen,
     setModelPickerOpen: ui.setModelPickerOpen,
     setSetupOpen: ui.setSetupOpen,
+    setMicroDrillOpen: ui.setMicroDrillOpen,
     setLearningMode: ui.setLearningMode,
     handleAgentChange: actions.handleAgentChange,
     handleSelectSession: actions.handleSelectSession,

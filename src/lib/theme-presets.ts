@@ -1,5 +1,21 @@
 export const THEME_CHANGE_EVENT = "mellon-theme-change";
 
+function mix(base: string, tint: string, weight: number) {
+  return "#" + [1, 3, 5].map((i) => {
+    const a = parseInt(base.slice(i, i + 2), 16);
+    const b = parseInt(tint.slice(i, i + 2), 16);
+    return Math.round(a + (b - a) * weight).toString(16).padStart(2, "0");
+  }).join("");
+}
+
+export function themeDetails(canvas: string, surface: string, fg: string, brand: string) {
+  return {
+    line: mix(canvas, fg, 0.15),
+    muted: mix(surface, fg, 0.73),
+    message: mix(surface, brand, 0.18),
+  };
+}
+
 // The first paint and the Settings previews use the same palette.
 function palette(
   canvas: string,
@@ -10,7 +26,7 @@ function palette(
   brand: string,
   brandContrast?: string,
 ) {
-  return { canvas, surface, sidebar, line, fg, brand, brandContrast };
+  return { ...themeDetails(canvas, surface, fg, brand), canvas, surface, sidebar, line, fg, brand, brandContrast };
 }
 
 export const THEME_PRESETS = [
@@ -61,7 +77,7 @@ export const presetStyles = THEME_PRESETS.flatMap(({ id, dark, light, radius }) 
     const selector = index ? ":root.dark" : ":root:not(.dark)";
     return `${selector}[data-theme="${id}"] {
       --bg:${p.canvas}; --surface:${p.surface}; --sidebar:${p.sidebar};
-      --line-base:${p.line}; --fg:${p.fg}; --brand:${p.brand};
+      --line-base:${p.line}; --fg-muted:${p.muted}; --message-bg:${p.message}; --fg:${p.fg}; --brand:${p.brand};
       --brand-contrast:${p.brandContrast ?? (index ? p.canvas : "#ffffff")}; --radius:${radius / 16}rem;
     }`;
   }),

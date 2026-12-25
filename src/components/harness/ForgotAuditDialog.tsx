@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpRight, Check, FileCode2, History, Upload } from "lucide-react";
+import { ArrowUpRight, Check, FileCode2, History, RotateCcw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -19,6 +19,12 @@ import {
   type AuditTopicCluster,
 } from "@/lib/mnemonic-reader";
 
+function formatSourceLabel(format: AiHistoryAuditReport["sourceFormat"]): string {
+  if (format === "chatgpt") return "ChatGPT";
+  if (format === "claude") return "Claude";
+  return "JSON";
+}
+
 export function ForgotAuditDialog({
   open,
   onOpenChange,
@@ -35,6 +41,7 @@ export function ForgotAuditDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [pasteMode, setPasteMode] = React.useState(false);
   const [rawPaste, setRawPaste] = React.useState("");
+  const [dragging, setDragging] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
 
   const runAnalysis = (text: string) => {
@@ -42,14 +49,14 @@ export function ForgotAuditDialog({
       const analyzed = analyzeAiExportHistory(text);
       setReport(analyzed);
       setSelectedIds(new Set(analyzed.clusters.slice(0, 6).map((c) => c.id)));
+      setPasteMode(false);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not parse conversations.json.");
     }
   };
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const readFile = (file: File | undefined) => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -57,7 +64,17 @@ export function ForgotAuditDialog({
       runAnalysis(text);
     };
     reader.readAsText(file);
+  };
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    readFile(e.target.files?.[0]);
     e.target.value = "";
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    readFile(e.dataTransfer.files?.[0]);
   };
 
   const toggleTopic = (id: string) => {
@@ -77,115 +94,144 @@ export function ForgotAuditDialog({
         showCloseButton
         className="flex max-h-[88vh] max-w-[760px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[760px]"
       >
-        <DialogHeader className="shrink-0 border-b border-line px-5 py-3.5 pr-12">
+        <DialogHeader className="shrink-0 border-b border-line px-5 py-3 pr-12">
           <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
             <History className="h-4 w-4 text-brand" aria-hidden />
-            <span>&ldquo;What Did I Actually Forget?&rdquo; AI History Audit</span>
+            <span>AI History Audit</span>
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-dim">
-            Drop a ChatGPT or Claude <code className="font-mono text-ink">conversations.json</code> export. Parsed 100% locally in your browser to find topics you keep re-asking AI about.
+            Drop or choose a ChatGPT or Claude <code className="font-mono text-ink">conversations.json</code> export to surface topics you keep re-asking about. Parsed 100% locally.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line bg-canvas/60 p-4">
-            <div>
-              <p className="text-[12.5px] font-medium text-ink">
-                Select ChatGPT or Claude export (<code className="font-mono text-[11.5px]">conversations.json</code>)
-              </p>
-              <p className="text-[11px] text-dim">
-                Nothing leaves your machine. Mellon clusters recurring technical terms across threads.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleFile}
-                className="hidden"
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setPasteMode((v) => !v)}
-              >
-                <FileCode2 className="h-3.5 w-3.5" aria-hidden />
-                {pasteMode ? "Hide JSON input" : "Paste JSON"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                onClick={() => fileRef.current?.click()}
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden />
-                Choose conversations.json
-              </Button>
-            </div>
-          </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleFile}
+          className="hidden"
+        />
 
-          {pasteMode && (
-            <div className="space-y-2 rounded-xl border border-line bg-canvas/50 p-3">
-              <Textarea
-                value={rawPaste}
-                onChange={(e) => setRawPaste(e.target.value)}
-                aria-label="Paste conversations JSON"
-                placeholder='[{"title":"Thread 1","messages":[{"role":"user","content":"..."}]}]'
-                className="min-h-[120px] resize-y border-line bg-panel font-mono text-[11.5px] text-ink"
-              />
-              <div className="flex justify-end">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+          {!report ? (
+            <>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={handleDrop}
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-4 transition-colors",
+                  dragging
+                    ? "border-brand bg-brand-soft/25"
+                    : "border-line bg-canvas/60",
+                )}
+              >
+                <div>
+                  <p className="text-[12.5px] font-medium text-ink">
+                    Drop <code className="font-mono text-[11.5px]">conversations.json</code> here or choose a file
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-dim">
+                    Nothing leaves your machine. Clusters recurring technical terms across threads.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setPasteMode((v) => !v)}
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" aria-hidden />
+                    {pasteMode ? "Hide JSON input" : "Paste JSON"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="accent"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden />
+                    Choose file
+                  </Button>
+                </div>
+              </div>
+
+              {pasteMode && (
+                <div className="space-y-2 rounded-xl border border-line bg-canvas/50 p-3">
+                  <Textarea
+                    value={rawPaste}
+                    onChange={(e) => setRawPaste(e.target.value)}
+                    aria-label="Paste conversations JSON"
+                    placeholder='[{"title":"Thread 1","messages":[{"role":"user","content":"..."}]}]'
+                    className="min-h-[120px] resize-y border-line bg-panel font-mono text-[11.5px] text-ink"
+                  />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="accent"
+                      disabled={!rawPaste.trim()}
+                      onClick={() => runAnalysis(rawPaste)}
+                    >
+                      Analyze pasted export
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-3">
+              {/* Compact summary bar replaces the importer once parsed */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2 text-[12px]">
+                <span className="text-dim">
+                  Scanned <strong className="text-ink">{report.totalThreads}</strong>{" "}
+                  {formatSourceLabel(report.sourceFormat)} threads ({report.totalUserMessages} prompts)
+                </span>
                 <Button
                   type="button"
                   size="xs"
-                  variant="accent"
-                  disabled={!rawPaste.trim()}
-                  onClick={() => runAnalysis(rawPaste)}
+                  variant="ghost"
+                  onClick={() => {
+                    setReport(null);
+                    setError(null);
+                  }}
+                  className="text-dim hover:text-ink"
                 >
-                  Analyze pasted export
+                  <RotateCcw className="h-3 w-3" aria-hidden />
+                  Replace export
                 </Button>
               </div>
-            </div>
-          )}
 
-          {error && (
-            <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger">
-              {error}
-            </p>
-          )}
-
-          {report && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span className="text-dim">
-                  Scanned <strong className="text-ink">{report.totalThreads}</strong> {report.sourceFormat} threads ({report.totalUserMessages} prompts)
-                </span>
-                <div className="flex items-center gap-2">
-                  {report.clusters.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedIds(new Set(report.clusters.map((c) => c.id)))}
-                        className="text-[11px] text-dim transition-colors hover:text-ink"
-                      >
-                        Select all
-                      </button>
-                      <span className="text-line" aria-hidden>·</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedIds(new Set())}
-                        className="text-[11px] text-dim transition-colors hover:text-ink"
-                      >
-                        Clear
-                      </button>
-                    </>
-                  )}
-                  <span className="font-mono text-[11px] tabular-nums text-brand">
-                    {chosen.length} selected
+              {report.clusters.length > 0 && (
+                <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                    Recurring topics ({report.clusters.length})
                   </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(new Set(report.clusters.map((c) => c.id)))}
+                      className="text-dim transition-colors hover:text-ink"
+                    >
+                      Select all
+                    </button>
+                    <span className="text-dim/50" aria-hidden>·</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(new Set())}
+                      className="text-dim transition-colors hover:text-ink"
+                    >
+                      Clear
+                    </button>
+                    <span className="font-mono text-[11px] tabular-nums text-brand">
+                      {chosen.length} selected
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {report.clusters.length === 0 ? (
                 <p className="rounded-lg border border-line bg-canvas p-4 text-[12px] text-dim">
@@ -204,12 +250,12 @@ export function ForgotAuditDialog({
                         className={cn(
                           "rounded-lg border p-3 text-left transition-colors",
                           checked
-                            ? "border-brand bg-brand-soft/40"
-                            : "border-line bg-canvas/70 hover:border-line-strong",
+                            ? "border-line-strong bg-panel-2"
+                            : "border-line bg-canvas/55 hover:border-line-strong hover:bg-panel-2/40",
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-semibold text-ink">{cluster.topic}</span>
+                          <span className="text-[13px] font-medium text-ink">{cluster.topic}</span>
                           <span className="inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-dim">
                             {cluster.threadCount} threads
                             {checked && <Check className="h-3 w-3 text-brand" aria-hidden />}
@@ -225,39 +271,45 @@ export function ForgotAuditDialog({
                   })}
                 </div>
               )}
-
-              {chosen.length > 0 && (
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      onSeedTopics(chosen);
-                      toast.success(`Added ${chosen.length} recurring topics to Knowledge Graph`);
-                      onOpenChange(false);
-                    }}
-                  >
-                    Seed Knowledge Graph ({chosen.length})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="accent"
-                    onClick={() => {
-                      onSeedTopics(chosen);
-                      onOpenChange(false);
-                      onLaunchTriage(chosen);
-                    }}
-                  >
-                    <span>Test my retention now</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-                  </Button>
-                </div>
-              )}
             </div>
           )}
+
+          {error && (
+            <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger">
+              {error}
+            </p>
+          )}
         </div>
+
+        {report && chosen.length > 0 && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-panel px-5 py-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                onSeedTopics(chosen);
+                toast.success(`Added ${chosen.length} recurring topics to Knowledge Graph`);
+                onOpenChange(false);
+              }}
+            >
+              Seed Knowledge Graph ({chosen.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="accent"
+              onClick={() => {
+                onSeedTopics(chosen);
+                onOpenChange(false);
+                onLaunchTriage(chosen);
+              }}
+            >
+              <span>Test my retention now</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

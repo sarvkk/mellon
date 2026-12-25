@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatLayout } from "./useThemeManagement";
 import type * as React from "react";
 import type {
   AcpAgentId,
@@ -35,6 +36,9 @@ export interface CustomTheme {
   surface: string;
   brand: string;
   foreground: string;
+  muted?: string;
+  message?: string;
+  line?: string;
   sidebar: string;
 }
 
@@ -100,6 +104,8 @@ export interface SettingsPanelContext {
   setShowMinimap: (value: boolean) => void;
   reduceMotion: boolean;
   setReduceMotion: (value: boolean) => void;
+  chatLayout: ChatLayout;
+  setChatLayout: (value: ChatLayout) => void;
   chatWidth: string;
   setChatWidth: (value: string) => void;
   interfaceSize: number;
@@ -112,6 +118,8 @@ export interface SettingsPanelContext {
   setCreateThemeOpen: (updater: boolean | ((open: boolean) => boolean)) => void;
   themeName: string;
   setThemeName: (value: string) => void;
+  details: { line: string; muted: string; message: string };
+  setDetail: (key: "line" | "muted" | "message", value: string) => void;
   themeCanvas: string;
   setThemeCanvas: (value: string) => void;
   themeSurface: string;

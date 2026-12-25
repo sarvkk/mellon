@@ -5,13 +5,14 @@ export interface HumanTodoSegment {
   id: string;
   text: string;
   indent: string;
+  commentPrefix?: string;
   hint: string;
   initialValue: string;
   lineNumber: number;
 }
 
-const FULL_LINE_TODO_RE = /^(\s*)(?:\/\/|#|--)\s*TODO\(human\)\s*:?\s*(.*)$/i;
-const TRAILING_TODO_RE = /^(\s*)(.+?)\s+(?:\/\/|#|--)\s*TODO\(human\)\s*:?\s*(.*)$/i;
+const FULL_LINE_TODO_RE = /^(\s*)(\/\/|#|--)\s*TODO\(human\)\s*:?\s*(.*)$/i;
+const TRAILING_TODO_RE = /^(\s*)(.+?)\s+(\/\/|#|--)\s*TODO\(human\)\s*:?\s*(.*)$/i;
 
 /**
  * Splits a code block into static scaffold sections and editable `TODO(human)` slots.
@@ -49,7 +50,8 @@ export function extractHumanTodoSegments(code: string): HumanTodoSegment[] {
         id: `todo-${todoIdx}`,
         text: "",
         indent: fullMatch[1] ?? "",
-        hint: (fullMatch[2] ?? "").trim() || "Implement this invariant",
+        commentPrefix: fullMatch[2] ?? "//",
+        hint: (fullMatch[3] ?? "").trim() || "Implement this invariant",
         initialValue: "",
         lineNumber: i + 1,
       });
@@ -66,7 +68,8 @@ export function extractHumanTodoSegments(code: string): HumanTodoSegment[] {
         id: `todo-${todoIdx}`,
         text: "",
         indent: trailingMatch[1] ?? "",
-        hint: (trailingMatch[3] ?? "").trim() || "Replace placeholder with your invariant",
+        commentPrefix: trailingMatch[3] ?? "//",
+        hint: (trailingMatch[4] ?? "").trim() || "Replace placeholder with your invariant",
         initialValue: (trailingMatch[2] ?? "").trim(),
         lineNumber: i + 1,
       });
@@ -101,7 +104,7 @@ export function assembleHumanTodoCode(
       if (seg.kind === "static") return seg.text;
       const raw = answers[seg.id] ?? seg.initialValue;
       if (!raw.trim()) {
-        return `${seg.indent}// TODO(human): ${seg.hint}`;
+        return `${seg.indent}${seg.commentPrefix ?? "//"} TODO(human): ${seg.hint}`;
       }
       return raw
         .replace(/\r\n?/g, "\n")
@@ -168,13 +171,52 @@ ${snippet}
 
 export const crucibleLabSpecSchema = z.object({
   title: z.string().trim().min(1).max(120).default("Executable Crucible Lab"),
-  language: z.enum(["javascript", "typescript"]).default("javascript"),
+  language: z.enum(["javascript", "typescript", "python"]).default("javascript"),
   starterCode: z.string().min(1).max(16_000),
   harnessCode: z.string().min(1).max(16_000),
   invariants: z.array(z.string().trim().min(1).max(200)).max(8).optional(),
+  hints: z.array(z.string().trim().min(1).max(320)).max(4).optional(),
+  noHints: z.boolean().optional(),
+  hintsUnlockAfter: z.number().int().min(1).max(10).optional(),
 });
 
 export type CrucibleLabSpec = z.infer<typeof crucibleLabSpecSchema>;
+
+export interface LabHintState {
+  availableHints: string[];
+  noHintsMode: boolean;
+  unlockThreshold: number;
+  unlocked: boolean;
+  attemptsRemaining: number;
+}
+
+const DEFAULT_HINT_UNLOCK_TRIES = 1;
+const STRICT_NO_HINT_UNLOCK_TRIES = 3;
+
+/**
+ * Computes progressive hint availability for an interactive lab.
+ * Standard mode unlocks hints after the first failed attempt; when the learner
+ * explicitly opted out of hints (`noHints: true`), hints stay locked until
+ * `hintsUnlockAfter` (default 3) failed attempts as a safety net.
+ */
+export function getLabHintState(
+  spec: Pick<CrucibleLabSpec, "hints" | "noHints" | "hintsUnlockAfter">,
+  failedAttempts: number,
+): LabHintState {
+  const noHintsMode = Boolean(spec.noHints);
+  const unlockThreshold =
+    spec.hintsUnlockAfter ??
+    (noHintsMode ? STRICT_NO_HINT_UNLOCK_TRIES : DEFAULT_HINT_UNLOCK_TRIES);
+  const safeFailures = Math.max(0, failedAttempts);
+  const unlocked = safeFailures >= unlockThreshold;
+  return {
+    availableHints: spec.hints ?? [],
+    noHintsMode,
+    unlockThreshold,
+    unlocked,
+    attemptsRemaining: Math.max(0, unlockThreshold - safeFailures),
+  };
+}
 
 export interface RefereeCheckResult {
   name: string;

@@ -122,6 +122,20 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
     completeTurn(turnId, "done");
   };
 
+  // Keep consecutive chunks together, but close the step when the agent acts or replies.
+  let thinkingStep = 0;
+  let activeThinkingId: string | undefined;
+  const finishThinking = () => {
+    if (!activeThinkingId) return;
+    appendTurnEvent(turnId, "thinking", {
+      id: activeThinkingId,
+      category: "reasoning",
+      label: "",
+      status: "done",
+    });
+    activeThinkingId = undefined;
+  };
+
   const callbacks = {
     onWire: (direction: "out" | "in", payload: unknown) =>
       appendTurnEvent(turnId, "wire", {
@@ -130,17 +144,20 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
         payload: JSON.stringify(payload)?.length > 65_536 ? { omitted: "Large ACP frame" } : payload,
       }),
     onThinking: (text: string) => {
+      if (!text || (!activeThinkingId && !text.trim())) return;
+      activeThinkingId ??= `live-thinking-${agentId}-${++thinkingStep}`;
       thinkingChars += text.length;
       if (streamedChars > 0) textBoundary = true;
       appendTurnEvent(turnId, "thinking", {
-        id: `live-thinking-${agentId}`,
+        id: activeThinkingId,
         category: "reasoning",
-        label: text.slice(0, 200),
+        label: text.slice(-8000),
         status: "running",
       });
     },
     onTextDelta: (chunk: string) => {
       if (!chunk) return;
+      if (chunk.trim()) finishThinking();
       if (streamedChars > 0 && textBoundary && chunk.trim()) {
         appendTurnEvent(turnId, "delta", { text: "\n\n" });
       }
@@ -223,6 +240,7 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
       status: "running" | "done" | "error";
       detail?: string;
     }) => {
+      finishThinking();
       if (streamedChars > 0) textBoundary = true;
       appendTurnEvent(turnId, "tool", {
         id: event.id,

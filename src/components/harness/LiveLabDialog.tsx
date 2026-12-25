@@ -34,7 +34,9 @@ export function LiveLabDialog({
             {spec.title}
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-dim">
-            Runs locally inside a zero-network browser sandbox — no API key needed to iterate v0 → vK.
+            {spec.language === "python"
+              ? "Runs locally via an isolated Python 3 referee — no API key needed to iterate v0 → vK."
+              : "Runs locally inside a zero-network browser sandbox — no API key needed to iterate v0 → vK."}
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">

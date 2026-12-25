@@ -34,8 +34,9 @@ const MENU_ITEM_CLASS =
   "flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left outline-none data-[highlighted]:bg-panel-2";
 
 /**
- * Virtualized active-track tree with inline hover actions (snooze + settle) and
- * right-click context menus. Keeps 100+ track study libraries at 60fps.
+ * Virtualized active-track tree with inline hover actions (unpin on pinned
+ * tracks, snooze, settle) and right-click context menus. Keeps 100+ track
+ * study libraries at 60fps.
  */
 export function TrackTree({
   tracks, highlightedIndex, onTogglePin,
@@ -132,7 +133,7 @@ export function TrackTree({
                     )}
                   >
                     <span className="flex w-full items-center gap-1.5 text-[13px] leading-snug">
-                      {s.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0 text-brand" />}
+                      {s.pinned && <span aria-hidden="true" className="size-3.5 shrink-0" />}
                       <span className="truncate">{s.title}</span>
                     </span>
                     <span className="flex w-full items-center gap-1.5 text-[11px] leading-4 text-dim">
@@ -154,6 +155,21 @@ export function TrackTree({
                       )}
                     </span>
                   </button>
+
+                  {s.pinned && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePin(s.id);
+                      }}
+                      className="absolute top-[7px] left-2 inline-flex h-4 w-4 items-center justify-center rounded text-brand transition-colors hover:bg-ink/[0.1] hover:text-ink"
+                      aria-label={`Unpin ${s.title}`}
+                      title="Unpin track"
+                    >
+                      <Pin className="size-3" />
+                    </button>
+                  )}
 
                   <div
                     className={cn(
