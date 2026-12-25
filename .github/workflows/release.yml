@@ -27,7 +27,50 @@ permissions:
   issues: write
   pull-requests: write
 
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
+  verify:
+    name: Verify (typecheck, lint, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run typecheck, lint, and unit tests in parallel
+        run: |
+          set -uo pipefail
+          log_dir=$(mktemp -d)
+          pids=()
+          names=()
+          start() {
+            names+=("$1")
+            shift
+            "$@" > "$log_dir/${#names[@]}.log" 2>&1 &
+            pids+=($!)
+          }
+          start typecheck pnpm typecheck
+          start lint pnpm lint
+          start test pnpm test
+          failed=0
+          for i in "${!pids[@]}"; do
+            idx=$((i + 1))
+            if wait "${pids[$i]}"; then
+              echo "[verify] PASS ${names[$i]}"
+            else
+              echo "::error::[verify] FAIL ${names[$i]}"
+              cat "$log_dir/$idx.log"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -67,7 +110,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build:
-    needs: plan
+    needs: [plan, verify]
     if: needs.plan.outputs.version != ''
 
     name: package (${{ matrix.platform }})
@@ -97,13 +140,16 @@ jobs:
           key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-${{ runner.os }}-
 
-      - run: pnpm install --frozen-lockfile
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
 
-      - name: Verify
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm test
+      - run: pnpm install --frozen-lockfile
 
       - name: Set installer version
         env:
@@ -150,6 +196,7 @@ jobs:
         with:
           name: mellon-${{ matrix.platform }}
           if-no-files-found: error
+          compression-level: 0
           path: |
             release/*.AppImage
             release/*.deb
