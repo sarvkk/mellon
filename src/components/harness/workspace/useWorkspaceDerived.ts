@@ -66,9 +66,6 @@ interface UseWorkspaceDerivedParams {
 
 const EMPTY_WIRE_EVENTS: HarnessTurn["rawWireEvents"] = [];
 
-/**
- * Extracted from page.tsx: turn/model/effort derivations and runtime header status.
- */
 export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
   const {
     agentId,

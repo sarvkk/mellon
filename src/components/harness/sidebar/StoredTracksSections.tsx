@@ -57,9 +57,6 @@ function StoredSection({
   );
 }
 
-/**
- * Extracted from SidebarNav.tsx: snoozed/archived/settled collapsible sections.
- */
 export function StoredTracksSections({
   snoozedTracks,
   archivedTracks,

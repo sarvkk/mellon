@@ -35,9 +35,6 @@ interface UseHydrationParams {
   promptInputRef: React.MutableRefObject<string>;
 }
 
-/**
- * Extracted from page.tsx: localStorage restore/migration + drafts store hydration
- */
 export function useHydration(params: UseHydrationParams) {
   const {
     setSessions,

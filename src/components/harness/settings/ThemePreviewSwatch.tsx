@@ -193,11 +193,8 @@ export function ThemeSwatchDots({
 
 export function ThemePreviewSwatch({
   palette,
-  altPalette,
 }: {
   palette: ThemeSwatchPalette;
-  /** Opposite color mode palette (light when viewing dark, dark when viewing light). */
-  altPalette?: ThemeSwatchPalette;
 }) {
   return (
     <div
@@ -240,34 +237,6 @@ export function ThemePreviewSwatch({
           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: palette.brand }} />
         </div>
       </div>
-
-      {altPalette && (
-        <div
-          aria-hidden="true"
-          title="Opposite color mode preview"
-          className="flex w-6 shrink-0 flex-col justify-between border-l p-1"
-          style={{
-            backgroundColor: altPalette.canvas,
-            borderColor: altPalette.line,
-          }}
-        >
-          <span
-            className="block h-1.5 w-full rounded-full"
-            style={{ backgroundColor: altPalette.brand }}
-          />
-          <span
-            className="block h-2.5 w-full rounded-xs border"
-            style={{
-              backgroundColor: altPalette.surface,
-              borderColor: altPalette.line,
-            }}
-          />
-          <span
-            className="block h-1 w-3/4 rounded-full opacity-55"
-            style={{ backgroundColor: altPalette.fg }}
-          />
-        </div>
-      )}
     </div>
   );
 }

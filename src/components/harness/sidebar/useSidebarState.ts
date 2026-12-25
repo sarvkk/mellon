@@ -23,9 +23,6 @@ function clampSidebarWidth(width: number) {
   return Math.min(maxSidebarWidth(), Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
 }
 
-/**
- * Extracted from SidebarNav.tsx: state for rename, snooze, collapsed sections, and sidebar width.
- */
 export function useSidebarState(options?: { onCollapse?: () => void }) {
   const onCollapseRef = React.useRef(options?.onCollapse);
   onCollapseRef.current = options?.onCollapse;

@@ -4,9 +4,6 @@ import * as React from "react";
 import {useVirtualizer} from "@tanstack/react-virtual";
 import type {HarnessTurn} from "@/lib/acp/protocol";
 
-/**
- * Extracted from page.tsx: feed scroll, virtualizer, and auto-scroll management
- */
 export function useFeedScroll(params: {
   turns: HarnessTurn[];
   feedScrollRef: React.RefObject<HTMLDivElement | null>;

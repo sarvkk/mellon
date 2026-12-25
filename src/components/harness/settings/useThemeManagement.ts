@@ -156,9 +156,6 @@ function readBoolean(key: string, fallback: boolean) {
   }
 }
 
-/**
- * Extracted from SettingsSheet.tsx: theme mode, preset, custom themes, and typography state management.
- */
 export function useThemeManagement() {
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(readTheme);
   const [themePreset, setThemePreset] = React.useState<string>(readPreset);

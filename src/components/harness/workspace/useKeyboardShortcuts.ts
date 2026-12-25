@@ -48,9 +48,6 @@ interface UseKeyboardShortcutsParams {
   promptTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
 }
 
-/**
- * Extracted from page.tsx: global keyboard shortcut handler
- */
 export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
   const {
     keybinds,

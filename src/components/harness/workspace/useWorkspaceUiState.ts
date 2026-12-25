@@ -14,10 +14,6 @@ export type RevertTarget = {
   checkpoint: NonNullable<HarnessTurn["checkpoint"]>;
 };
 
-/**
- * Extracted from page.tsx: workspace-level UI state (modals, prompt input,
- * queued/steer refs, and transient agent/session settings).
- */
 export function useWorkspaceUiState() {
   const [agentId, setAgentId] = React.useState<AcpAgentId>("opencode");
   const [sessionMode, setSessionMode] = React.useState<AcpSessionMode>("default");

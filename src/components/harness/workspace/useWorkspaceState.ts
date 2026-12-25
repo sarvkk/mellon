@@ -16,10 +16,6 @@ import {PROJECTS_STORAGE_KEY, ACTIVE_PROJECT_STORAGE_KEY, type ProjectSummary} f
 import {toast} from "sonner";
 import type {LearningMode} from "@/lib/acp/protocol";
 
-/**
- * Extracted from page.tsx: learner profile, knowledge graph, HTTP providers, keybinds,
- * and projects state management with server sync.
- */
 export interface UseWorkspaceStateOptions {
   onDefaultModeChange?: (mode: LearningMode) => void;
   onHttpProviderModelChange?: (id: HttpProviderId, model: string) => void;

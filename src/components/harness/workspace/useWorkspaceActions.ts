@@ -20,10 +20,6 @@ interface UseWorkspaceActionsParams {
   derived: WorkspaceDerived;
 }
 
-/**
- * Extracted from page.tsx: prompt execution, track controller, checkpoint
- * revert, handoff, markdown export, and runtime status actions.
- */
 export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActionsParams) {
   const {runtimeState: rs, agentState, workspace} = ws;
 

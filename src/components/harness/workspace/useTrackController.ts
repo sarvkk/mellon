@@ -37,10 +37,6 @@ export interface TrackControllerContext {
 
 const DRAFT_SESSION_ID = "";
 
-/**
- * Track/draft controller extracted from page.tsx: selection, drafts, fork,
- * archive/settle/snooze/restore/delete, and next-track fallback logic.
- */
 export function useTrackController(ctx: TrackControllerContext) {
   const {
     promptInputRef,

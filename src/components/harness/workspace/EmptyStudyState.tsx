@@ -429,7 +429,7 @@ export function EmptyStudyState({
                 : "Starting points"}
           </h3>
           <div className="flex shrink-0 items-center gap-1">
-            {setFlightSimOpen && activeProject && (
+            {activeProject && (
               <button
                 type="button"
                 onClick={() => setFlightSimOpen(true)}
@@ -439,26 +439,22 @@ export function EmptyStudyState({
                 Flight Sim
               </button>
             )}
-            {setPacksOpen && (
-              <button
-                type="button"
-                onClick={() => setPacksOpen(true)}
-                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-              >
-                <Package className="size-3.5 text-brand" />
-                Crucible packs
-              </button>
-            )}
-            {setReaderOpen && (
-              <button
-                type="button"
-                onClick={() => setReaderOpen(true)}
-                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-              >
-                <BookOpenText className="size-3.5 text-brand" />
-                Mnemonic reader
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setPacksOpen(true)}
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            >
+              <Package className="size-3.5 text-brand" />
+              Crucible packs
+            </button>
+            <button
+              type="button"
+              onClick={() => setReaderOpen(true)}
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            >
+              <BookOpenText className="size-3.5 text-brand" />
+              Mnemonic reader
+            </button>
             <button
               type="button"
               onClick={() => setOnboardingOpen(true)}
@@ -504,7 +500,7 @@ export function EmptyStudyState({
         </div>
       </section>
 
-      {!activeProject && projects.length === 0 && handleAddProject && (
+      {!activeProject && projects.length === 0 && (
         <button
           type="button"
           onClick={() => setAddProjectOpen(true)}
@@ -533,13 +529,11 @@ export function EmptyStudyState({
         </button>
       )}
 
-      {handleAddProject && (
-        <AddProjectDialog
-          open={addProjectOpen}
-          onOpenChange={setAddProjectOpen}
-          onAddProject={handleAddProject}
-        />
-      )}
+      <AddProjectDialog
+        open={addProjectOpen}
+        onOpenChange={setAddProjectOpen}
+        onAddProject={handleAddProject}
+      />
     </div>
   );
 }

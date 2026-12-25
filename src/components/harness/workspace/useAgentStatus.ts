@@ -4,9 +4,6 @@ import * as React from "react";
 import type {AcpAgentId, AcpBinaryStatus, AcpSessionInfo} from "@/lib/acp/protocol";
 import type {RuntimeSession} from "@/lib/client-runtime/types";
 
-/**
- * Extracted from page.tsx: agent status refresh, auto-pick, and snooze expiry timers
- */
 export function useAgentStatus(params: {
   setAgentStatuses: (value: AcpBinaryStatus[] | ((prev: AcpBinaryStatus[]) => AcpBinaryStatus[])) => void;
   setStatusLoaded: (value: boolean) => void;

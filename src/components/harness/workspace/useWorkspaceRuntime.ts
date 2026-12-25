@@ -21,10 +21,6 @@ interface UseWorkspaceRuntimeParams {
   preservePromptRef?: React.RefObject<boolean>;
 }
 
-/**
- * Extracted from page.tsx: runtime state binding, workspace profile/projects,
- * agent probing/status, hydration, drafts sync, and runtime hooks.
- */
 export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");

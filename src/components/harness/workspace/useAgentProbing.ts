@@ -26,9 +26,6 @@ interface UseAgentProbingParams {
   setAgentStatuses: React.Dispatch<React.SetStateAction<AcpBinaryStatus[]>>;
 }
 
-/**
- * Extracted from page.tsx: ACP agent session probing and model/effort discovery.
- */
 export function useAgentProbing({
   agentId,
   agentStatuses,
