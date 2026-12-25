@@ -8,11 +8,8 @@ import {Button} from "@/components/ui/button";
 
 import {cn} from "@/lib/utils";
 import {ACP_AGENT_IDS} from "@/lib/acp/protocol";
-import type {SettingsSection} from "./settings/settings-types";
 import {NAV_ITEMS} from "./settings/settings-constants";
 import {useSettingsSheetController, type SettingsSheetProps} from "./settings/useSettingsSheetController";
-
-export type {SettingsSection};
 
 const ProfilePanel = React.lazy(() => import("./settings/ProfilePanel"));
 const AppearancePanel = React.lazy(() => import("./settings/AppearancePanel"));
@@ -38,7 +35,6 @@ export function SettingsSheet(props: SettingsSheetProps) {
         showCloseButton
         className="flex h-[min(820px,90vh)] max-w-[1040px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1040px] sm:flex-row"
       >
-        {/* Left Navigation Rail */}
         <aside className="flex shrink-0 flex-col border-b border-line bg-sidebar sm:w-[228px] sm:border-r sm:border-b-0">
           <div className="px-4 pt-4 pb-3">
             <DialogTitle className="text-[15px] font-semibold tracking-tight text-ink">
@@ -95,7 +91,6 @@ export function SettingsSheet(props: SettingsSheetProps) {
           </div>
         </aside>
 
-        {/* Right Content Pane */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
           <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-7 py-4 pr-12">
             <div className="min-w-0">

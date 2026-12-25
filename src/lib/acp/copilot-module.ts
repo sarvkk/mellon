@@ -6,7 +6,6 @@ import {
   type PersistentAcpRuntime,
 } from "./acp-runtime";
 import { DEFAULT_MODELS_BY_AGENT, type AcpSessionInfo } from "./protocol";
-import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 
 const COPILOT_META_NAMESPACE = "github.com/copilot";
 
@@ -90,8 +89,6 @@ export const COPILOT_HOOKS: AcpProviderHooks = {
   shouldRestartAfterError: isCopilotLostSessionError,
   normalizeToolEvent: normalizeCopilotToolEvent,
   normalizeSessionInfo: normalizeCopilotSessionInfo,
-  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
-    defaultEstimateTurnCostUsd("copilot", model, inputTokens, outputTokens),
 };
 
 export function getCopilotRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {

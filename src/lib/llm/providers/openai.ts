@@ -1,4 +1,5 @@
 import type { AcpConfigOptionValue } from "@/lib/acp/protocol";
+import { historyToChatMessages, withCustomModel } from "./config";
 import type { HttpDialectContext, HttpProbeResult, HttpProviderConfig } from "./types";
 
 function openAiModelsUrl(baseUrl: string): string {
@@ -62,15 +63,7 @@ export async function probeOpenAiCompatibleModels(
       description: config.label,
     }));
 
-  if (config.customModel?.trim() && !models.some((m) => m.value === config.customModel?.trim())) {
-    models.unshift({
-      value: config.customModel.trim(),
-      name: config.customModel.trim(),
-      description: "Custom model",
-    });
-  }
-
-  return { models, reachable: true };
+  return { models: withCustomModel(models, config.customModel), reachable: true };
 }
 
 export async function runOpenAiCompatiblePrompt(ctx: HttpDialectContext): Promise<void> {
@@ -102,10 +95,7 @@ export async function runOpenAiCompatiblePrompt(ctx: HttpDialectContext): Promis
 
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: systemPrompt },
-    ...history.flatMap((turn) => [
-      { role: "user", content: turn.prompt },
-      ...(turn.answer ? [{ role: "assistant", content: turn.answer }] : []),
-    ]),
+    ...historyToChatMessages(history),
     { role: "user", content: imageAttachments.length > 0 ? userContent : userText },
   ];
 

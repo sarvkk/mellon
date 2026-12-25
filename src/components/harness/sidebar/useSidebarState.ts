@@ -23,9 +23,6 @@ function clampSidebarWidth(width: number) {
   return Math.min(maxSidebarWidth(), Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
 }
 
-/**
- * Extracted from SidebarNav.tsx: state for rename, snooze, collapsed sections, and sidebar width.
- */
 export function useSidebarState(options?: { onCollapse?: () => void }) {
   const onCollapseRef = React.useRef(options?.onCollapse);
   onCollapseRef.current = options?.onCollapse;
@@ -55,7 +52,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
         sidebarWidthRef.current = clamped;
       }
     } catch {
-      // ignore
     }
     const onResize = () => {
       setMaximumWidth(maxSidebarWidth());
@@ -119,7 +115,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
       try {
         window.localStorage.setItem("mellon-sidebar-width:v1", String(sidebarWidthRef.current));
       } catch {
-        // ignore
       }
     };
 
@@ -135,7 +130,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
     try {
       window.localStorage.setItem("mellon-sidebar-width:v1", String(width));
     } catch {
-      // ignore
     }
   };
 
@@ -173,7 +167,6 @@ export function useSidebarState(options?: { onCollapse?: () => void }) {
 
   return {
     sidebarWidth,
-    setSidebarWidth,
     isResizing,
     willCollapse,
     minimumWidth: MIN_SIDEBAR_WIDTH,

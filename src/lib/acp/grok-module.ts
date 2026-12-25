@@ -3,7 +3,6 @@ import {
   type LiveToolEvent,
 } from "./acp-runtime";
 import { DEFAULT_MODELS_BY_AGENT, type AcpSessionInfo } from "./protocol";
-import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 
 function normalizeGrokToolEvent(
   update: Record<string, unknown>,
@@ -46,6 +45,4 @@ export const GROK_HOOKS: AcpProviderHooks = {
   alwaysSetModel: false,
   normalizeToolEvent: normalizeGrokToolEvent,
   normalizeSessionInfo: normalizeGrokSessionInfo,
-  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
-    defaultEstimateTurnCostUsd("grok", model, inputTokens, outputTokens),
 };

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { subscribeTurn, type LiveTurn } from "@/lib/acp/turn-broker";
 import { openAcpTurn, TurnStartError } from "@/lib/acp/turn-service";
-import { parseJsonBody } from "@/lib/wire-server";
+import { parseJsonBody, serverError } from "@/lib/wire-server";
 import { streamRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -77,9 +77,6 @@ export async function POST(req: NextRequest) {
         { status: err.status },
       );
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to start turn." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to start turn.");
   }
 }

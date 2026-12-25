@@ -6,7 +6,6 @@ import { parseDiffFromFile } from "@pierre/diffs";
 
 export interface PierreFileDiffProps {
   filename: string;
-  language?: string;
   code: string;
   diff?: string;
   mode: "code" | "split" | "unified";

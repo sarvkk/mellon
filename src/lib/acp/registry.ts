@@ -112,9 +112,8 @@ export function parseAcpConfigFile(raw: Record<string, unknown> | null): ParsedC
   if (agents && typeof agents === "object" && !Array.isArray(agents)) {
     for (const [id, value] of Object.entries(agents as Record<string, unknown>)) {
       if (!isCliAgentId(id)) continue;
-      const before = JSON.stringify(overrides[id] ?? {});
       const parsed = parseAcpAgentOverride(value);
-      if (Object.keys(parsed).length > 0 || before !== "{}") {
+      if (Object.keys(parsed).length > 0) {
         overrides[id] = parsed;
       }
     }

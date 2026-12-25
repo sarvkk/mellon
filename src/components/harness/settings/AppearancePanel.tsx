@@ -13,8 +13,38 @@ import {
   type ThemeSwatchPalette,
 } from "./ThemePreviewSwatch";
 import { CustomFontPicker } from "./CustomFontPicker";
-import { themeDetails } from "@/lib/theme-presets";
+import { THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
+import { CHAT_WIDTH_OPTIONS } from "./settings-constants";
 import type { CustomTheme, SettingsPanelContext } from "./settings-types";
+
+function AppearanceSwitch({
+  checked,
+  onCheckedChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <Switch.Root
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      aria-label={ariaLabel}
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+        checked ? "border-brand bg-brand" : "border-line bg-panel-2",
+      )}
+    >
+      <Switch.Thumb
+        className={cn(
+          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
+          checked ? "translate-x-[18px]" : "translate-x-[2px]",
+        )}
+      />
+    </Switch.Root>
+  );
+}
 
 function customPalette(theme: CustomTheme): ThemeSwatchPalette {
   const { canvas, surface, sidebar, foreground: fg, brand } = theme;
@@ -29,8 +59,6 @@ function customPalette(theme: CustomTheme): ThemeSwatchPalette {
 
 export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) {
   const {
-    CHAT_WIDTH_OPTIONS,
-    THEME_PRESETS,
     chatLayout,
     setChatLayout,
     chatWidth,
@@ -109,7 +137,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
     <>
 
               <div className="space-y-6">
-                {/* Color Mode */}
                 <section className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h3 className="text-[12.5px] font-medium text-ink">Color mode</h3>
@@ -144,7 +171,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* Theme Presets */}
                 <section className="border-t border-line pt-5">
                   <div className="mb-3">
                     <h3 className="text-[12.5px] font-medium text-ink">Theme</h3>
@@ -334,7 +360,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* Surface Sliders */}
                 <section className="border-t border-line pt-5">
                   <h3 className="mb-3 text-[12.5px] font-medium text-ink">Surfaces</h3>
                   <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55 px-4">
@@ -420,7 +445,6 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                {/* READING & CODE (consolidated under Appearance) */}
                 <section className="space-y-3 border-t border-line pt-5">
                   <div>
                     <h3 className="text-[12.5px] font-medium text-ink">Reading &amp; Code</h3>
@@ -635,22 +659,11 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Soft-wrap long lines instead of scrolling horizontally.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={wordWrap}
                       onCheckedChange={setWordWrap}
-                      aria-label="Wrap code lines"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        wordWrap ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          wordWrap ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Wrap code lines"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-3.5">
@@ -660,22 +673,11 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Show the quick-jump rail along the left edge of multi-turn tracks.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={showMinimap}
                       onCheckedChange={setShowMinimap}
-                      aria-label="Show turn minimap"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        showMinimap ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          showMinimap ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Show turn minimap"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-3.5">
@@ -685,26 +687,14 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Disable UI transitions and streaming pulse animations inside Mellon.
                       </p>
                     </div>
-                    <Switch.Root
+                    <AppearanceSwitch
                       checked={reduceMotion}
                       onCheckedChange={setReduceMotion}
-                      aria-label="Reduce motion"
-                      className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        reduceMotion ? "border-brand bg-brand" : "border-line bg-panel-2",
-                      )}
-                    >
-                      <Switch.Thumb
-                        className={cn(
-                          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-                          reduceMotion ? "translate-x-[18px]" : "translate-x-[2px]",
-                        )}
-                      />
-                    </Switch.Root>
+                      ariaLabel="Reduce motion"
+                    />
                   </div>
                 </div>
 
-                {/* Live Reading & Code Preview */}
                 <div className="rounded-lg border border-line bg-canvas p-4">
                   <div className="mb-2 flex items-center justify-between text-[11px] text-dim">
                     <span>Preview</span>

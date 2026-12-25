@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isAllowedProjectPath } from "@/lib/project-registry";
+import { flightProjectError } from "../access";
 import {
   listFlightRecords,
   scanFlightCandidates,
@@ -8,7 +8,7 @@ import {
 } from "@/lib/flight-sim";
 import { loadKnowledgeGraphFromStore } from "@/lib/knowledge-graph-store";
 import { getNodeRetrievability } from "@/lib/knowledge-graph";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,12 +22,8 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return parsed.response;
 
   const { projectPath } = parsed.data;
-  if (!isAllowedProjectPath(projectPath)) {
-    return NextResponse.json(
-      { error: "Project path is not registered in Mellon." },
-      { status: 403 },
-    );
-  }
+  const denied = flightProjectError(projectPath);
+  if (denied) return denied;
 
   try {
     const scan = await scanFlightCandidates(projectPath);
@@ -63,9 +59,6 @@ export async function POST(req: NextRequest) {
       recentFlights,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to scan repository for flights." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to scan repository for flights.");
   }
 }

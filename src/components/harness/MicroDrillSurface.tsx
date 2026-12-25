@@ -24,15 +24,7 @@ import {
   broadcastKnowledgeGraphUpdate,
   type KnowledgeGraphData,
 } from "@/lib/knowledge-graph";
-
-interface CaptureItem {
-  id: string;
-  text: string;
-  sourceTitle?: string;
-  sourceUrl?: string;
-  status: "inbox" | "promoted" | "archived";
-  createdAt: string;
-}
+import type { QuickCaptureItem as CaptureItem } from "@/lib/quick-captures-store";
 
 const CONFIDENCE_OPTIONS: ReadonlyArray<{
   level: 1 | 2 | 3 | 4;
@@ -219,7 +211,6 @@ export function MicroDrillSurface({
     [currentTarget, grading, confidence, attempt],
   );
 
-  // Auto-focus primary input when switching tabs or advancing cards.
   React.useEffect(() => {
     if (tab === "drill" && !revealed && currentTarget) {
       attemptInputRef.current?.focus();
@@ -228,7 +219,6 @@ export function MicroDrillSurface({
     }
   }, [tab, revealed, currentTarget?.conceptId]);
 
-  // Raycast-style zero-mouse keyboard loop.
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -339,7 +329,6 @@ export function MicroDrillSurface({
         !compact && "mx-auto max-w-[620px] rounded-xl border border-line",
       )}
     >
-      {/* Slim Raycast-style HUD header */}
       <header
         className={cn(
           "flex shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 py-2",
@@ -515,7 +504,6 @@ export function MicroDrillSurface({
             )}
           </div>
 
-          {/* Raycast-style bottom action bar */}
           {currentTarget && !loading && (
             <footer className="shrink-0 border-t border-line bg-canvas/60 px-3.5 py-2">
               {!revealed ? (

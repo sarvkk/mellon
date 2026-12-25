@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { Folder, FolderPlus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/lib/projects";

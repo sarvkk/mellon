@@ -6,6 +6,7 @@ import {
   type TurnStreamFrame,
   type TurnStreamHandle,
 } from "./types";
+import { flushWorkspaceBeacon as sendWorkspaceBeacon } from "./workspace-beacon";
 
 class FrameQueue implements AsyncIterable<TurnStreamFrame> {
   private items: TurnStreamFrame[] = [];
@@ -276,16 +277,9 @@ export function createWsTransport(): ClientTransport {
           );
           return;
         } catch {
-          // fall through to beacon
         }
       }
-      if (typeof navigator === "undefined") return;
-      try {
-        const blob = new Blob([JSON.stringify({ workspace })], { type: "application/json" });
-        navigator.sendBeacon("/api/workspace", blob);
-      } catch {
-        // ignore
-      }
+      sendWorkspaceBeacon(workspace);
     },
 
     async listTurns() {

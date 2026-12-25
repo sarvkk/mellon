@@ -11,8 +11,6 @@ import {
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
 
-export { MASTERY_COLORS };
-
 const MASTERY_RING_ALPHA: Record<MasteryLevel, number> = {
   mastered: 1,
   practiced: 0.82,
@@ -44,8 +42,6 @@ interface GraphNodeDatum {
   val: number;
   x?: number;
   y?: number;
-  vx?: number;
-  vy?: number;
 }
 
 interface GraphLinkDatum {
@@ -260,6 +256,24 @@ export function KnowledgeGraphCanvas({
   const activeLinkColor = isDarkTheme ? "rgba(214, 178, 112, 0.88)" : brandColor;
   const idleLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.34)" : "rgba(71, 85, 105, 0.46)";
   const mutedLinkColor = isDarkTheme ? "rgba(148, 163, 184, 0.22)" : "rgba(71, 85, 105, 0.28)";
+  const handleNodeClick = (node: object) => {
+    const id = String((node as GraphNodeDatum).id || "");
+    if (id) onSelectNode(id);
+  };
+  const handleNodeHover = (node: object | null) => {
+    setHoveredId(node ? String((node as GraphNodeDatum).id || "") : null);
+  };
+  const linkEndpoints = (link: object) => {
+    const l = link as GraphLinkDatum;
+    const s = typeof l.source === "object" ? l.source.id : String(l.source);
+    const t = typeof l.target === "object" ? l.target.id : String(l.target);
+    return { s, t };
+  };
+  const neighborLinkColor = (link: object) => {
+    const { s, t } = linkEndpoints(link);
+    if (!neighbors) return idleLinkColor;
+    return neighbors.has(s) && neighbors.has(t) ? activeLinkColor : mutedLinkColor;
+  };
 
   return (
     <div
@@ -292,25 +306,12 @@ export function KnowledgeGraphCanvas({
                 fg2dRef.current?.zoomToFit?.(220, fitPadding);
               }
             }}
-            onNodeClick={(node) => {
-              const id = String((node as GraphNodeDatum).id || "");
-              if (id) onSelectNode(id);
-            }}
-            onNodeHover={(node) => {
-              setHoveredId(node ? String((node as GraphNodeDatum).id || "") : null);
-            }}
+            onNodeClick={handleNodeClick}
+            onNodeHover={handleNodeHover}
             linkCurvature={0.12}
-            linkColor={(link) => {
-              const l = link as GraphLinkDatum;
-              const s = typeof l.source === "object" ? l.source.id : String(l.source);
-              const t = typeof l.target === "object" ? l.target.id : String(l.target);
-              if (!neighbors) return idleLinkColor;
-              return neighbors.has(s) && neighbors.has(t) ? activeLinkColor : mutedLinkColor;
-            }}
+            linkColor={neighborLinkColor}
             linkWidth={(link) => {
-              const l = link as GraphLinkDatum;
-              const s = typeof l.source === "object" ? l.source.id : String(l.source);
-              const t = typeof l.target === "object" ? l.target.id : String(l.target);
+              const { s, t } = linkEndpoints(link);
               return neighbors && neighbors.has(s) && neighbors.has(t) ? 2 : 1.1;
             }}
             linkDirectionalArrowLength={4.5}
@@ -364,7 +365,6 @@ export function KnowledgeGraphCanvas({
 
               ctx.save();
 
-              // Soft outer selection aura
               if (isSelected || node.id === hoveredId) {
                 ctx.beginPath();
                 ctx.arc(x, y, radius + 6.5 / globalScale, 0, 2 * Math.PI, false);
@@ -373,20 +373,17 @@ export function KnowledgeGraphCanvas({
                 ctx.fill();
               }
 
-              // Soft mastery-tinted fill
               ctx.beginPath();
               ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
               ctx.globalAlpha = isDimmed ? (isHoverSpotlight ? 0.08 : 0.12) : isDarkTheme ? 0.22 : 0.18;
               ctx.fillStyle = ringColor;
               ctx.fill();
 
-              // Crisp mastery outer ring
               ctx.globalAlpha = nodeAlpha;
               ctx.lineWidth = ringWidth / globalScale;
               ctx.strokeStyle = ringColor;
               ctx.stroke();
 
-              // Solid mastery center dot
               ctx.beginPath();
               ctx.arc(x, y, Math.max(1.8 / globalScale, radius * 0.34), 0, 2 * Math.PI, false);
               ctx.globalAlpha = isDimmed ? (isHoverSpotlight ? 0.25 : 0.45) : 0.92;
@@ -485,22 +482,11 @@ export function KnowledgeGraphCanvas({
             return masteryPalette[node.mastery] ?? masteryPalette.introduced;
           }}
           nodeVal={(rawNode) => (rawNode as GraphNodeDatum).val}
-          linkColor={(link) => {
-            const l = link as GraphLinkDatum;
-            const s = typeof l.source === "object" ? l.source.id : String(l.source);
-            const t = typeof l.target === "object" ? l.target.id : String(l.target);
-            if (!neighbors) return idleLinkColor;
-            return neighbors.has(s) && neighbors.has(t) ? activeLinkColor : mutedLinkColor;
-          }}
+          linkColor={neighborLinkColor}
           linkDirectionalArrowLength={3}
           linkDirectionalArrowRelPos={1}
-          onNodeClick={(node) => {
-            const id = String((node as GraphNodeDatum).id || "");
-            if (id) onSelectNode(id);
-          }}
-          onNodeHover={(node) => {
-            setHoveredId(node ? String((node as GraphNodeDatum).id || "") : null);
-          }}
+          onNodeClick={handleNodeClick}
+          onNodeHover={handleNodeHover}
         />
       )}
     </div>

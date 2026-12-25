@@ -132,7 +132,6 @@ export function AddProjectDialog({
   };
 
   return (
-    <>
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
@@ -155,7 +154,6 @@ export function AddProjectDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Path navigation bar */}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -200,7 +198,6 @@ export function AddProjectDialog({
           </Button>
         </form>
 
-        {/* Filter + new folder + hidden toggle */}
         <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
           <div className="relative flex min-w-0 flex-1 items-center">
             <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-dim" />
@@ -280,7 +277,6 @@ export function AddProjectDialog({
           </form>
         )}
 
-        {/* Folder list */}
         <div className="min-h-[220px] max-h-[300px] flex-1 overflow-y-auto px-2 py-2">
           {projectError ? (
             <p className="px-3 py-6 text-center text-[12px] text-danger">{projectError}</p>
@@ -323,7 +319,6 @@ export function AddProjectDialog({
           )}
         </div>
 
-        {/* Seamless footer */}
         <div className="flex items-center justify-between gap-2 border-t border-line bg-panel px-4 py-3">
           <span className="min-w-0 truncate font-mono text-[11px] text-dim">
             {projectPathInput || "~"}
@@ -350,6 +345,5 @@ export function AddProjectDialog({
         </div>
       </DialogContent>
     </Dialog>
-    </>
   );
 }

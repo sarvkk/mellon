@@ -29,11 +29,7 @@ import {
   serializeStudyPack,
   type MellonStudyPack,
 } from "@/lib/study-packs";
-
-interface PackItem extends MellonStudyPack {
-  builtIn?: boolean;
-  installedAt?: string;
-}
+import type { StoredStudyPack as PackItem } from "@/lib/study-packs-store";
 
 export function StudyPacksDialog({
   open,
@@ -286,7 +282,6 @@ export function StudyPacksDialog({
           </div>
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(160px,36%)_minmax(240px,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
-            {/* Quiet pack list */}
             <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/45 p-2 md:border-r md:border-b-0">
               <div className="divide-y divide-line/60">
                 {filtered.map((pack) => {
@@ -349,7 +344,6 @@ export function StudyPacksDialog({
               </div>
             </div>
 
-            {/* Detail column with scrollable body + pinned footer */}
             {selected ? (
               <div className="flex min-h-0 flex-col">
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">

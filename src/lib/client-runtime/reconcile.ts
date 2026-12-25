@@ -20,10 +20,7 @@ export interface TurnEventResult {
   errorMessage?: string;
 }
 
-/**
- * Pure reducer for a single server turn event (delta/tool/thinking/usage/...).
- * Extracted from page.tsx so streaming reconciliation is transport-agnostic.
- */
+/** Pure reducer for a single server turn event. */
 export function reduceTurnEvent(
   turn: HarnessTurn,
   eventName: string,
@@ -93,8 +90,6 @@ export function reduceTurnEvent(
       return { turn: { ...turn, usage: data as UsageSnapshot } };
     case "checkpoint":
       return { turn: { ...turn, checkpoint: data as HarnessTurn["checkpoint"] } };
-    case "session":
-      return { turn };
     case "error": {
       const error = data as { message?: string; interrupted?: boolean } | undefined;
       const message = error?.message || "Agent execution error";

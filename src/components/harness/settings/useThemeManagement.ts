@@ -156,9 +156,6 @@ function readBoolean(key: string, fallback: boolean) {
   }
 }
 
-/**
- * Extracted from SettingsSheet.tsx: theme mode, preset, custom themes, and typography state management.
- */
 export function useThemeManagement() {
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(readTheme);
   const [themePreset, setThemePreset] = React.useState<string>(readPreset);
@@ -246,7 +243,6 @@ export function useThemeManagement() {
   }, []);
   const resolvedDark = themeMode === "system" ? systemDark : themeMode === "dark";
 
-  // Apply theme, preset, and typography settings to DOM
   React.useEffect(() => {
     applyTheme(themeMode, resolvedDark);
     const root = document.documentElement;
@@ -400,7 +396,6 @@ export function useThemeManagement() {
     themePreset,
     setThemePreset,
     customThemes,
-    setCustomThemes,
     createThemeOpen,
     setCreateThemeOpen,
     themeName,

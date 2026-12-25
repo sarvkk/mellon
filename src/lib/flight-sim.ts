@@ -239,9 +239,6 @@ export function resolveWorktreeFile(worktreeRoot: string, relativePath: string):
   return candidate;
 }
 
-/**
- * Detects a sensible local test command for a registered repository.
- */
 export function detectTestCommand(repoPath: string): string {
   const pkgPath = path.join(repoPath, "package.json");
   if (fs.existsSync(pkgPath)) {
@@ -273,8 +270,8 @@ export function detectTestCommand(repoPath: string): string {
 }
 
 /**
- * Parses a command string into argv tokens without invoking a shell when simple,
- * or executes cleanly with bounded output & timeout inside the isolated worktree.
+ * Runs a test command through `/bin/sh -c` or `cmd.exe /c` with bounded output
+ * and timeout inside the isolated worktree.
  */
 export async function runTestCommand(
   worktreePath: string,
@@ -327,8 +324,6 @@ export async function runTestCommand(
     };
   }
 }
-
-/* --------------- Function Extraction & Semantic Fault Injection ------------- */
 
 /**
  * Brace-balanced extractor for top-level / exported JS/TS/Rust/Go/C-like functions
@@ -513,8 +508,7 @@ export function generateSemanticMutations(
       trimmed.startsWith("import ") ||
       trimmed.startsWith("export type ") ||
       trimmed.startsWith("type ") ||
-      trimmed.startsWith("interface ") ||
-      trimmed.includes("=>") && trimmed.startsWith("export type")
+      trimmed.startsWith("interface ")
     ) {
       continue;
     }
@@ -563,8 +557,6 @@ export function buildReconstructionStub(
     summary: `Erased load-bearing body of ${chosen.name}() (lines ${chosen.startLine}–${chosen.endLine}).`,
   };
 }
-
-/* ---------------- Ephemeral Git Worktree Lifecycle (Zero-Leak) ------------- */
 
 function flightWorktreeRoot(flightId: string): string {
   return path.join(os.tmpdir(), "mellon-flights", flightId);
@@ -646,8 +638,6 @@ export async function cleanupIsolatedWorktree(
     // ignore
   }
 }
-
-/* ---------------- Repo Scanning & Git Diff Red-Team Support ---------------- */
 
 const SOURCE_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go)$/i;
 const TEST_OR_SKIP_RE =
@@ -747,8 +737,6 @@ export function parseGitDiffSummary(diffText: string): DiffHunkSummary[] {
   }
   return hunks;
 }
-
-/* --------------------- Flight Session Orchestration ------------------------ */
 
 export async function startFlightSession(input: {
   projectPath: string;

@@ -83,10 +83,6 @@ export class ClientRuntime {
     this.transport = transport;
   }
 
-  get transportKind(): ClientTransport["kind"] {
-    return this.transport.kind;
-  }
-
   setHooks(hooks: ClientRuntimeHooks): void {
     this.hooks = hooks;
   }
@@ -106,7 +102,6 @@ export class ClientRuntime {
       try {
         listener();
       } catch {
-        // ignore subscriber errors
       }
     }
   }
@@ -170,8 +165,6 @@ export class ClientRuntime {
       return { ...prev, [trackId]: nextList };
     });
   }
-
-  /* ------------------------------ persistence ------------------------------ */
 
   private isAnyStreaming(): boolean {
     return Object.values(this.state.turnsByTrack).some((list) =>
@@ -267,8 +260,6 @@ export class ClientRuntime {
       { ...this.lastDraftPayload, expectedRevision: this.draftRevision } as unknown as WorkspaceSnapshotPayload,
     );
   }
-
-  /* ------------------------------- hydration ------------------------------- */
 
   async hydrate(): Promise<void> {
     if (this.hydrateStarted) return;
@@ -415,8 +406,6 @@ export class ClientRuntime {
     );
   }
 
-  /* ----------------------------- turn streaming ----------------------------- */
-
   isTrackActive(trackId: string): boolean {
     return this.activeTurns.has(trackId);
   }
@@ -461,7 +450,6 @@ export class ClientRuntime {
     ctx: TurnExecutionContext,
     frame: { event: string; data: unknown; seq?: number },
     answerAcc: { text: string },
-    entry: ActiveTurnEntry,
   ): { done: boolean; error: boolean } {
     const { event: eventName, data } = frame;
 
@@ -522,7 +510,6 @@ export class ClientRuntime {
     if (errorMessage) {
       this.hooks.onToast?.(errorMessage, "error");
     }
-    void entry;
     return { done, error: Boolean(errorMessage) };
   }
 
@@ -633,7 +620,7 @@ export class ClientRuntime {
         }
 
         flushPending();
-        const result = this.applyTurnFrame(ctx, frame, answerAcc, entry);
+        const result = this.applyTurnFrame(ctx, frame, answerAcc);
         if (result.done) receivedDone = true;
         if (result.error) receivedError = true;
         if (receivedDone || receivedError) {

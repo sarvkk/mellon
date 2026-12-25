@@ -21,10 +21,6 @@ interface UseWorkspaceRuntimeParams {
   preservePromptRef?: React.RefObject<boolean>;
 }
 
-/**
- * Extracted from page.tsx: runtime state binding, workspace profile/projects,
- * agent probing/status, hydration, drafts sync, and runtime hooks.
- */
 export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");
@@ -34,7 +30,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
   const [showCalibration, setShowCalibration] = useRuntimeState(runtime, "showCalibration");
   const [selectedModels, setSelectedModels] = useRuntimeState(runtime, "selectedModels");
   const [selectedEfforts, setSelectedEfforts] = useRuntimeState(runtime, "selectedEfforts");
-  const [pendingPermissions, setPendingPermissions] = useRuntimeState(runtime, "pendingPermissions");
+  const [pendingPermissions] = useRuntimeState(runtime, "pendingPermissions");
 
   const [agentStatuses, setAgentStatuses] = React.useState<AcpBinaryStatus[]>(
     ACP_AGENT_IDS.map((id) => ({id, command: ACP_AGENTS[id].command, installed: false})),
@@ -48,7 +44,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     Partial<Record<AcpAgentId, AcpSessionInfo>>
   >({});
 
-  const activeProjectIdRef = React.useRef<string | null>(null);
   const effectiveCwdRef = React.useRef("");
   const knowledgeGraphRef = React.useRef<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
   const handleUpdateKnowledgeGraphRef = React.useRef<(next: KnowledgeGraphData) => void>(() => {});
@@ -69,7 +64,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     handleUpdateKnowledgeGraph,
     httpProviders,
     handleHttpProviderChange,
-    keybinds,
     handleKeybindsChange,
     projects,
     activeProjectId,
@@ -85,7 +79,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     [projects, activeProjectId],
   );
   const effectiveCwd = activeProject?.path || cwd;
-  activeProjectIdRef.current = activeProject?.id ?? null;
   effectiveCwdRef.current = effectiveCwd;
 
   const agentProbing = useAgentProbing({
@@ -139,7 +132,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
 
   const runtimeHooks = React.useMemo<ClientRuntimeHooks>(
     () => ({
-      getProjectId: () => activeProjectIdRef.current ?? undefined,
       getCwd: () => effectiveCwdRef.current || undefined,
       onAgentSession: (aid, info) => setAgentSessions((prev) => ({...prev, [aid]: info})),
       onAssistantDone: ({trackId, turnId, mode, answer}) => {
@@ -181,7 +173,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     if (hydrated) void runtime.hydrate();
   }, [runtime, runtimeHooks, hydrated]);
 
-  // Ensure previously saved projects from localStorage are registered in the server allowlist.
   const syncedProjectsRef = React.useRef(false);
   React.useEffect(() => {
     if (!hydrated || syncedProjectsRef.current || projects.length === 0) return;
@@ -222,7 +213,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     selectedEfforts,
     setSelectedEfforts,
     pendingPermissions,
-    setPendingPermissions,
   };
 
   const agentState = {
@@ -232,7 +222,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     rechecking,
     probeErrors,
     setProbeErrors,
-    cwd,
     agentSessions,
     setAgentSessions,
     probingAgent,
@@ -259,15 +248,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     workspace,
     runtimeState,
     agentState,
-    learnerProfile,
-    knowledgeGraph,
-    httpProviders,
-    keybinds,
-    projects,
-    activeProjectId,
     activeProject,
     effectiveCwd,
-    hydrated,
   };
 }
 

@@ -93,6 +93,7 @@
   "packageManager": "pnpm@12.16.1",
   "main": "electron/main.cjs",
   "desktopName": "mellon.desktop",
+  "homepage": "https://mellon-site-ten.vercel.app/",
   "repository": {
     "type": "git",
     "url": "https://github.com/sarvkk/mellon.git"

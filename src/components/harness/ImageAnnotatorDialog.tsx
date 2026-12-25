@@ -330,7 +330,6 @@ export function ImageAnnotatorDialog({
     setShapes((prev) => [...prev, last]);
   }, [redoStack]);
 
-  // Keyboard shortcuts for undo/redo/save inside the modal
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -609,7 +608,6 @@ export function ImageAnnotatorDialog({
             className="absolute inset-0 z-0 cursor-zoom-out"
           />
 
-          {/* Floating markup toolbar */}
           <div className="absolute left-1/2 top-4 z-20 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-xl border border-white/10 bg-zinc-950/80 p-1 shadow-2xl backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {TOOLS.map((item) => {
               const Icon = item.icon;
@@ -772,7 +770,6 @@ export function ImageAnnotatorDialog({
             </button>
           </div>
 
-          {/* Centered image stage */}
           <div className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center px-4 pb-24 pt-16">
             {imgError ? (
               <div className="text-center text-sm text-white/60">
@@ -857,7 +854,6 @@ export function ImageAnnotatorDialog({
             )}
           </div>
 
-          {/* Floating note + send */}
           <div className="absolute bottom-4 left-1/2 z-20 flex w-[min(calc(100vw-2rem),560px)] -translate-x-1/2 items-center gap-1 rounded-xl border border-white/10 bg-zinc-950/80 p-1.5 shadow-2xl backdrop-blur-md">
             <input
               type="text"

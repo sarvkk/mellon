@@ -118,18 +118,6 @@ function binaryCandidates(agentId: AcpAgentId): string[] {
     ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
   }
 
-  if (agentId === "grok") {
-    return [
-      ...(configuredCommand ? [configuredCommand] : []),
-      ...(envOverride ? [envOverride] : []),
-      ...t3ToolBinCandidates("grok-build", "grok"),
-      ...t3ToolBinCandidates("grok", "grok"),
-      expandHome("~/.grok/bin/grok"),
-      expandHome("~/.local/bin/grok"),
-      cfg.command,
-    ].filter((candidate, index, arr) => candidate && arr.indexOf(candidate) === index);
-  }
-
   const fallbackPaths =
     agentId === "agy"
       ? ["~/local/bin/agy", "~/.local/bin/agy", ...t3AntigravityCandidates()]

@@ -22,6 +22,7 @@ extensions in `PATHEXT` order.
 | **OpenAI Codex** | `codex-acp` | `npm i -g @zed-industries/codex-acp` | `codex login` | `CODEX_ACP_BIN` |
 | **OpenCode** | `opencode acp` | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | `OPENCODE_BIN` |
 | **GitHub Copilot** | `copilot --acp` | `npm i -g @github/copilot` | `copilot`, then `/login` | `COPILOT_BIN` |
+| **Grok Build** | `@cursor/sdk` (bundled) | Bundled with Mellon — no separate CLI | `GROK_BUILD_API_KEY`, `CURSOR_API_KEY`, or browser sign-in (`POST /api/acp/grok-login`) | `GROK_BUILD_API_KEY` |
 
 ### Custom Agent Registry and Command Overrides
 
@@ -42,8 +43,8 @@ a different base file, set `MELLON_ACP_BASE_CONFIG`.
 }
 ```
 
-Mellon accepts overrides for five CLI agents (`agy`, `claude`, `codex`,
-`opencode`, and `copilot`) and ignores unknown keys. Your settings replace
+Mellon accepts CLI command overrides for the five CLI agents (`agy`, `claude`,
+`codex`, `opencode`, and `copilot`) and ignores unknown keys. Your settings replace
 only the fields you specify. Mellon merges `env` one variable at a time.
 
 You can also edit the command and arguments in **Settings → Agents**

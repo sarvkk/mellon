@@ -1,5 +1,10 @@
-import type { LearningMode } from "@/lib/acp/protocol";
-import type { HttpProviderConfig, HttpProviderId, HttpProviderPreset } from "./types";
+import type { AcpConfigOptionValue, LearningMode } from "@/lib/acp/protocol";
+import type {
+  HttpProviderConfig,
+  HttpProviderId,
+  HttpProviderPreset,
+  HttpTurnHistoryItem,
+} from "./types";
 
 export const HTTP_PROVIDER_PRESETS: HttpProviderPreset[] = [
   {
@@ -100,7 +105,7 @@ export const DEFAULT_HTTP_PROVIDERS: Record<HttpProviderId, HttpProviderConfig> 
 
 export const HTTP_PROVIDERS_STORAGE_KEY = "mellon-http-providers:v1";
 
-/** Persistable provider config with API keys removed (keys live in the OS keychain). */
+/** Persistable provider config with API keys removed. */
 export function stripProviderApiKeys(
   providers: Record<HttpProviderId, HttpProviderConfig>,
 ): Record<HttpProviderId, HttpProviderConfig> {
@@ -196,4 +201,22 @@ export function buildStudySystemPrompt(
   if (extraSystemPrompt?.trim()) parts.push(extraSystemPrompt.trim());
   if (projectContext?.trim()) parts.push(projectContext.trim());
   return parts.join("\n\n");
+}
+
+export function withCustomModel(
+  models: AcpConfigOptionValue[],
+  customModel?: string,
+): AcpConfigOptionValue[] {
+  const value = customModel?.trim();
+  if (!value || models.some((model) => model.value === value)) return models;
+  return [{ value, name: value, description: "Custom model" }, ...models];
+}
+
+export function historyToChatMessages(
+  history: HttpTurnHistoryItem[],
+): Array<{ role: "user" | "assistant"; content: string }> {
+  return history.flatMap((turn) => [
+    { role: "user" as const, content: turn.prompt },
+    ...(turn.answer ? [{ role: "assistant" as const, content: turn.answer }] : []),
+  ]);
 }

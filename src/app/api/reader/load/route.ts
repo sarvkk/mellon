@@ -13,7 +13,7 @@ import {
   splitDocumentIntoSections,
   type ReaderDocument,
 } from "@/lib/mnemonic-reader";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -235,9 +235,6 @@ export async function POST(req: NextRequest) {
     };
     return NextResponse.json({ document: doc });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load source." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to load source.");
   }
 }

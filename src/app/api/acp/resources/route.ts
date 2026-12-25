@@ -1,3 +1,4 @@
+import { serverError } from "@/lib/wire-server";
 import { NextResponse } from "next/server";
 import { getResourceSnapshot } from "@/lib/acp/resources";
 
@@ -10,9 +11,6 @@ export async function GET() {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to read resource usage." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to read resource usage.");
   }
 }

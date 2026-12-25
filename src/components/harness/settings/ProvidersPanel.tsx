@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SettingsPanelContext } from "./settings-types";
+import { StyledSelect } from "./StyledSelect";
 
 export default function ProvidersPanel({ ctx }: { ctx: SettingsPanelContext }) {
-  const { StyledSelect, httpProviders, liveModelsFor, onHttpProviderChange, onProbeHttpProvider, probeErrors, setShowApiKey, setTestingProvider, showApiKey, testingProvider } = ctx;
+  const { httpProviders, liveModelsFor, onHttpProviderChange, onProbeHttpProvider, probeErrors, setShowApiKey, setTestingProvider, showApiKey, testingProvider } = ctx;
   const [keyStatus, setKeyStatus] = React.useState<{
     backend: string;
     providers: Record<HttpProviderId, boolean>;

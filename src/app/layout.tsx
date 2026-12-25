@@ -18,15 +18,16 @@ const ibmPlexMono = IBM_Plex_Mono({
   variable: "--font-geist-mono",
 });
 
+const description =
+  "Mellon turns your coding agent or local model into a tutor for code, papers, and technical concepts.";
+
 export const metadata: Metadata = {
   title: "Mellon",
-  description:
-    "Mellon turns your coding agent or local model into a tutor for code, papers, and technical concepts.",
+  description,
   applicationName: "Mellon",
   openGraph: {
     title: "Mellon",
-    description:
-      "Mellon turns your coding agent or local model into a tutor for code, papers, and technical concepts.",
+    description,
     images: [
       {
         url: "/brand/open-graph.png",

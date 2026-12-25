@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mellon-site-ten.vercel.app/"><img src="https://img.shields.io/badge/website-mellon--site--ten.vercel.app-537008.svg" alt="Website" /></a>
   <a href="https://github.com/sarvkk/mellon/releases"><img src="https://img.shields.io/github/v/release/sarvkk/mellon" alt="GitHub Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node 20+" />
@@ -13,13 +14,14 @@
 
 Mellon is a local-first active learning workbench for understanding technical concepts, research papers, and real codebases. Connect your coding agents (over ACP), local models, or API keys, and Mellon turns them into structured tutors that probe your mental model before giving away full answers.
 
+Visit [mellon-site-ten.vercel.app](https://mellon-site-ten.vercel.app/) for the project website.
+
 > Friction during learning is not what makes studying hard. It is what helps you understand a topic well enough to apply it elsewhere.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/workspace-light.png" />
-    <img src="docs/images/workspace-light.png" width="840" alt="Mellon active learning workspace showing a Crucible session, sidebar tracks across ACP agents, thinking trace, and composer" />
+    <img src="docs/images/workspace-light.png" width="840" alt="Mellon asks why deleting pear breaks a lookup for plum, with a table showing the two keys colliding at slot 4." />
   </picture>
 </p>
 
@@ -31,15 +33,14 @@ Mellon is a local-first active learning workbench for understanding technical co
 - **Knowledge Graph, FSRS v5, & FIRe triage:** Automatically extracts concepts and recall prompts from tutoring turns into an interactive 2D/3D graph (`introduced`, `practiced`, `mastered`, `gap`), schedules reviews with FSRS v5, propagates Fractional Implicit Repetition (FIRe) down `prerequisite` edges, compresses overdue backlogs into guilt-free frontier triage sessions, and requires verified transfer evidence before promoting concepts to `mastered`.
 - **Portable Study Packs & Crucible Scar-Tissue Cards:** Ships 8 built-in Crucible packs (blind and zero-black-box), supports `.mellon-pack.json` import/export, and generates downloadable SVG/PNG Scar-Tissue lineage cards (`v0 → kill trace → vK → canon`).
 - **Split-Pane Mnemonic Reader & AI History Audit:** Study local project files, arXiv HTML papers, web articles, or pasted notes side-by-side with section-anchored `/quiz`, `/feynman`, and `/crucible` checkpoints (with automatic verification on passing checkpoints), or audit exported ChatGPT/Claude `conversations.json` locally to surface recurring blind spots.
-- **Sandboxed Interactive Labs & Menu-Bar Micro-Drills:** Renders locked-down zero-network `mellon-sim` micro-simulations, inline `// TODO(human)` fill-in blocks, and executable `mellon-lab` Crucible referees inside the feed, plus an Electron system-tray 60s Micro-Drill & clipboard Quick Capture popover (`Cmd/Ctrl+Shift+M` and `Cmd/Ctrl+Shift+C`).
-- **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, seven light/dark appearance presets (default **Ocean** light), and custom system or uploaded reading fonts.
+- **Sandboxed Interactive Labs & Menu-Bar Micro-Drills:** Renders locked-down zero-network `mellon-sim` micro-simulations, inline `// TODO(human)` fill-in blocks, and executable `mellon-lab` Crucible referees (JS/TS inside a zero-network iframe sandbox, plus Python 3 via `POST /api/labs/run`) with progressive hint gating (`noHints` delays hints to 3 failed attempts by default), plus an Electron system-tray 60s Micro-Drill & clipboard Quick Capture popover (`Cmd/Ctrl+Shift+M` and `Cmd/Ctrl+Shift+C`).
+- **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, eight light/dark appearance presets (default **Mellon** light), and custom system or uploaded reading fonts.
 - **Desktop app & security boundaries:** Ships as an Electron desktop app (Linux AppImage/deb, macOS dmg/zip, Windows NSIS) with auto-updates, OS keychain / AES-256-GCM secret storage, loopback/origin API guards, and an optional HTTP MCP gateway.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-graph-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/knowledge-graph-light.png" />
-    <img src="docs/images/knowledge-graph-light.png" width="840" alt="Mellon Knowledge Graph showing concept mastery levels, prerequisite links, FSRS memory recall stats, due reviews, and one-click drill actions" />
+    <img src="docs/images/knowledge-graph-light.png" width="840" alt="The knowledge graph connects linear probing to open addressing, tombstones and clustering. The review panel shows two concepts due." />
   </picture>
 </p>
 
@@ -48,19 +49,36 @@ Mellon is a local-first active learning workbench for understanding technical co
 | Category | Runtimes / Providers | Notes |
 | --- | --- | --- |
 | **ACP Coding Agents** | Antigravity (`agy acp`), Claude Code (`claude-agent-acp`), Codex (`codex-acp`), OpenCode (`opencode acp`), GitHub Copilot (`copilot --acp`) | Persistent per-track sessions, live model/effort/mode pickers, approval cards, ACP v2 subagent & background shell chips, WSL support on Windows |
+| **Grok Build (SDK)** | Grok Build (`@cursor/sdk`) | Bundled SDK runtime; authenticate with `GROK_BUILD_API_KEY`, `CURSOR_API_KEY`, or browser sign-in |
 | **Local Models** | Ollama, llama.cpp server, LM Studio, custom loopback endpoint | Loopback-only guard; supports tool calling with automatic fallback |
 | **Hosted APIs** | OpenRouter, OpenAI, Anthropic, custom endpoint | Keys stored server-side in OS keychain or encrypted `~/.mellon/secrets.enc` |
 
 See [Runtimes & Providers](docs/runtimes.md) for install commands, command overrides (`~/.mellon/acp.config.json`), and `.env.local` options.
 
-## Study Skills
+## Study Packs and live labs
+
+Open **Tools → Study &amp; Crucible Packs** to pick a challenge. In Tiled SRAM Attention, the goal is to compute attention without storing the full score matrix.
 
 <p align="center">
-  <img src="public/brand/skill-socratic.png" alt="/explain — Socratic Tutor" width="150" />
-  <img src="public/brand/skill-feynman.png" alt="/feynman — Feynman Teach-Back" width="150" />
-  <img src="public/brand/skill-recall.png" alt="/quiz — Active Recall Drill" width="150" />
-  <img src="public/brand/skill-principles.png" alt="/plan — First-Principles Study" width="150" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/study-packs-dark.png" />
+    <img src="docs/images/study-packs-light.png" width="840" alt="The Tiled SRAM Attention study pack lists allowed operations, memory limits and numerical stability checks." />
+  </picture>
 </p>
+
+<details>
+<summary>See the Python starter code and the checks it needs to pass</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/python-lab-dark.png" />
+    <img src="docs/images/python-lab-light.png" width="840" alt="Mellon’s live Python lab shows the initial tiled attention implementation beside checks for accuracy, memory use and overflow." />
+  </picture>
+</p>
+
+</details>
+
+## Study Skills
 
 Five study skills live in `.agents/skills/` and load automatically for ACP agents running in this workspace:
 
@@ -107,6 +125,7 @@ External MCP clients can call `POST /api/mcp` (JSON-RPC 2.0 over HTTP, read-only
 
 ## Documentation
 
+- [Website](https://mellon-site-ten.vercel.app/) — Live project site (hosted separately on Vercel)
 - [Features](docs/features.md) — Walkthrough, learner profile, study modes, knowledge graph, notes, image annotator, custom fonts, projects, and recovery
 - [Runtimes & Providers](docs/runtimes.md) — ACP CLIs, local/API HTTP providers, built-in tools, WSL, and MCP gateway
 - [Keyboard Shortcuts](docs/shortcuts.md) — Default bindings and custom shortcut rebinding

@@ -4,7 +4,6 @@ import {
   type LiveToolEvent,
   type PersistentAcpRuntime,
 } from "./acp-runtime";
-import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 import type { AcpConfigOptionValue, AcpSessionInfo } from "./protocol";
 
 const OPENCODE_PREFERRED_PREFIXES = [
@@ -24,7 +23,7 @@ function scoreModel(opt: AcpConfigOptionValue, currentValue?: string): number {
 
 /**
  * Curate OpenCode's large model catalog so the active model and primary providers
- * appear first in the PromptBar picker without losing access to the rest.
+ * appear first in the PromptBar picker. The picker list is truncated to 80 models.
  */
 export function normalizeOpenCodeSessionInfo(info: AcpSessionInfo): AcpSessionInfo {
   const configOptions = info.configOptions.map((opt) => {
@@ -62,8 +61,6 @@ export const OPENCODE_HOOKS: AcpProviderHooks = {
   alwaysSetModel: false,
   normalizeToolEvent: normalizeOpenCodeToolEvent,
   normalizeSessionInfo: normalizeOpenCodeSessionInfo,
-  estimateTurnCostUsd: (model, inputTokens, outputTokens) =>
-    defaultEstimateTurnCostUsd("opencode", model, inputTokens, outputTokens),
 };
 
 export function getOpenCodeRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {

@@ -8,7 +8,7 @@ import {
   schemaErrorResponseMessage,
 } from "@/lib/store-schema";
 import { ensureStartupMaintenance, getMellonHome } from "@/lib/backup";
-import { parseJsonBody } from "@/lib/wire-server";
+import { parseJsonBody, serverError } from "@/lib/wire-server";
 import { profilePostRequestSchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
@@ -21,13 +21,11 @@ function profileFile(): string {
 export async function GET() {
   ensureStartupMaintenance();
   try {
-    const raw = await loadVersionedJson<Partial<LearnerProfile>>(profileFile(), "profile");
+    const raw = await loadVersionedJson<Partial<LearnerProfile> & { version?: number }>(profileFile(), "profile");
     if (!raw) {
       return NextResponse.json({ profile: null });
     }
-    const rawProfile = { ...(raw as Partial<LearnerProfile> & { version?: number }) };
-    delete rawProfile.version;
-    const profile = rawProfile;
+    const { version: _version, ...profile } = raw;
     return NextResponse.json({
       profile: {
         ...DEFAULT_LEARNER_PROFILE,
@@ -64,9 +62,6 @@ export async function POST(req: NextRequest) {
     if (schemaMessage) {
       return NextResponse.json({ error: schemaMessage }, { status: 409 });
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save learner profile." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to save learner profile.");
   }
 }

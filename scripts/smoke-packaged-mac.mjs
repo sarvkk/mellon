@@ -11,10 +11,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { runElectronSmoke } from "./run-electron-smoke.mjs";
 
 const root = process.cwd();
-const timeoutMs = Number(process.env.MELLON_SMOKE_TIMEOUT_MS) || 90_000;
 
 function parseAppArg(argv) {
   const idx = argv.indexOf("--app");
@@ -53,7 +53,7 @@ function verifySignature(appPath) {
   });
 }
 
-function launchReadOnlyBundle(appPath) {
+async function launchReadOnlyBundle(appPath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-mac-smoke-"));
   const readonlyApp = path.join(tempRoot, "Mellon.app");
   const userDataDir = path.join(tempRoot, "user-data");
@@ -85,63 +85,14 @@ function launchReadOnlyBundle(appPath) {
       throw new Error(`Executable not found inside bundle: ${binary}`);
     }
 
-    return new Promise((resolve, reject) => {
-      const child = spawn(binary, [`--user-data-dir=${userDataDir}`], {
-        cwd: tempRoot,
-        env: {
-          ...process.env,
-          // When the smoke test is spawned from Electron (T3 Code, VS Code,
-          // etc.), ELECTRON_RUN_AS_NODE makes the app binary behave like Node
-          // and reject Electron flags such as --user-data-dir.
-          ELECTRON_RUN_AS_NODE: undefined,
-          MELLON_HOME: mellonHome,
-          MELLON_SMOKE_TEST: "1",
-          MELLON_SMOKE_HOLD_MS: process.env.MELLON_SMOKE_HOLD_MS || "800",
-          ELECTRON_ENABLE_LOGGING: "0",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-
-      let output = "";
-      let ready = false;
-      const onData = (chunk) => {
-        const text = chunk.toString("utf8");
-        output += text;
-        if (text.includes("[mellon-smoke] window-ready")) ready = true;
-        if (output.length > 40_000) output = output.slice(-40_000);
-      };
-      child.stdout.on("data", onData);
-      child.stderr.on("data", onData);
-
-      const timer = setTimeout(() => {
-        output += "\n[smoke:mac] timed out — killing Mellon.app\n";
-        child.kill("SIGKILL");
-      }, timeoutMs);
-
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        cleanup();
-        reject(err);
-      });
-
-      child.on("exit", (code, signal) => {
-        clearTimeout(timer);
-        cleanup();
-        if (ready && code === 0) {
-          resolve();
-          return;
-        }
-        const tail = output.trim().split("\n").slice(-35).join("\n");
-        reject(
-          new Error(
-            `Packaged macOS smoke failed (code=${code}, signal=${signal}, ready=${ready}).\n${tail}`,
-          ),
-        );
-      });
+    await runElectronSmoke(binary, [`--user-data-dir=${userDataDir}`], {
+      cwd: tempRoot,
+      label: "Packaged macOS",
+      // A parent Electron process can otherwise force the packaged binary into Node mode.
+      env: { ELECTRON_RUN_AS_NODE: undefined, MELLON_HOME: mellonHome },
     });
-  } catch (err) {
+  } finally {
     cleanup();
-    throw err;
   }
 }
 

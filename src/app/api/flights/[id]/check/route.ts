@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { checkFlightRepair, getFlightRecord } from "@/lib/flight-sim";
-import { isAllowedProjectPath } from "@/lib/project-registry";
+import { checkFlightRepair } from "@/lib/flight-sim";
+import { lookupFlight } from "../../access";
 import {
   mergeConceptsIntoGraph,
   slugifyConceptId,
@@ -12,7 +12,7 @@ import {
   loadKnowledgeGraphFromStore,
   saveKnowledgeGraphToStore,
 } from "@/lib/knowledge-graph-store";
-import { parseJsonText } from "@/lib/wire-server";
+import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,13 +28,9 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const existing = getFlightRecord(id);
-  if (!existing) {
-    return NextResponse.json({ error: "Flight session not found." }, { status: 404 });
-  }
-  if (!isAllowedProjectPath(existing.projectPath)) {
-    return NextResponse.json({ error: "Flight project is no longer registered." }, { status: 403 });
-  }
+  const flight = lookupFlight(id);
+  if (!flight.ok) return flight.response;
+  const existing = flight.data;
 
   const parsed = parseJsonText(await req.text(), checkFlightSchema);
   if (!parsed.ok) return parsed.response;
@@ -50,7 +46,6 @@ export async function POST(
     let updatedGraph: KnowledgeGraphData | undefined;
     let knockedOutIds: string[] = [];
 
-    // On real test-suite pass, record compiler-verified transfer mastery in SQLite!
     if (result.passed) {
       const conceptId = slugifyConceptId(result.session.conceptLabel);
       const current = await loadKnowledgeGraphFromStore();
@@ -95,9 +90,6 @@ export async function POST(
       graph: updatedGraph,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to run flight check." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to run flight check.");
   }
 }

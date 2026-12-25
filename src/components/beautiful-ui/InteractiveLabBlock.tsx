@@ -323,10 +323,7 @@ export function CrucibleRefereeLab({
 
   const passedCount = results.filter((r) => r.passed).length;
   const allPassed = results.length > 0 && passedCount === results.length;
-  const hintState = React.useMemo(
-    () => getLabHintState(spec, failedAttempts),
-    [spec, failedAttempts],
-  );
+  const hintState = getLabHintState(spec, failedAttempts);
   const revealedHints = hintState.availableHints.slice(0, revealedHintCount);
   const hasMoreHints = revealedHintCount < hintState.availableHints.length;
 

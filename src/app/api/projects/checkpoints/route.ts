@@ -5,7 +5,7 @@ import {
   isGitRepository,
   listWorkspaceCheckpoints,
 } from "@/lib/checkpoints";
-import { parseJsonBody, parseQuery } from "@/lib/wire-server";
+import { parseJsonBody, parseQuery, serverError } from "@/lib/wire-server";
 import {
   checkpointCreateRequestSchema,
   projectCheckpointsQuerySchema,
@@ -30,10 +30,7 @@ export async function GET(req: NextRequest) {
     const checkpoints = await listWorkspaceCheckpoints(projectPath, limit);
     return NextResponse.json({ isGitRepo: true, checkpoints });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to list checkpoints." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to list checkpoints.");
   }
 }
 
@@ -58,9 +55,6 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ checkpoint });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to create checkpoint." },
-      { status: 500 },
-    );
+    return serverError(err, "Failed to create checkpoint.");
   }
 }

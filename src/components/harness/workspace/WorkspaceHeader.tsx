@@ -23,6 +23,7 @@ import {
   useMacTrafficLightInset,
 } from "./DesktopWindowControls";
 import type { WorkspaceShellContext } from "./workspace-types";
+import { contextUsagePct } from "./useWorkspaceDerived";
 
 const MENU_ROW_CLASS =
   "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none";
@@ -83,31 +84,11 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     return count;
   }, [sessions]);
 
-  const contextPct =
-    trackUsage && trackUsage.contextLimit > 0 && trackUsage.contextUsed > 0
-      ? Math.min(100, Math.round((trackUsage.contextUsed / trackUsage.contextLimit) * 100))
-      : 0;
+  const contextPct = contextUsagePct(trackUsage);
   const dueTargetCount = triagePlan?.targets.length ?? 0;
 
   const { isDesktop } = useDesktopPlatform();
   const reserveTrafficLights = useMacTrafficLightInset();
-
-  const hasPracticeTools =
-    Boolean(setMicroDrillOpen) ||
-    Boolean(setFlightSimOpen && activeProject) ||
-    Boolean(setPacksOpen);
-  const hasDesktopSecondaryTools =
-    Boolean(hasTurns && setNotesOpen) ||
-    Boolean(hasTurns && setScarCardOpen) ||
-    Boolean(setAuditOpen) ||
-    snoozedCount > 0;
-  const hasSecondaryTools = Boolean(setReaderOpen) || hasDesktopSecondaryTools;
-  const hasToolsMenu = hasPracticeTools || hasSecondaryTools;
-
-  const hasTrailingActions =
-    (hasTurns && Boolean(trackUsage) && contextPct > 0) ||
-    Boolean(setReaderOpen) ||
-    hasToolsMenu;
 
   return (
     <header
@@ -143,7 +124,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
         {hasTurns && trackUsage && contextPct > 0 && (
           <button
             type="button"
-            onClick={() => setUsageOpen?.(true)}
+            onClick={() => setUsageOpen(true)}
             title={`Context window: ${formatTokens(trackUsage.contextUsed)} / ${formatTokens(trackUsage.contextLimit)} (${contextPct}%)`}
             className="hidden h-7 items-center gap-1.5 rounded-md px-2 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink md:inline-flex"
           >
@@ -163,216 +144,193 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
           </button>
         )}
 
-        {setReaderOpen && (
-          <button
-            type="button"
-            onClick={() => setReaderOpen(!readerOpen)}
-            aria-label="Toggle split-pane mnemonic reader"
-            aria-pressed={Boolean(readerOpen)}
-            title="Split-pane Mnemonic Reader"
+        <button
+          type="button"
+          onClick={() => setReaderOpen(!readerOpen)}
+          aria-label="Toggle split-pane mnemonic reader"
+          aria-pressed={Boolean(readerOpen)}
+          title="Split-pane Mnemonic Reader"
+          className={cn(
+            "hidden h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors sm:inline-flex",
+            readerOpen
+              ? "border-brand/50 bg-brand-soft font-medium text-ink"
+              : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
+          )}
+        >
+          <BookOpenText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="hidden md:inline">Reader</span>
+        </button>
+
+        <Popover.Root open={toolsOpen} onOpenChange={setToolsOpen}>
+          <Popover.Trigger
+            title={dueTargetCount > 0 ? `Study tools (${dueTargetCount} due)` : "Study tools (Drill, Flight Sim, Packs, Notes)"}
             className={cn(
-              "hidden h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors sm:inline-flex",
-              readerOpen
-                ? "border-brand/50 bg-brand-soft font-medium text-ink"
+              "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors",
+              toolsOpen
+                ? "border-line-strong bg-panel-2 text-ink"
                 : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
             )}
           >
-            <BookOpenText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="hidden md:inline">Reader</span>
-          </button>
-        )}
-
-        {hasToolsMenu && (
-          <Popover.Root open={toolsOpen} onOpenChange={setToolsOpen}>
-            <Popover.Trigger
-              title={dueTargetCount > 0 ? `Study tools (${dueTargetCount} due)` : "Study tools (Drill, Flight Sim, Packs, Notes)"}
-              className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors",
-                toolsOpen
-                  ? "border-line-strong bg-panel-2 text-ink"
-                  : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
-              )}
-            >
-              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="sr-only">Study </span>
-              <span className="sr-only sm:not-sr-only">Tools</span>
-              {dueTargetCount > 0 && (
-                <span className="rounded-full bg-brand-soft px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-brand">
-                  {dueTargetCount}
-                </span>
-              )}
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
-                <Popover.Popup className="w-64 rounded-xl border border-line bg-panel p-1.5 text-ink shadow-lg outline-none">
-                  {hasPracticeTools && (
-                    <div className="space-y-0.5">
-                      <p className="px-2.5 pt-1 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
-                        Practice
-                      </p>
-                      {setMicroDrillOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setMicroDrillOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <Brain className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">60s Drill &amp; Capture</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            {dueTargetCount > 0 && (
-                              <span className="rounded-full bg-brand-soft px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-brand">
-                                {dueTargetCount}
-                              </span>
-                            )}
-                            <kbd className="font-mono text-[10px] text-dim">⌘⇧M</kbd>
-                          </span>
-                        </button>
+            <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="sr-only">Study </span>
+            <span className="sr-only sm:not-sr-only">Tools</span>
+            {dueTargetCount > 0 && (
+              <span className="rounded-full bg-brand-soft px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-brand">
+                {dueTargetCount}
+              </span>
+            )}
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
+              <Popover.Popup className="w-64 rounded-xl border border-line bg-panel p-1.5 text-ink shadow-lg outline-none">
+                <div className="space-y-0.5">
+                  <p className="px-2.5 pt-1 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
+                    Practice
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setMicroDrillOpen(true);
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <Brain className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                      <span className="truncate">60s Drill &amp; Capture</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {dueTargetCount > 0 && (
+                        <span className="rounded-full bg-brand-soft px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-brand">
+                          {dueTargetCount}
+                        </span>
                       )}
-                      {setFlightSimOpen && activeProject && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setFlightSimOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Flight Simulator</span>
-                          </span>
-                          <span className="truncate font-mono text-[10px] text-dim">
-                            {activeProject.name}
-                          </span>
-                        </button>
-                      )}
-                      {setPacksOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setPacksOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <Package className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Study &amp; Crucible Packs</span>
-                          </span>
-                        </button>
-                      )}
-                    </div>
+                      <kbd className="font-mono text-[10px] text-dim">⌘⇧M</kbd>
+                    </span>
+                  </button>
+                  {activeProject && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setFlightSimOpen(true);
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                        <span className="truncate">Flight Simulator</span>
+                      </span>
+                      <span className="truncate font-mono text-[10px] text-dim">
+                        {activeProject.name}
+                      </span>
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setPacksOpen(true);
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <Package className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                      <span className="truncate">Study &amp; Crucible Packs</span>
+                    </span>
+                  </button>
+                </div>
 
-                  {hasPracticeTools && hasSecondaryTools && (
-                    <div
-                      className={cn(
-                        "my-1.5 border-t border-line",
-                        !hasDesktopSecondaryTools && "sm:hidden",
-                      )}
-                    />
+                <div className="my-1.5 border-t border-line" />
+
+                <div className="space-y-0.5">
+                  <p className="px-2.5 pt-0.5 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
+                    Track &amp; Review
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setReaderOpen(!readerOpen);
+                    }}
+                    className={cn(MENU_ROW_CLASS, "sm:hidden")}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <BookOpenText className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                      <span className="truncate">Mnemonic Reader</span>
+                    </span>
+                    {readerOpen && (
+                      <span className="font-mono text-[10px] text-brand">on</span>
+                    )}
+                  </button>
+                  {hasTurns && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setNotesOpen(true);
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                        <span className="truncate">Study Notes</span>
+                      </span>
+                    </button>
                   )}
-
-                  {hasSecondaryTools && (
-                    <div className={cn("space-y-0.5", !hasDesktopSecondaryTools && "sm:hidden")}>
-                      <p className="px-2.5 pt-0.5 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
-                        Track &amp; Review
-                      </p>
-                      {setReaderOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setReaderOpen(!readerOpen);
-                          }}
-                          className={cn(MENU_ROW_CLASS, "sm:hidden")}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <BookOpenText className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Mnemonic Reader</span>
-                          </span>
-                          {readerOpen && (
-                            <span className="font-mono text-[10px] text-brand">on</span>
-                          )}
-                        </button>
-                      )}
-                      {hasTurns && setNotesOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setNotesOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <BookOpen className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Study Notes</span>
-                          </span>
-                        </button>
-                      )}
-                      {hasTurns && setScarCardOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setScarCardOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <Flame className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Scar-Tissue Card</span>
-                          </span>
-                        </button>
-                      )}
-                      {setAuditOpen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setAuditOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <History className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">AI History Audit</span>
-                          </span>
-                        </button>
-                      )}
-                      {snoozedCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setToolsOpen(false);
-                            setSnoozedOpen(true);
-                          }}
-                          className={MENU_ROW_CLASS}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <Clock3 className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                            <span className="truncate">Snoozed Tracks</span>
-                          </span>
-                          <span className="font-mono text-[10.5px] tabular-nums text-dim">
-                            {snoozedCount}
-                          </span>
-                        </button>
-                      )}
-                    </div>
+                  {hasTurns && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setScarCardOpen(true);
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <Flame className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                        <span className="truncate">Scar-Tissue Card</span>
+                      </span>
+                    </button>
                   )}
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
-        )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setAuditOpen(true);
+                    }}
+                    className={MENU_ROW_CLASS}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <History className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                      <span className="truncate">AI History Audit</span>
+                    </span>
+                  </button>
+                  {snoozedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setSnoozedOpen(true);
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <Clock3 className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
+                        <span className="truncate">Snoozed Tracks</span>
+                      </span>
+                      <span className="font-mono text-[10.5px] tabular-nums text-dim">
+                        {snoozedCount}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
 
-        <DesktopWindowControls hasLeadingActions={hasTrailingActions} />
+        <DesktopWindowControls hasLeadingActions />
       </div>
     </header>
   );

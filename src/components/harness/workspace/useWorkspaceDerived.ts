@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  effortConfigFor, modelConfigFor,
   ACP_AGENTS,
   DEFAULT_EFFORT_OPTIONS,
   DEFAULT_MODELS_BY_AGENT,
@@ -37,14 +38,9 @@ export const STARTER_TOPICS = [
   },
 ];
 
-export function modelConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find((c) => c.id === "model" || c.category === "model");
-}
-
-export function effortConfigFor(info?: AcpSessionInfo) {
-  return info?.configOptions.find(
-    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-  );
+export function contextUsagePct(trackUsage?: { contextUsed: number; contextLimit: number } | null) {
+  if (!trackUsage || trackUsage.contextLimit <= 0 || trackUsage.contextUsed <= 0) return 0;
+  return Math.min(100, Math.round((trackUsage.contextUsed / trackUsage.contextLimit) * 100));
 }
 
 interface UseWorkspaceDerivedParams {
@@ -66,9 +62,6 @@ interface UseWorkspaceDerivedParams {
 
 const EMPTY_WIRE_EVENTS: HarnessTurn["rawWireEvents"] = [];
 
-/**
- * Extracted from page.tsx: turn/model/effort derivations and runtime header status.
- */
 export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
   const {
     agentId,
@@ -180,7 +173,6 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     allWireEvents,
     dueReviewConcepts,
     triagePlan,
-    activeModelConfig,
     liveModels,
     activeModels,
     activeModel,
@@ -191,7 +183,6 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     trackUsage,
     activeStatus,
     installedRuntimes,
-    activeProbeError,
     needsInstall,
     needsAuth,
   };

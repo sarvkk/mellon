@@ -175,8 +175,6 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     setSnoozedOpen,
     setUsageOpen,
     settingsOpen,
-    initialSettingsSection,
-    onSettingsOpenChange,
     setupOpen,
     snoozedOpen,
     turns,
@@ -519,8 +517,6 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           open={usageOpen}
           onOpenChange={setUsageOpen}
           turnsByTrack={turnsByTrack}
-          activeTrackId={activeSessionId}
-          agentStatuses={agentStatuses}
           onRefresh={handleRecheck}
         />
       )}
@@ -528,8 +524,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
       {settingsOpen && (
         <SettingsSheet
           open={settingsOpen}
-          onOpenChange={onSettingsOpenChange}
-          initialSection={initialSettingsSection}
+          onOpenChange={setSettingsOpen}
           agentStatuses={agentStatuses}
           probeErrors={probeErrors}
           handleRecheck={handleRecheck}

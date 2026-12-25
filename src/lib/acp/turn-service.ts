@@ -8,6 +8,7 @@ import {
   type LearningMode,
   type UsageSnapshot,
   type AcpAttachment,
+  TEXT_ATTACHMENT_NAME_RE,
 } from "@/lib/acp/protocol";
 import {
   DEFAULT_HTTP_PROVIDERS,
@@ -430,7 +431,7 @@ export async function openAcpTurn(
       const isPdf = item.mimeType === "application/pdf";
       const isText =
         item.mimeType.startsWith("text/") ||
-        /\.(txt|md|markdown|json|csv|yaml|yml|xml|html|css|js|jsx|ts|tsx|py|go|rs|java|c|cpp|h|sql)$/i.test(item.name);
+        TEXT_ATTACHMENT_NAME_RE.test(item.name);
       if (!isImage && !isPdf && !isText) continue;
       const bytes = Math.ceil(item.data.length * 0.75);
       const limit = isPdf ? 8 * 1024 * 1024 : isImage ? 5 * 1024 * 1024 : 2 * 1024 * 1024;

@@ -93,6 +93,10 @@ export function KnowledgeGraphDialog({
 }) {
   const [scope, setScope] = React.useState<"track" | "all">(initialScope);
   const [viewMode, setViewMode] = React.useState<"2d" | "3d" | "queue">("2d");
+  const startConceptPractice = (mode: LearningMode, prompt: string) => {
+    onOpenChange(false);
+    onStudyConcept(mode, prompt);
+  };
   const [graphView, setGraphView] = React.useState<"all" | "neighborhood">("all");
   const [masteryFilter, setMasteryFilter] = React.useState<"all" | "due" | MasteryLevel>("all");
   const [query, setQuery] = React.useState("");
@@ -377,7 +381,6 @@ export function KnowledgeGraphDialog({
         className="flex h-[min(760px,88vh)] max-w-[1080px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[1080px]"
       >
         <DialogHeader className="shrink-0 border-b border-line px-5 py-3 pr-12">
-          {/* Row 1: Title + primary mode & scope switches */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
@@ -446,53 +449,33 @@ export function KnowledgeGraphDialog({
               )}
 
               <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  aria-pressed={viewMode === "2d"}
-                  onClick={() => setViewMode("2d")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors",
-                    viewMode === "2d"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <Layers className="h-3 w-3" aria-hidden />
-                  2D
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={viewMode === "3d"}
-                  onClick={() => setViewMode("3d")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors",
-                    viewMode === "3d"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <Box className="h-3 w-3" aria-hidden />
-                  3D
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={viewMode === "queue"}
-                  onClick={() => setViewMode("queue")}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors",
-                    viewMode === "queue"
-                      ? "bg-panel-2 font-medium text-ink"
-                      : "text-dim hover:text-ink",
-                  )}
-                >
-                  <ListChecks className="h-3 w-3" aria-hidden />
-                  Study queue
-                </button>
+                {(
+                  [
+                    { id: "2d", label: "2D", Icon: Layers },
+                    { id: "3d", label: "3D", Icon: Box },
+                    { id: "queue", label: "Study queue", Icon: ListChecks },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={viewMode === id}
+                    onClick={() => setViewMode(id)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors",
+                      viewMode === id
+                        ? "bg-panel-2 font-medium text-ink"
+                        : "text-dim hover:text-ink",
+                    )}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden />
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Row 2: Mastery filters + Neighborhood toggle + Search + Add */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
               {(["all", ...(counts.due > 0 ? (["due"] as const) : []), ...MASTERY_ORDER] as const).map(
@@ -746,13 +729,12 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="outline"
-                            onClick={() => {
-                              onOpenChange(false);
-                              onStudyConcept(
+                            onClick={() =>
+                              startConceptPractice(
                                 "quiz",
                                 `/quiz Test my understanding of ${node.label} with a prediction and transfer question.`,
-                              );
-                            }}
+                              )
+                            }
                           >
                             Quiz
                           </Button>
@@ -760,13 +742,12 @@ export function KnowledgeGraphDialog({
                             type="button"
                             size="xs"
                             variant="ghost"
-                            onClick={() => {
-                              onOpenChange(false);
-                              onStudyConcept(
+                            onClick={() =>
+                              startConceptPractice(
                                 "feynman",
                                 `/feynman Let me explain ${node.label} in plain words and probe my mental model.`,
-                              );
-                            }}
+                              )
+                            }
                           >
                             Teach-back
                           </Button>
@@ -812,7 +793,6 @@ export function KnowledgeGraphDialog({
             )}
           </div>
 
-          {/* Inspector panel: scrollable details + pinned Practice footer */}
           <aside className="flex min-h-0 flex-col bg-panel-2/25">
             {selectedNode ? (
               <>
@@ -931,7 +911,6 @@ export function KnowledgeGraphDialog({
                     );
                   })()}
 
-                  {/* Compact single-row mastery segmented control */}
                   <div className="space-y-1">
                     <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-dim">
                       Mastery
@@ -1051,9 +1030,14 @@ export function KnowledgeGraphDialog({
                             <p className="px-2 py-1 text-[11px] text-dim">No linked concepts yet.</p>
                           ) : (
                             <>
-                              {selectedLinks.incoming.map(({ node, relation }) => (
+                              {(
+                                [
+                                  ...selectedLinks.incoming.map((link) => ({ ...link, dir: "in" as const })),
+                                  ...selectedLinks.outgoing.map((link) => ({ ...link, dir: "out" as const })),
+                                ]
+                              ).map(({ node, relation, dir }) => (
                                 <button
-                                  key={`in-${node.id}-${relation}`}
+                                  key={`${dir}-${node.id}-${relation}`}
                                   type="button"
                                   onClick={() => setSelectedId(node.id)}
                                   className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-ink/[0.045]"
@@ -1066,26 +1050,9 @@ export function KnowledgeGraphDialog({
                                     <span className="truncate">{node.label}</span>
                                   </span>
                                   <span className="shrink-0 font-mono text-[10px] text-dim">
-                                    {relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →
-                                  </span>
-                                </button>
-                              ))}
-                              {selectedLinks.outgoing.map(({ node, relation }) => (
-                                <button
-                                  key={`out-${node.id}-${relation}`}
-                                  type="button"
-                                  onClick={() => setSelectedId(node.id)}
-                                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-ink/[0.045]"
-                                >
-                                  <span className="flex min-w-0 items-center gap-1.5">
-                                    <span
-                                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                                      style={{ backgroundColor: MASTERY_COLOR_VARS[node.mastery] }}
-                                    />
-                                    <span className="truncate">{node.label}</span>
-                                  </span>
-                                  <span className="shrink-0 font-mono text-[10px] text-dim">
-                                    → {relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}
+                                    {dir === "in"
+                                      ? `${relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →`
+                                      : `→ ${relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}`}
                                   </span>
                                 </button>
                               ))}
@@ -1151,19 +1118,17 @@ export function KnowledgeGraphDialog({
                   </div>
                 </div>
 
-                {/* Pinned Practice footer — always visible without scrolling */}
                 <div className="shrink-0 space-y-1.5 border-t border-line bg-panel p-3">
                   <Button
                     type="button"
                     size="sm"
                     variant="accent"
-                    onClick={() => {
-                      onOpenChange(false);
-                      onStudyConcept(
+                    onClick={() =>
+                      startConceptPractice(
                         "quiz",
                         `/quiz Test my understanding of ${selectedNode.label} with a prediction and transfer question.`,
-                      );
-                    }}
+                      )
+                    }
                     className="w-full text-xs"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden />
@@ -1174,13 +1139,12 @@ export function KnowledgeGraphDialog({
                       type="button"
                       size="xs"
                       variant="outline"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onStudyConcept(
+                      onClick={() =>
+                        startConceptPractice(
                           "feynman",
                           `/feynman Let me explain ${selectedNode.label} in plain words and probe my mental model.`,
-                        );
-                      }}
+                        )
+                      }
                       className="w-full text-[11px]"
                     >
                       <MessagesSquare className="h-3 w-3" aria-hidden />

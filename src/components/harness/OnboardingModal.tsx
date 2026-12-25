@@ -188,7 +188,6 @@ export function OnboardingModal({
         showCloseButton
         className="flex max-h-[min(780px,90vh)] w-[calc(100vw-2rem)] max-w-[780px] flex-col gap-0 overflow-hidden rounded-xl border border-line bg-panel p-0 text-ink sm:max-w-[780px]"
       >
-        {/* Header + Clickable Section Tabs */}
         <DialogHeader className="shrink-0 gap-3 border-b border-line bg-panel-2/35 px-6 pt-5 pb-3.5">
           <div className="pr-8">
             <DialogTitle className="text-[16px] font-semibold tracking-tight text-ink">
@@ -223,7 +222,6 @@ export function OnboardingModal({
           </nav>
         </DialogHeader>
 
-        {/* Scrollable Body */}
         <div className="min-h-[360px] flex-1 overflow-y-auto px-6 py-5">
           {step === 0 && (
             <div className="space-y-4">
