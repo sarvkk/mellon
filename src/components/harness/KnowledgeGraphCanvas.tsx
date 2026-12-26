@@ -279,16 +279,6 @@ export function KnowledgeGraphCanvas({
     <div
       ref={containerRef}
       className="relative h-full w-full overflow-hidden bg-canvas"
-      style={
-        mode === "2d"
-          ? {
-              backgroundImage: isDarkTheme
-                ? "radial-gradient(circle, rgba(255,255,255,0.065) 1px, transparent 1px)"
-                : "radial-gradient(circle, rgba(15,23,42,0.075) 1px, transparent 1px)",
-              backgroundSize: "24px 24px",
-            }
-          : undefined
-      }
     >
       {mode === "2d" ? (
         <>

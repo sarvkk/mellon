@@ -596,3 +596,42 @@ test("ACP MCP servers are opt-in and require the agent HTTP capability", async (
     MELLON_ACP_MCP_URL: "http://example.org/mcp",
   }), /HTTPS or loopback/);
 });
+
+test("failed workspace loads keep writes disabled and allow retry", async () => {
+  const transport = new FakeTransport();
+  const runtime = createClientRuntime(transport);
+  const errors: Array<string | null> = [];
+  runtime.setHooks({ onLoadError: message => errors.push(message) });
+  const load = transport.loadWorkspace.bind(transport);
+  transport.loadWorkspace = async () => { throw new Error("Connection lost"); };
+  await runtime.hydrate();
+  assert.equal(runtime.getState().serverHydrated, false);
+  runtime.retrySave("workspace");
+  assert.deepEqual(transport.saved, []);
+  transport.loadWorkspace = load;
+  transport.workspace = { revision: "original" };
+  await runtime.hydrate();
+  assert.equal(runtime.getState().serverHydrated, true);
+  assert.deepEqual(errors, ["Connection lost", null]);
+  runtime.dispose();
+});
+
+test("save retry retains the server revision and unsaved text", async () => {
+  const transport = new FakeTransport();
+  transport.workspace = { revision: "existing" };
+  const runtime = createClientRuntime(transport);
+  await runtime.hydrate();
+  runtime.saveDraftsNow({ drafts: [], draftsByTrack: {}, composerDraft: "unfinished" });
+  const save = transport.saveWorkspace.bind(transport);
+  transport.saveWorkspace = async () => { throw new Error("Unable to save"); };
+  const once = () => new Promise<string | null>(resolve => {
+    runtime.setHooks({ onSaveStatus: (scope, error) => { if (scope === "workspace") resolve(error); } });
+    runtime.retrySave("workspace");
+  });
+  assert.equal(await once(), "Unable to save");
+  assert.equal(runtime.recoverySnapshot().composerDraft, "unfinished");
+  transport.saveWorkspace = save;
+  assert.equal(await once(), null);
+  assert.equal(transport.saved.at(-1)?.expectedRevision, "existing");
+  runtime.dispose();
+});

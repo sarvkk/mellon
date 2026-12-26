@@ -87,14 +87,15 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
       const modes: LearningMode[] = ["explain", "plan", "feynman", "quiz"];
       return learnerProfile.focusTopics.slice(0, 4).map((topic, idx) => {
         const mode = idx === 0 ? learnerProfile.defaultMode : modes[idx % modes.length];
-        const prompt =
-          mode === "plan"
-            ? `/plan Build a 4-step first-principles study roadmap for ${topic}`
-            : mode === "feynman"
-              ? `/feynman Ask me to explain a core concept in ${topic} in plain words and probe my gaps`
-              : mode === "quiz"
-                ? `/quiz Give me a prediction and transfer drill on ${topic}`
-                : `/explain Start a Socratic session on the most important mental model in ${topic}`;
+        const instructions: Record<LearningMode, string> = {
+          plan: "Build a four-step study plan for",
+          feynman: "Ask me to explain a core concept and probe my gaps in",
+          quiz: "Give me a prediction and transfer drill on",
+          code: "Help me write and test a minimal example of",
+          crucible: "Challenge me to design a solution from first principles for",
+          explain: "Start a Socratic session on the key idea in",
+        };
+        const prompt = "/" + mode + " " + instructions[mode] + " " + topic;
         return {title: topic, prompt, mode, basis: "profile" as const};
       });
     }

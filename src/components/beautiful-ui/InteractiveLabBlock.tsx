@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Code2,
   Copy,
-  Flame,
   Lightbulb,
   Play,
   RotateCcw,
@@ -279,6 +278,8 @@ function LabEditor({ code, python, onChange, onRun }: {
   );
 }
 
+export const LabTurnContext = React.createContext<string | null>(null);
+
 type LabProps = {
   spec: CrucibleLabSpec;
   labId?: string;
@@ -288,7 +289,10 @@ type LabProps = {
 
 export function CrucibleRefereeLab(props: LabProps) {
   const { spec, labId, projectPath } = props;
-  const draftKey = labId || `${spec.language}:${spec.title}`;
+  const turnId = React.useContext(LabTurnContext);
+  const draftKey = JSON.stringify(labId
+    ? ["pack", projectPath ?? null, labId, spec.language]
+    : ["inline", turnId, spec.language, spec.title]);
   const key = JSON.stringify([draftKey, projectPath, spec.language, spec.starterCode, spec.harnessCode]);
   return <LabSession key={key} {...props} draftKey={draftKey} />;
 }
@@ -296,6 +300,7 @@ export function CrucibleRefereeLab(props: LabProps) {
 function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & { draftKey: string }) {
   const [draft, setDraft] = React.useState<LabDraftState | null>(null);
   const [saved, setSaved] = React.useState<LabDraftState | null>(null);
+  const [legacyDraft, setLegacyDraft] = React.useState<LabDraftState | null>(null);
   const [restored, setRestored] = React.useState<LabDraftState | null>(null);
   const initial = React.useMemo(() => ({
     code: spec.starterCode,
@@ -334,6 +339,9 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
       setRestored(stored);
       setDraft(stored);
       setSaved(stored);
+    } else {
+      // Old drafts had no project identity. Only import after an explicit choice.
+      setLegacyDraft(loadLabDraft(spec.language + ":" + spec.title));
     }
     const flush = () => {
       if (pending.current) saveLabDraft(draftKey, pending.current);
@@ -343,7 +351,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [draftKey]);
+  }, [draftKey, spec.language, spec.title]);
 
   const [venvs, setVenvs] = React.useState<{ id: string; label: string }[]>([]);
   const [venvId, setVenvId] = React.useState("");
@@ -380,6 +388,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
     if (!runnerDoc) return;
     const activeRunId = runnerDoc.runId;
     const timeout = window.setTimeout(() => {
+      if (activeRunIdRef.current !== activeRunId) return;
       setRunning(false);
       setError("Execution timed out after 2 seconds (possible infinite loop).");
       updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
@@ -387,7 +396,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
     }, 2000);
 
     const onMessage = (event: MessageEvent) => {
-      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
+      if (activeRunIdRef.current !== activeRunId || event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data as
         | {
             type?: string;
@@ -422,7 +431,21 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
     };
   }, [runnerDoc, updateDraft]);
 
+  // Ignore late worker messages and HTTP responses after an edit.
+  const invalidateRun = () => {
+    activeRunIdRef.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setRunnerDoc(null);
+    setRunning(false);
+    setResults([]);
+    setError(null);
+    setStdout(null);
+  };
+
   const runAdversary = () => {
+    if (running) return;
+    setResults([]);
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -525,31 +548,17 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-brand/30 bg-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/70 px-3.5 py-2">
-        <div className="flex items-center gap-2">
-          <Flame className="h-4 w-4 text-brand" />
-          <span className="text-[12.5px] font-semibold text-ink">{spec.title}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {!onSendToTutor && <span className="text-sm font-semibold text-ink">{spec.title}</span>}
           <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-dim">
             {langBadge}
           </span>
           <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
             v{generation}
           </span>
-          {results.length > 0 && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink",
-                allPassed
-                  ? "border-ok/45 bg-ok/15"
-                  : "border-danger/45 bg-danger/15",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn("h-1.5 w-1.5 rounded-full", allPassed ? "bg-ok" : "bg-danger")}
-              />
-              {allPassed ? "SURVIVED" : `KILLED (${passedCount}/${results.length})`}
-            </span>
-          )}
+          <span role="status" className="text-xs font-medium text-ink">
+            {results.length > 0 && (allPassed ? "All tests passed" : passedCount + " of " + results.length + " tests passed")}
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
@@ -557,18 +566,13 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             size="xs"
             variant="ghost"
             onClick={() => {
-              abortRef.current?.abort();
-              abortRef.current = null;
-              activeRunIdRef.current = null;
+              invalidateRun();
               pending.current = null;
               saveLabDraft(draftKey, null);
               setDraft(null);
               setSaved(null);
-              setRunning(false);
-              setRunnerDoc(null);
-              setResults([]);
-              setError(null);
-              setStdout(null);
+              setRestored(null);
+              setLegacyDraft(null);
             }}
           >
             <RotateCcw className="h-3 w-3" aria-hidden />
@@ -578,10 +582,11 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             type="button"
             size="xs"
             variant="outline"
+            disabled={running || (!results.length && !error)}
             onClick={handleSendAttempt}
           >
             <Send className="h-3 w-3" />
-            Send v{generation}
+            Send to tutor
           </Button>
           <Button
             type="button"
@@ -591,7 +596,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             onClick={runAdversary}
           >
             <Play className="h-3 w-3" />
-            {running ? "Testing…" : "Run Adversary"}
+            {running ? "Testing…" : "Run tests"}
             <kbd className="hidden font-mono text-[10px] sm:inline">⌘/Ctrl+Enter</kbd>
           </Button>
         </div>
@@ -599,10 +604,22 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
 
       <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-[1.35fr_1fr] lg:divide-x lg:divide-y-0">
         <div className="min-w-0 bg-canvas p-3">
+          {!draft && legacyDraft && (
+            <Button size="sm" variant="outline" className="mb-2" onClick={() => {
+              invalidateRun();
+              setDraft(legacyDraft);
+              setLegacyDraft(null);
+            }}>
+              Load draft from before project tracking
+            </Button>
+          )}
           <LabEditor
             code={code}
             python={isPython}
-            onChange={(value) => updateDraft(() => ({ code: value }))}
+            onChange={(value) => {
+              invalidateRun();
+              updateDraft(() => ({ code: value }));
+            }}
             onRun={() => { if (!running) runAdversary(); }}
           />
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-dim">
@@ -611,7 +628,10 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
                 aria-label="Python environment"
                 className="max-w-full rounded border border-line bg-panel px-1.5 py-1 text-ink"
                 value={venvId}
-                onChange={(event) => setVenvId(event.target.value)}
+                onChange={(event) => {
+                  invalidateRun();
+                  setVenvId(event.target.value);
+                }}
                 disabled={running}
               >
                 <option value="">System Python 3</option>
@@ -627,14 +647,14 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
         </div>
 
         <div className="flex flex-col gap-2 bg-panel-2/25 p-3">
-          <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
-            Adversary Kill Traces
+          <div className="text-xs font-medium text-dim">
+            Test results
           </div>
 
           {spec.invariants && spec.invariants.length > 0 && (
             <div className="rounded-lg border border-line bg-canvas/70 px-2.5 py-2">
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
-                Target invariants
+              <div className="text-xs font-medium text-dim">
+                Requirements
               </div>
               <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-snug text-dim">
                 {spec.invariants.map((inv, idx) => (
@@ -650,13 +670,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             </div>
           )}
 
-          {results.length === 0 && !error ? (
-            <p className="rounded-lg border border-dashed border-line p-4 text-[12px] text-dim">
-              Edit <code className="font-mono text-ink">v{generation}</code> on the left and click{" "}
-              <strong className="text-ink">Run Adversary</strong> to test your design in{" "}
-              {isPython ? "an isolated local Python 3 runner" : "an isolated sandbox"}.
-            </p>
-          ) : (
+          {results.length === 0 && !error ? null : (
             <div className="space-y-1.5">
               {results.map((r, idx) => (
                 <div
@@ -686,7 +700,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
 
           {stdout && (
             <div className="rounded-lg border border-line bg-canvas px-2.5 py-2">
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+              <div className="text-xs font-medium text-dim">
                 Stdout
               </div>
               <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-snug text-ink">
@@ -711,7 +725,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
               ) : (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-dim">
                       <Lightbulb className="h-3.5 w-3.5 text-brand" aria-hidden />
                       <span>
                         {hintState.noHintsMode

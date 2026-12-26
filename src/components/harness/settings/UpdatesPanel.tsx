@@ -39,7 +39,7 @@ export default function UpdatesPanel({ ctx }: { ctx: SettingsPanelContext }) {
                           <div className="mt-2 space-y-2">
                             {entry.sections.map((group) => (
                               <div key={group.title}>
-                                <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-dim">
+                                <div className="text-xs font-medium text-dim">
                                   {group.title}
                                 </div>
                                 <ul className="mt-1 space-y-1">

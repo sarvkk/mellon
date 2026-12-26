@@ -182,13 +182,13 @@ export function StudyPacksDialog({
             <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
                 <Package className="h-4 w-4 text-brand" aria-hidden />
-                {editing ? (view === "new" ? "New Pack" : "Edit Pack") : "Study & Crucible Packs"}
+                {editing ? (view === "new" ? "New pack" : "Edit pack") : "Study packs"}
                 {!editing && <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
                   {packs.length}
                 </span>}
               </DialogTitle>
-              <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
-                {editing ? "Save this pack to your local library." : "Day-zero Crucible challenges and structured study roadmaps."}
+              <DialogDescription className="sr-only">
+                {editing ? "Save this pack to your local library." : "Choose a study pack or open a local exercise."}
               </DialogDescription>
             </div>
             {!editing && (
@@ -196,16 +196,16 @@ export function StudyPacksDialog({
                 <Button
                   type="button"
                   size="xs"
-                  variant={importing ? "accent" : "outline"}
+                  variant="outline"
                   onClick={() => setView(importing ? "browse" : "import")}
                 >
                   <Upload className="h-3 w-3" aria-hidden />
-                  {importing ? "Browse packs" : "Import .mellon-pack"}
+                  {importing ? "Browse packs" : "Import pack"}
                 </Button>
                 {!importing && (
-                  <Button type="button" size="xs" variant="accent" onClick={() => setView("new")}>
+                  <Button type="button" size="xs" variant="outline" onClick={() => setView("new")}>
                     <Plus className="h-3 w-3" aria-hidden />
-                    New Pack
+                    New pack
                   </Button>
                 )}
               </div>
@@ -214,7 +214,7 @@ export function StudyPacksDialog({
 
           {view === "browse" && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+              <div className="inline-flex max-w-full overflow-x-auto rounded-lg bg-canvas p-0.5">
                 {(["all", "practitioner", "deep", "research"] as const).map((lvl) => (
                   <button
                     key={lvl}
@@ -224,7 +224,7 @@ export function StudyPacksDialog({
                     className={cn(
                       "rounded-md px-2.5 py-0.5 text-[11px] capitalize transition-colors",
                       difficultyFilter === lvl
-                        ? "bg-panel-2 font-medium text-ink"
+                        ? "bg-panel-2 text-ink"
                         : "text-dim hover:text-ink",
                     )}
                   >
@@ -309,7 +309,7 @@ export function StudyPacksDialog({
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(160px,36%)_minmax(240px,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,36%)_minmax(0,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
             <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/45 p-2 md:border-r md:border-b-0">
               <div className="divide-y divide-line/60">
                 {filtered.map((pack) => {
@@ -340,24 +340,22 @@ export function StudyPacksDialog({
                       <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-dim">
                         {pack.tagline}
                       </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] text-dim">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
                         <span className="capitalize">{pack.difficulty}</span>
                         {pack.estimatedMinutes && (
                           <>
-                            <span aria-hidden>·</span>
                             <span>~{pack.estimatedMinutes}m</span>
                           </>
                         )}
                         {pack.mode !== "crucible" && (
                           <>
-                            <span aria-hidden>·</span>
                             <span>/{pack.mode}</span>
                           </>
                         )}
                         {pack.referee && (
-                          <span className="ml-auto inline-flex items-center gap-1 rounded border border-brand/30 bg-brand-soft/60 px-1.5 py-px text-ink">
+                          <span className="ml-auto inline-flex items-center gap-1 text-ink">
                             <Code2 className="h-2.5 w-2.5 text-brand" aria-hidden />
-                            {pack.referee.language === "python" ? "python lab" : "live lab"}
+                            {pack.referee.language === "python" ? "Python lab" : "Live lab"}
                           </span>
                         )}
                       </div>
@@ -384,13 +382,11 @@ export function StudyPacksDialog({
                         <span className="capitalize">{selected.difficulty}</span>
                         {selected.quarantineMode && (
                           <>
-                            <span aria-hidden>·</span>
                             <span>{selected.quarantineMode}</span>
                           </>
                         )}
                         {selected.estimatedMinutes && (
                           <>
-                            <span aria-hidden>·</span>
                             <span>~{selected.estimatedMinutes} min</span>
                           </>
                         )}
@@ -420,8 +416,8 @@ export function StudyPacksDialog({
                   </div>
 
                   {selected.survivalSpec && (
-                    <div className="space-y-2.5 rounded-lg border border-line bg-canvas/70 p-3.5 text-[12px]">
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                    <div className="space-y-2.5 text-[12px]">
+                      <div className="text-xs font-medium text-dim">
                         Survival Spec
                       </div>
                       <div>
@@ -454,7 +450,7 @@ export function StudyPacksDialog({
                   {selected.concepts.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-dim">
+                        <div className="text-xs font-medium text-dim">
                           {selected.quarantineMode === "blind" && !revealBlindSpoilers
                             ? `Blind Quarantine (${selected.concepts.length} canonical concepts hidden)`
                             : `Concepts (${selected.concepts.length})`}

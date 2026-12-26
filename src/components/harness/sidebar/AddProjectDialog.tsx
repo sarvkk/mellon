@@ -24,6 +24,7 @@ export function AddProjectDialog({
   const [projectPathInput, setProjectPathInput] = React.useState("");
   const [projectError, setProjectError] = React.useState("");
   const [addingProject, setAddingProject] = React.useState(false);
+  const browseRequest = React.useRef(0);
   const [browsing, setBrowsing] = React.useState(false);
   const [browseParent, setBrowseParent] = React.useState<string | null>(null);
   const [browseHome, setBrowseHome] = React.useState<string>("~");
@@ -37,6 +38,7 @@ export function AddProjectDialog({
 
   const loadDirectory = React.useCallback(
     async (targetPath: string, showHidden = browseShowHidden) => {
+      const request = ++browseRequest.current;
       setBrowsing(true);
       setProjectError("");
       try {
@@ -57,6 +59,7 @@ export function AddProjectDialog({
           }>;
           error?: string;
         } | null;
+        if (request !== browseRequest.current) return;
         if (!res.ok || !data?.currentPath) {
           throw new Error(data?.error || "Could not open folder.");
         }
@@ -66,9 +69,9 @@ export function AddProjectDialog({
         setBrowseDirs(Array.isArray(data.directories) ? data.directories : []);
         setBrowseFilter("");
       } catch (err) {
-        setProjectError(err instanceof Error ? err.message : "Could not open folder.");
+        if (request === browseRequest.current) setProjectError(err instanceof Error ? err.message : "Could not open folder.");
       } finally {
-        setBrowsing(false);
+        if (request === browseRequest.current) setBrowsing(false);
       }
     },
     [browseShowHidden],
@@ -77,6 +80,7 @@ export function AddProjectDialog({
   React.useEffect(() => {
     if (!open) return;
     void loadDirectory(projectPathInput || "~", browseShowHidden);
+    return () => { ++browseRequest.current; };
     // Re-run only when opening the dialog or toggling hidden files.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, browseShowHidden]);
@@ -90,6 +94,7 @@ export function AddProjectDialog({
   const handleCreateFolder = async () => {
     const trimmed = newFolderName.trim();
     if (!trimmed) return;
+    const request = ++browseRequest.current;
     setBrowsing(true);
     setProjectError("");
     try {
@@ -102,6 +107,7 @@ export function AddProjectDialog({
         path?: string;
         error?: string;
       } | null;
+      if (request !== browseRequest.current) return;
       if (!res.ok || !data?.path) {
         throw new Error(data?.error || "Could not create folder.");
       }
@@ -109,6 +115,7 @@ export function AddProjectDialog({
       setCreatingFolder(false);
       await loadDirectory(data.path);
     } catch (err) {
+      if (request !== browseRequest.current) return;
       setProjectError(err instanceof Error ? err.message : "Could not create folder.");
       setBrowsing(false);
     }
@@ -183,7 +190,12 @@ export function AddProjectDialog({
           </button>
           <input
             value={projectPathInput}
-            onChange={(event) => setProjectPathInput(event.target.value)}
+            aria-label="Project folder"
+            onChange={(event) => {
+              ++browseRequest.current;
+              setBrowsing(false);
+              setProjectPathInput(event.target.value);
+            }}
             placeholder="~/projects/my-repo"
             className="h-8 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 font-mono text-[11.5px] text-ink outline-none focus:border-line-strong"
           />
@@ -204,6 +216,7 @@ export function AddProjectDialog({
             <input
               value={browseFilter}
               onChange={(event) => setBrowseFilter(event.target.value)}
+              aria-label="Filter folders"
               placeholder="Filter folders…"
               className="h-7 w-full rounded-md bg-transparent pl-8 pr-2 text-[12px] text-ink outline-none placeholder:text-dim/70"
             />
@@ -250,6 +263,7 @@ export function AddProjectDialog({
               autoFocus
               value={newFolderName}
               onChange={(event) => setNewFolderName(event.target.value)}
+              aria-label="New folder name"
               placeholder="New folder name…"
               className="h-7 min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 text-[12px] text-ink outline-none focus:border-line-strong"
             />

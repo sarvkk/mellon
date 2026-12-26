@@ -14,7 +14,6 @@ import {
   Plus,
   Search,
   Share2,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
@@ -758,7 +757,7 @@ export function KnowledgeGraphDialog({
                 </div>
                 {triagePlan.frontier.length > 0 && (
                   <div className="mt-4 rounded-lg border border-line bg-panel/70 p-3">
-                    <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-dim">
+                    <div className="text-xs font-medium text-dim">
                       Knowledge Frontier — ready to advance
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -861,7 +860,7 @@ export function KnowledgeGraphDialog({
                     const targetMatch = triagePlan.targets.find((t) => t.conceptId === selectedNode.id);
                     return (
                       <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
-                        <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim">
+                        <div className="flex items-center justify-between text-xs font-medium text-dim">
                           <span>FSRS memory</span>
                           <span className="font-mono tabular-nums text-ink">
                             <NumberFlow value={retrPct} suffix="%" /> recall
@@ -912,7 +911,7 @@ export function KnowledgeGraphDialog({
                   })()}
 
                   <div className="space-y-1">
-                    <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-dim">
+                    <div className="text-xs font-medium text-dim">
                       Mastery
                     </div>
                     <div className="grid grid-cols-4 rounded-lg border border-line bg-canvas p-0.5 text-[10.5px]">
@@ -1131,7 +1130,6 @@ export function KnowledgeGraphDialog({
                     }
                     className="w-full text-xs"
                   >
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden />
                     Quiz me on this
                   </Button>
                   <div className="grid grid-cols-2 gap-1.5">

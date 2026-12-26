@@ -110,7 +110,6 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         // ignore
       }
       window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, {detail: nextMode}));
-      toast(nextDark ? "Switched to dark theme." : "Switched to light theme.");
     };
 
     const editable = isEditable(e.target);

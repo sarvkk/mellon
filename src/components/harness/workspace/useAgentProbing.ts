@@ -76,8 +76,8 @@ export function useAgentProbing({
               : a,
           ),
         );
-        if (data?.error) {
-          setProbeErrors((prev) => ({...prev, [id]: data.error}));
+        if (!res.ok || !data || data.error || data.reachable === false) {
+          setProbeErrors((prev) => ({...prev, [id]: data?.error || "Connection failed"}));
         } else {
           setProbeErrors((prev) => {
             if (!prev[id]) return prev;
@@ -128,7 +128,7 @@ export function useAgentProbing({
           if (!isCurrent()) return;
           if (!ok || !data?.session) {
             const errMsg = typeof data?.error === "string" ? data.error : undefined;
-            if (errMsg) setProbeErrors((prev) => ({...prev, [targetId]: errMsg}));
+            setProbeErrors((prev) => ({...prev, [targetId]: errMsg || "Connection failed"}));
             return;
           }
           setProbeErrors((prev) => {
@@ -149,7 +149,7 @@ export function useAgentProbing({
           }
         })
         .catch(() => {
-          if (isCurrent()) probedAgentsRef.current.delete(targetId);
+          if (isCurrent()) setProbeErrors((prev) => ({...prev, [targetId]: "Connection failed"}));
         })
         .finally(() => {
           if (!probedAgentsRef.current.has(targetId) || isCurrent()) {

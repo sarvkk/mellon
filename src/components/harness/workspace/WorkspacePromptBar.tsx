@@ -21,7 +21,7 @@ export const WorkspacePromptBar = React.memo(function WorkspacePromptBar({
     <div
       ref={dockRef}
       data-prompt-dock=""
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-canvas via-canvas/95 to-transparent px-3 pb-3 pt-6 sm:px-8 sm:pb-4"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-canvas px-3 pb-3 pt-6 sm:px-8 sm:pb-4"
     >
       {showJump && (
         <div className="pointer-events-auto mb-2 flex justify-center">

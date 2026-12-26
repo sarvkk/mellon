@@ -15,12 +15,14 @@ export function LiveLabDialog({
   open,
   onOpenChange,
   spec,
+  labId,
   projectPath,
   onSendToTutor,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   spec: CrucibleLabSpec | null;
+  labId: string;
   projectPath?: string;
   onSendToTutor: (prompt: string) => void;
 }) {
@@ -37,13 +39,14 @@ export function LiveLabDialog({
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-dim">
             {spec.language === "python"
-              ? "Runs locally via an isolated Python 3 referee — no API key needed to iterate v0 → vK."
-              : "Runs locally inside a zero-network browser sandbox — no API key needed to iterate v0 → vK."}
+              ? "Runs locally with Python 3."
+              : "Runs locally in a browser sandbox."}
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           <CrucibleRefereeLab
             spec={spec}
+            labId={labId}
             projectPath={projectPath}
             onSendToTutor={(prompt) => {
               onOpenChange(false);

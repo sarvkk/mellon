@@ -183,7 +183,7 @@ export function EmptyStudyState({
                         { heading: "Test under pressure", items: PRESSURE_MODES },
                       ].map((group) => (
                         <div key={group.heading} className="space-y-0.5">
-                          <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wider text-dim">
+                          <div className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-dim">
                             {group.heading}
                           </div>
                           {group.items.map((item) => {
@@ -261,11 +261,7 @@ export function EmptyStudyState({
             <p className="mt-1 truncate font-mono text-xs text-dim" title={activeProject.path}>
               {activeProject.path}
             </p>
-          ) : (
-            <p className="mt-1 text-xs text-dim">
-              {activeIntent.hint} · <span className="font-mono">/{activeIntent.id}</span>
-            </p>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -274,7 +270,6 @@ export function EmptyStudyState({
       {dueReviewConcepts.length > 0 && (() => {
         const targets = triagePlan?.targets ?? [];
         const focusLabels = targets.length > 0 ? targets.map((t) => t.label) : dueReviewConcepts.slice(0, 5);
-        const compressed = Boolean(triagePlan && triagePlan.eliminatedByFire > 0);
         return (
           <section
             aria-label="Due recall review"
@@ -284,17 +279,11 @@ export function EmptyStudyState({
               <Clock3 className="h-4 w-4 shrink-0 text-brand" aria-hidden />
               <div className="min-w-0">
                 <p className="text-[12.5px] font-medium text-ink">
-                  {compressed
-                    ? `${targets.length} frontier check${targets.length === 1 ? "" : "s"} refresh${targets.length === 1 ? "es" : ""} ${triagePlan!.compressedCount} due concepts`
-                    : `${dueReviewConcepts.length} concept${dueReviewConcepts.length === 1 ? "" : "s"} due for active recall`}
+                  Review {focusLabels.length} {focusLabels.length === 1 ? "concept" : "concepts"}
                 </p>
-                <p className="truncate text-[11.5px] text-dim">
-                  {focusLabels.slice(0, 3).join(" · ")}
-                  {compressed
-                    ? ` · ${triagePlan!.eliminatedByFire} prerequisite${triagePlan!.eliminatedByFire === 1 ? "" : "s"} covered via FIRe`
-                    : focusLabels.length > 3
-                      ? ` +${focusLabels.length - 3} more`
-                      : ""}
+                <p className="truncate text-xs text-dim">
+                  {focusLabels.slice(0, 3).join(", ")}
+                  {focusLabels.length > 3 && " and " + (focusLabels.length - 3) + " more"}
                 </p>
               </div>
             </div>
@@ -306,16 +295,16 @@ export function EmptyStudyState({
                   "quiz",
                 )
               }
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-[12px] font-medium text-brand-contrast transition-colors hover:bg-brand/90"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-panel-2"
             >
-              <span>{compressed ? "Start triage" : "Start review"}</span>
+              <span>Start review</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
             </button>
           </section>
         );
       })()}
 
-      {((needsInstall && installedRuntimes.length === 0) || needsAuth) && (
+      {(needsInstall || needsAuth) && (
         <section className="rounded-lg border border-line bg-panel p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
@@ -326,7 +315,7 @@ export function EmptyStudyState({
               </h3>
               <p className="text-[12.5px] text-dim">
                 {needsInstall
-                  ? "Install the CLI below, or switch to a runtime already detected on your machine."
+                  ? "Install this agent or choose another runtime."
                   : agentId === "grok"
                     ? "Sign in with your Grok Build / Cursor account in the browser, or set GROK_BUILD_API_KEY / CURSOR_API_KEY."
                     : "Run the login command once in your terminal, then click Recheck."}
@@ -380,7 +369,7 @@ export function EmptyStudyState({
 
           {installedRuntimes.filter((r) => r.id !== agentId).length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-1 text-[11.5px] text-dim">
-              <span>Ready now:</span>
+              <span>Installed</span>
               {installedRuntimes
                 .filter((r) => r.id !== agentId)
                 .map((r) => (
@@ -399,7 +388,7 @@ export function EmptyStudyState({
       )}
 
       <section aria-labelledby="starting-points">
-        <div className="flex items-center justify-between gap-3 px-1 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
           <h3 id="starting-points" className="truncate text-xs font-medium text-dim">
             {activeProject
               ? `From ${activeProject.name}`
@@ -407,7 +396,7 @@ export function EmptyStudyState({
                 ? "Your focus topics"
                 : "Starting points"}
           </h3>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {activeProject && (
               <button
                 type="button"
@@ -424,7 +413,7 @@ export function EmptyStudyState({
               className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
             >
               <Package className="size-3.5 text-brand" />
-              Crucible packs
+              Study packs
             </button>
             <button
               type="button"
@@ -432,7 +421,7 @@ export function EmptyStudyState({
               className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
             >
               <BookOpenText className="size-3.5 text-brand" />
-              Mnemonic reader
+              Reader
             </button>
             <button
               type="button"

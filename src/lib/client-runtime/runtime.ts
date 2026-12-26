@@ -74,7 +74,6 @@ export class ClientRuntime {
   private draftRevision: string | null = null;
   private workspaceWrites = Promise.resolve();
   private draftWrites = Promise.resolve();
-  private readonly saveErrors = new Set<string>();
   private lastDraftPayload: DraftPayload | null = null;
   private hydrateStarted = false;
   private disposed = false;
@@ -208,11 +207,17 @@ export class ClientRuntime {
     }, 400);
   }
 
-  private reportSaveError(error: unknown): void {
-    const message = error instanceof Error ? error.message : "Workspace save failed.";
-    if (this.saveErrors.has(message)) return;
-    this.saveErrors.add(message);
-    this.hooks.onToast?.(message, "error");
+  retrySave(scope: "workspace" | "draft"): void {
+    if (!this.state.serverHydrated || this.disposed) return;
+    if (scope === "draft") {
+      if (this.lastDraftPayload) this.saveDraftsNow(this.lastDraftPayload);
+    } else {
+      void this.flushWorkspaceSave();
+    }
+  }
+
+  recoverySnapshot(): WorkspaceSnapshotPayload {
+    return { ...this.buildPersistencePayload(), ...this.lastDraftPayload };
   }
 
   private enqueueSave(scope: "workspace" | "draft", snapshot: () => WorkspaceSnapshotPayload): Promise<void> {
@@ -232,8 +237,12 @@ export class ClientRuntime {
           if (payload.draftsByTrack !== undefined) this.draftRevision = result.revision;
         }
       }
-      this.saveErrors.clear();
-    }).catch((error: unknown) => this.reportSaveError(error));
+      this.hooks.onSaveStatus?.(scope, null);
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "Could not save changes.";
+      if (this.hooks.onSaveStatus) this.hooks.onSaveStatus(scope, message);
+      else this.hooks.onToast?.(message, "error");
+    });
     if (drafts) this.draftWrites = next;
     else this.workspaceWrites = next;
     return next;
@@ -313,8 +322,13 @@ export class ClientRuntime {
         if (migrate) await this.enqueueSave("workspace", () => snapshot);
       }
     } catch (err) {
-      this.reportSaveError(err);
+      this.hydrateStarted = false;
+      const message = err instanceof Error ? err.message : "Could not open workspace.";
+      if (this.hooks.onLoadError) this.hooks.onLoadError(message);
+      else this.hooks.onToast?.(message, "error");
+      return;
     }
+    this.hooks.onLoadError?.(null);
     this.setState({ serverHydrated: true }, { persist: false });
     await this.syncTurns();
   }

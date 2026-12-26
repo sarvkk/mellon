@@ -316,7 +316,7 @@ export function FlightSimDialog({
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[340px_1fr]">
             <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-b border-line bg-canvas/55 p-4 md:border-r md:border-b-0">
               <div className="space-y-1.5">
-                <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                <div className="text-xs font-medium text-dim">
                   Flight mode
                 </div>
                 <div className="space-y-1.5">
@@ -367,7 +367,7 @@ export function FlightSimDialog({
 
               {mode !== "red-team" && (
                 <div className="space-y-1.5">
-                  <label className="block font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                  <label className="block text-xs font-medium text-dim">
                     Real test command (verified before sabotage)
                   </label>
                   <Input
@@ -394,7 +394,7 @@ export function FlightSimDialog({
 
               {recentFlights.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                  <div className="text-xs font-medium text-dim">
                     Recent flights
                   </div>
                   <div className="space-y-1">
@@ -406,7 +406,7 @@ export function FlightSimDialog({
                         <span className="truncate font-mono text-ink">{f.targetFile}</span>
                         <span
                           className={cn(
-                            "shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] uppercase",
+                            "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
                             f.status === "passed"
                               ? "bg-ok/15 text-ok"
                               : f.status === "active"
@@ -553,7 +553,7 @@ export function FlightSimDialog({
                   {activeCandidate && activeCandidate.functions.length > 0 && (
                     <div className="space-y-1.5 border-t border-line pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                        <span className="text-xs font-medium text-dim">
                           Optional target function ({activeCandidate.functions.length})
                         </span>
                         <select
@@ -596,7 +596,7 @@ export function FlightSimDialog({
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto border-b border-line bg-canvas/65 p-4 lg:border-r lg:border-b-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase text-brand">
+                  <span className="rounded bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand">
                     {session.mode}
                   </span>
                   <span className="font-mono text-[11px] tabular-nums text-dim">
@@ -637,7 +637,7 @@ export function FlightSimDialog({
                       : "border-brand/35 bg-brand-soft/35",
                   )}
                 >
-                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-ink">
+                  <div className="text-xs font-medium text-ink">
                     Unmasked Flight Debrief ({session.debrief.sabotageKind})
                   </div>
                   <p className="leading-relaxed text-ink">{session.debrief.sabotageSummary}</p>
@@ -703,7 +703,7 @@ export function FlightSimDialog({
               )}
 
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-                <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-dim">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-dim">
                   <Terminal className="h-3 w-3" />
                   <span>
                     {session.lastTestOutput ? "Latest real test output" : "Failing symptom"}

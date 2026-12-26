@@ -230,7 +230,7 @@ const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ),
   li: ({ children }) => <li className="leading-[1.68] text-ink">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="rounded-r-md border-l-2 border-brand bg-panel-2/40 py-2 pr-3 pl-3.5 text-[14px] leading-6 text-dim">
+    <blockquote className="rounded-md bg-panel-2/60 py-2 pr-3 pl-3.5 text-[14px] leading-6 text-dim">
       {children}
     </blockquote>
   ),

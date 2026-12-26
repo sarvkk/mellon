@@ -37,7 +37,6 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     activeProject,
     activeSessionId,
     learnerProfile,
-    learningMode,
     sessions,
     readerOpen,
     triagePlan,
@@ -65,13 +64,9 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
     : activeProject
       ? activeProject.name
       : "New study track";
-  const subtitle = [
-    hasTurns && activeProject ? activeProject.name : null,
-    learnerProfile.name ? `Learning as ${learnerProfile.name}` : "Active learning",
-    `/${learningMode}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const subtitle = hasTurns && activeProject
+    ? activeProject.name
+    : learnerProfile.name ? "Learning as " + learnerProfile.name : null;
 
   const snoozedCount = React.useMemo(() => {
     const now = Date.now();
@@ -116,7 +111,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
         )}
         <div className="min-w-0 max-w-full">
           <h1 className="truncate text-[13px] font-medium text-ink">{title}</h1>
-          <p className="truncate text-[11px] text-dim">{subtitle}</p>
+          {subtitle && <p className="truncate text-xs text-dim">{subtitle}</p>}
         </div>
       </div>
 
@@ -184,7 +179,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
               <Popover.Popup className="w-64 rounded-xl border border-line bg-panel p-1.5 text-ink shadow-lg outline-none">
                 <div className="space-y-0.5">
-                  <p className="px-2.5 pt-1 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
+                  <p className="px-2.5 pt-1 pb-0.5 text-xs font-medium text-dim">
                     Practice
                   </p>
                   <button
@@ -236,7 +231,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                   >
                     <span className="inline-flex min-w-0 items-center gap-2">
                       <Package className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
-                      <span className="truncate">Study &amp; Crucible Packs</span>
+                      <span className="truncate">Study packs</span>
                     </span>
                   </button>
                 </div>
@@ -244,7 +239,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                 <div className="my-1.5 border-t border-line" />
 
                 <div className="space-y-0.5">
-                  <p className="px-2.5 pt-0.5 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-dim">
+                  <p className="px-2.5 pt-0.5 pb-0.5 text-xs font-medium text-dim">
                     Track &amp; Review
                   </p>
                   <button

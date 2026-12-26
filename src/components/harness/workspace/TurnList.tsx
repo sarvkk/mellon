@@ -16,6 +16,7 @@ import { TaskPlan } from "@/components/beautiful-ui/TaskPlan";
 import { ThinkingTrace } from "@/components/beautiful-ui/ThinkingTrace";
 import { ToolChips } from "@/components/beautiful-ui/ToolChips";
 import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
+import { LabTurnContext } from "@/components/beautiful-ui/InteractiveLabBlock";
 import type { WorkspaceShellContext } from "./workspace-types";
 
 const EMPTY_PERMISSIONS: RuntimePermissionRequest[] = [];
@@ -136,7 +137,7 @@ const TurnItem = React.memo(function TurnItem({
         <div
           id={promptId}
           style={isPromptCollapsed ? { maxHeight: PROMPT_COLLAPSE_HEIGHT_PX } : undefined}
-          className={isPromptCollapsed ? "overflow-hidden [mask-image:linear-gradient(black_72%,transparent)]" : undefined}
+          className={isPromptCollapsed ? "overflow-hidden" : undefined}
         >
           <p
             ref={promptTextRef}
@@ -393,20 +394,22 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
             className="absolute top-0 left-0 w-full"
             style={{ transform: `translateY(${virtualRow.start}px)` }}
           >
-            <TurnItem
-              turn={turn}
-              turnIndex={turnIndex}
-              turnModelLabel={turnModelLabel}
-              retryTitle={retryTitle}
-              isGlobalStreaming={isStreaming}
-              turnPermissions={turnPermissions}
-              onRevertCheckpoint={handleRevertCheckpointClick}
-              onRetry={handleRetry}
-              onFork={forkFromTurn}
-              onResolvePermission={handleResolve}
-              onRunApprovedStep={handleRunApprovedStep}
-              onFollowUp={handleFollowUp}
-            />
+            <LabTurnContext.Provider value={turn.id}>
+              <TurnItem
+                turn={turn}
+                turnIndex={turnIndex}
+                turnModelLabel={turnModelLabel}
+                retryTitle={retryTitle}
+                isGlobalStreaming={isStreaming}
+                turnPermissions={turnPermissions}
+                onRevertCheckpoint={handleRevertCheckpointClick}
+                onRetry={handleRetry}
+                onFork={forkFromTurn}
+                onResolvePermission={handleResolve}
+                onRunApprovedStep={handleRunApprovedStep}
+                onFollowUp={handleFollowUp}
+              />
+            </LabTurnContext.Provider>
           </div>
         );
       })}

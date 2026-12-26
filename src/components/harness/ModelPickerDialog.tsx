@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
   Terminal,
 } from "lucide-react";
 import {
@@ -157,8 +156,14 @@ export function ModelPickerDialog({
           : DEFAULT_EFFORT_OPTIONS
       : [];
     const isProbing = probingAgent === id;
-    const ready = isInstalled && !needsAuth;
-    return { status, err, isInstalled, needsAuth, ready, isLive, models, efforts, isProbing };
+    const label = isProbing ? "Checking…"
+      : needsAuth ? "Sign in required"
+      : !isInstalled ? "Install required"
+      : err ? "Connection failed"
+      : !hasStatusList && !isHttp ? "Status unknown"
+      : isLive ? "Models available"
+      : "Preset models";
+    return { status, err, isInstalled, needsAuth, label, isLive, models, efforts, isProbing };
   };
 
   const activeMeta = getRuntimeMeta(browsedId);
@@ -209,57 +214,22 @@ export function ModelPickerDialog({
             ? "bg-panel-2 text-ink"
             : "text-dim hover:bg-panel-2/60 hover:text-ink",
         )}
+        aria-description={isCurrentActive ? "Current runtime" : undefined}
         aria-current={isBrowsed ? "true" : undefined}
       >
-        {isBrowsed && (
-          <span
-            aria-hidden
-            className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-brand"
-          />
-        )}
         <AgentAvatar agentId={id} size="xs" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span
               className={cn(
                 "truncate text-[12.5px] leading-none",
-                isBrowsed || isCurrentActive ? "font-medium text-ink" : "text-ink/85",
+                isBrowsed || isCurrentActive ? "text-ink" : "text-ink/85",
               )}
             >
               {cfg.shortLabel}
             </span>
-            {isCurrentActive && (
-              <span className="h-1 w-1 shrink-0 rounded-full bg-brand" title="Active runtime" />
-            )}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[10.5px] leading-none text-dim">
-            <span
-              aria-hidden
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                meta.isProbing
-                  ? "animate-pulse bg-brand"
-                  : meta.needsAuth
-                    ? "bg-danger"
-                    : meta.ready && meta.isLive
-                      ? "bg-ok"
-                      : meta.ready
-                        ? "bg-dim/60"
-                        : "bg-dim/30",
-              )}
-            />
-            <span className="truncate">
-              {meta.isProbing
-                ? "Checking…"
-                : meta.needsAuth
-                  ? "Sign in"
-                  : !meta.isInstalled
-                    ? "Not installed"
-                    : meta.isLive
-                      ? `${meta.models.length} live`
-                      : `${meta.models.length} preset`}
-            </span>
-          </div>
+          <div className="mt-1 text-xs leading-tight text-dim">{meta.label}</div>
         </div>
       </button>
     );
@@ -282,15 +252,15 @@ export function ModelPickerDialog({
       >
         <aside className="flex shrink-0 flex-col border-b border-line bg-sidebar p-2.5 sm:w-[208px] sm:border-r sm:border-b-0">
           <div className="flex gap-1 overflow-x-auto pb-1 sm:flex-1 sm:flex-col sm:overflow-y-auto sm:pb-0">
-            <div className="hidden px-2 pt-1 pb-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim sm:block">
-              ACP Agents
+            <div className="hidden px-2 pt-1 pb-1.5 text-xs font-medium text-dim sm:block">
+              Agents
             </div>
             <div className="flex gap-1 sm:flex-col sm:gap-0.5">
               {ACP_CLI_AGENT_IDS.map(renderRuntimeRow)}
             </div>
 
             <div className="my-2 hidden border-t border-line sm:block" />
-            <div className="hidden px-2 pb-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-dim sm:block">
+            <div className="hidden px-2 pb-1.5 text-xs font-medium text-dim sm:block">
               Local &amp; API
             </div>
             <div className="flex gap-1 sm:flex-col sm:gap-0.5">
@@ -337,42 +307,9 @@ export function ModelPickerDialog({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-medium",
-                  activeMeta.isProbing
-                    ? "border-brand/30 bg-brand-soft text-brand"
-                    : activeMeta.needsAuth
-                      ? "border-danger/30 bg-danger/10 text-danger"
-                      : activeMeta.ready && activeMeta.isLive
-                        ? "border-ok/30 bg-ok/10 text-ok"
-                        : "border-line bg-panel-2 text-dim",
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    activeMeta.isProbing
-                      ? "animate-pulse bg-brand"
-                      : activeMeta.needsAuth
-                        ? "bg-danger"
-                        : activeMeta.ready && activeMeta.isLive
-                          ? "bg-ok"
-                          : "bg-dim/60",
-                  )}
-                />
-                {activeMeta.isProbing
-                  ? "Probing"
-                  : activeMeta.needsAuth
-                    ? "Auth needed"
-                    : !activeMeta.isInstalled
-                      ? "Missing"
-                      : activeMeta.isLive
-                        ? "Live"
-                        : "Preset"}
-              </span>
-
+              {activeMeta.err && (
+                <span role="status" className="text-xs text-ink">{activeMeta.label}</span>
+              )}
               {onRecheck && (
                 <button
                   type="button"
@@ -400,7 +337,7 @@ export function ModelPickerDialog({
               <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-dim">
                 {activeMeta.needsAuth
                   ? "Run the command below once in your terminal, then click Recheck."
-                  : "Install the CLI below or switch to one of the ready runtimes on the left."}
+                  : "Install this agent or choose another runtime."}
               </p>
 
               <div className="mt-4 flex w-full max-w-sm items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
@@ -442,6 +379,7 @@ export function ModelPickerDialog({
                     autoFocus
                     value={search}
                     onValueChange={setSearch}
+                    aria-label="Search models"
                     placeholder={`Search ${activeAgentCfg.shortLabel} models…`}
                     className="h-8 w-full bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-dim"
                   />
@@ -489,12 +427,7 @@ export function ModelPickerDialog({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span
-                              className={cn(
-                                "truncate text-[13px]",
-                                isSelected ? "font-semibold text-ink" : "font-medium text-ink",
-                              )}
-                            >
+                            <span className="truncate text-[13px] font-medium text-ink">
                               {displayName}
                             </span>
                             {provider && (
@@ -508,11 +441,6 @@ export function ModelPickerDialog({
                               {showSubtitle && (
                                 <span className="truncate font-mono text-[10.5px] opacity-80">
                                   {opt.value}
-                                </span>
-                              )}
-                              {showSubtitle && opt.description && (
-                                <span aria-hidden className="opacity-40">
-                                  ·
                                 </span>
                               )}
                               {opt.description && (
@@ -544,7 +472,6 @@ export function ModelPickerDialog({
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-panel-2/35 px-3 py-2">
                 {activeMeta.efforts.length > 0 ? (
                   <div className="flex items-center gap-1.5">
-                    <Sparkles className="h-3 w-3 shrink-0 text-dim" />
                     <span className="text-[10.5px] text-dim">Effort</span>
                     <div className="inline-flex items-center rounded-md border border-line bg-canvas p-0.5">
                       {activeMeta.efforts.map((eff) => {
@@ -560,7 +487,7 @@ export function ModelPickerDialog({
                             className={cn(
                               "rounded px-2 py-0.5 text-[10.5px] transition-colors",
                               active
-                                ? "bg-panel-2 font-medium text-ink shadow-xs"
+                                ? "bg-panel-2 text-ink shadow-xs"
                                 : "text-dim hover:text-ink",
                             )}
                           >

@@ -894,7 +894,7 @@ export function PromptBar({
                     composerNotice?.tone === "danger"
                       ? "bg-danger"
                       : modelsLoading
-                        ? "bg-brand animate-pulse"
+                        ? "bg-brand"
                         : modelsLive
                           ? "bg-ok"
                           : "bg-dim/50",
