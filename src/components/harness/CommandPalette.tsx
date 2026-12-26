@@ -58,7 +58,7 @@ export function CommandPalette({
   onOpenHandoff,
   onSelectAgent,
   onRunTemplate,
-  dueReviewConcepts = [],
+  totalDue, dueReviewConcepts = [],
   onRecheckRuntimes,
   onOpenInspector,
   onOpenSetup,
@@ -85,6 +85,7 @@ export function CommandPalette({
   onOpenFlightSim?: () => void;
   onOpenHandoff?: () => void;
   onSelectAgent: (id: AcpAgentId) => void;
+  totalDue?: number;
   dueReviewConcepts?: readonly string[];
   onRunTemplate: (mode: LearningMode, prompt: string) => void;
   onRecheckRuntimes: () => void;
@@ -118,7 +119,9 @@ export function CommandPalette({
     }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=12`, {
+      fetch("/api/search", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({q: trimmed, limit: 12}),
         signal: controller.signal,
       })
         .then((res) => (res.ok ? res.json() : null))
@@ -255,11 +258,11 @@ export function CommandPalette({
                 value="drill-due-recall-review"
                 onSelect={() => runAndClose(() => onRunTemplate(
                   "quiz",
-                  `/quiz Help me review these concepts from memory: ${JSON.stringify(dueReviewConcepts.slice(0, 5))}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
+                  `/quiz Help me review these concepts from memory: ${JSON.stringify(dueReviewConcepts)}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
                 ))}
               >
                 <Clock3 className="h-3.5 w-3.5 text-dim" aria-hidden="true" />
-                <span>Review due concepts ({dueReviewConcepts.length})</span>
+                <span>Review due concepts ({totalDue ?? dueReviewConcepts.length})</span>
               </CommandItem>
             )}
             <CommandItem

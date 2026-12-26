@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGraphTriagePlan, type FsrsRating } from "@/lib/knowledge-graph";
+import { reviewQueue, type FsrsRating } from "@/lib/knowledge-graph";
 import { gradeConceptInStore } from "@/lib/knowledge-graph-store";
 import { parseJsonText, serverError } from "@/lib/wire-server";
 import { reviewGradeRequestSchema } from "@/lib/wire";
@@ -12,9 +12,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return parsed.response;
 
   try {
-    const { conceptId, rating, note, confidence } = parsed.data;
+    const { conceptId, rating, note, confidence, projectId } = parsed.data;
     const result = await gradeConceptInStore({
-      conceptId,
+      conceptId, projectId,
       rating: rating as FsrsRating,
       note,
       confidence: confidence as 1 | 2 | 3 | 4 | undefined,
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     if (!result.updatedNode) {
       return NextResponse.json({ error: `Concept "${conceptId}" not found.` }, { status: 404 });
     }
-    const triage = getGraphTriagePlan(result.graph);
+    const {triage} = reviewQueue(result.graph, projectId);
     return NextResponse.json({
       ok: true,
       node: result.updatedNode,

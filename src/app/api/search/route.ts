@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchEverything } from "@/lib/search";
-import { parseQuery } from "@/lib/wire-server";
+import { parseJsonBody, parseQuery, type ParseResult } from "@/lib/wire-server";
 import { searchQuerySchema } from "@/lib/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export async function POST(req: NextRequest) {
+  return search(await parseJsonBody(req, searchQuerySchema));
+}
+
 export async function GET(req: NextRequest) {
-  const parsed = parseQuery(req, searchQuerySchema);
+  return search(parseQuery(req, searchQuerySchema));
+}
+
+async function search(parsed: ParseResult<{q: string; limit?: number}>) {
   if (!parsed.ok) return parsed.response;
   try {
     const results = await searchEverything(parsed.data.q, {

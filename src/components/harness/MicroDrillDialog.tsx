@@ -13,10 +13,11 @@ import { MicroDrillSurface } from "@/components/harness/MicroDrillSurface";
 export function MicroDrillDialog({
   open,
   onOpenChange,
-  onStartPrompt,
+  projectId, onStartPrompt,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  projectId?: string;
   onStartPrompt: (prompt: string) => void;
 }) {
   return (
@@ -33,6 +34,8 @@ export function MicroDrillDialog({
         </DialogHeader>
         <div className="min-h-0 flex-1">
           <MicroDrillSurface
+            projectId={projectId}
+            onPause={() => onOpenChange(false)}
             compact
             inDialog
             onOpenInWorkspace={(prompt) => {

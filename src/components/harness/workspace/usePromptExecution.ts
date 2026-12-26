@@ -1,3 +1,4 @@
+import {trackTitle} from "@/lib/track-context";
 import * as React from "react";
 import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
@@ -136,8 +137,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
         : undefined;
       const startedAt = performance.now();
 
-      const derivedTitle =
-        trimmedPrompt.replace(/^\/\w+\s*/, "").trim().slice(0, 48) || "New track";
+      const derivedTitle = trackTitle(trimmedPrompt);
       if (isDraft) {
         if (activeDraftId) {
           setDrafts((prev) => prev.filter((d) => d.id !== activeDraftId));

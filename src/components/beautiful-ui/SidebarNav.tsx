@@ -44,7 +44,7 @@ export interface UnsavedDraft {
 }
 
 export function SidebarNav({
-  keybinds, filterOpen, setFilterOpen,
+  trackContexts = [], keybinds, filterOpen, setFilterOpen,
   onTogglePin,
   sessions,
   activeSessionId,
@@ -77,6 +77,7 @@ export function SidebarNav({
   onCollapsedChange,
 }: {
   keybinds: KeybindConfig;
+  trackContexts?: import("@/lib/track-context").TrackContext[];
   filterOpen: boolean;
   setFilterOpen: (open: boolean) => void;
   onTogglePin: (id: string) => void;
@@ -164,11 +165,14 @@ export function SidebarNav({
     if (!combo) return "";
     return formatCombo(combo).replace("⌘/Ctrl", mac ? "⌘" : "Ctrl").replace("Alt", mac ? "⌥" : "Alt").replaceAll(" + ", " ");
   };
+  const [view, setView] = React.useState<"All" | "Unfinished" | "Recent">("All");
+  const contextById = React.useMemo(() => new Map(trackContexts.map(t => [t.trackId, t])), [trackContexts]);
   const [cursor, setCursor] = React.useState(0);
   const [addProjectOpen, setAddProjectOpen] = React.useState(false);
   const filterToggle = React.useRef<HTMLButtonElement>(null);
   const closeFilter = () => {
     setFilterOpen(false);
+    setView("All");
     setTrackQuery("");
     setCursor(0);
     filterToggle.current?.focus();
@@ -388,11 +392,17 @@ export function SidebarNav({
             const terms = q.split(/\s+/);
             const names = new Map(projects.map(p => [p.id, p.name]));
             const visibleTracks = baseTracks.filter(t => {
+              const context = contextById.get(t.id);
+              if (view === "Unfinished" && !context?.unfinished) return false;
               if (!q) return true;
               const fields = [t.title, ACP_AGENTS[t.agentId]?.shortLabel, names.get(t.projectId ?? ""),
-                draftsByTrack[t.id], t.pinned ? "pinned" : ""].join(" ").toLowerCase();
+                context?.search, draftsByTrack[t.id], t.pinned ? "pinned" : ""].join(" ").toLowerCase();
               return terms.every(term => fields.includes(term));
             });
+            if (view === "Recent") {
+              visibleTracks.sort((a,b) => (contextById.get(b.id)?.at ?? 0) - (contextById.get(a.id)?.at ?? 0));
+              visibleTracks.splice(10);
+            }
             const index = Math.min(cursor, visibleTracks.length - 1);
             return (
               <div className="flex min-h-0 flex-1 flex-col">
@@ -406,6 +416,14 @@ export function SidebarNav({
                   )}
                 </div>
                 {filterOpen && (
+                  <>
+                  <div className="flex gap-1 py-1">
+                    {(["All", "Unfinished", "Recent"] as const).map(label => (
+                      <button key={label} type="button" aria-pressed={view === label}
+                        className="rounded-md px-1.5 py-1 text-xs text-dim hover:bg-panel-2 aria-pressed:bg-panel aria-pressed:text-ink"
+                        onClick={() => { setView(label); setCursor(0); }}>{label}</button>
+                    ))}
+                  </div>
                   <TrackSearchFilter value={trackQuery} resultCount={visibleTracks.length}
                     onClose={closeFilter}
                     onChange={value => { setTrackQuery(value); setCursor(0); }}
@@ -415,6 +433,7 @@ export function SidebarNav({
                     }}
                     onPick={() => { if (visibleTracks[index]) selectTrack(visibleTracks[index].id); }}
                   />
+                  </>
                 )}
                 <TrackTree
                   tracks={visibleTracks}
@@ -425,7 +444,7 @@ export function SidebarNav({
                   draftsByTrack={draftsByTrack}
                   showProjectName={!activeProjObj}
                   emptyLabel={
-                    q
+                    q || view !== "All"
                       ? "No tracks match this filter"
                       : activeProjObj
                         ? "No tracks in this project yet"

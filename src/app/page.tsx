@@ -101,11 +101,14 @@ export default function MellonPage() {
                 )}
               >
                 <MnemonicReaderPane
+                  initialReading={ws.shellContext.readerStart}
+                  onReading={ws.shellContext.rememberReader}
                   projectPath={ws.shellContext.activeProject?.path}
                   projectName={ws.shellContext.activeProject?.name}
                   activeTrackId={ws.shellContext.activeSessionId}
                   turns={ws.shellContext.turns}
                   onClose={() => {
+                    ws.shellContext.clearReaderStart();
                     setMobileReaderPane("reader");
                     ws.shellContext.setReaderOpen?.(false);
                   }}

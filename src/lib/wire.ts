@@ -345,6 +345,7 @@ export const searchQuerySchema = z.object({
 });
 
 export const reviewGradeRequestSchema = z.object({
+  projectId: z.string().min(1).max(256).optional(),
   conceptId: z.string().trim().min(1).max(128),
   rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   confidence: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),

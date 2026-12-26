@@ -39,6 +39,11 @@ test("search API indexes workspace tracks/turns and validates query", async ({ r
   expect(body.results.length).toBeGreaterThan(0);
   expect(body.results.some((hit) => hit.kind === "turn" || hit.kind === "track")).toBe(true);
 
+  const search = await request.post("/api/search", { data: { q: token, limit: 12 } });
+  expect(search.ok()).toBeTruthy();
+  expect((await search.json()).results).toContainEqual(expect.objectContaining({ kind: body.results[0].kind }));
+  expect((await request.post("/api/search", { data: {} })).status()).toBe(400);
+
   const missing = await request.get("/api/search");
   expect(missing.status()).toBe(400);
 });

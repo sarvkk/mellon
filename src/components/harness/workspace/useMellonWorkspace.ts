@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { activeTrack, trackContext } from "@/lib/track-context";
+import { useContinuation } from "./useContinuation";
 import {toast} from "sonner";
 import {ACP_AGENTS} from "@/lib/acp/protocol";
 import type {SidebarNav} from "@/components/beautiful-ui/SidebarNav";
@@ -100,7 +102,8 @@ export function useMellonWorkspace() {
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const queuedPrompt = params.get("prompt");
+    const queuedPrompt = sessionStorage.getItem("mellon-prompt-handoff") || params.get("prompt");
+    sessionStorage.removeItem("mellon-prompt-handoff");
     if (queuedPrompt && queuedPrompt.trim()) {
       preservePromptRef.current = true;
       setComposerForced(queuedPrompt.trim());
@@ -270,7 +273,30 @@ export function useMellonWorkspace() {
     promptTextareaRef: ui.promptTextareaRef,
   });
 
+  const contexts = React.useMemo(() => rs.sessions.filter(t => activeTrack(t) &&
+    (!ws.activeProject || t.projectId === ws.activeProject.id))
+    .map(t => trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id]))
+    .sort((a,b) => b.at - a.at), [rs.sessions, rs.turnsByTrack, rs.draftsByTrack, ws.activeProject]);
+  const [arrival] = React.useState(Date.now);
+  const resume = useContinuation(ws.activeProject?.id ?? "all", rs.activeSessionId, contexts, track => {
+    const target = rs.sessions.find(s => s.id === track.trackId);
+    if (target?.projectId && target.projectId !== ws.activeProject?.id && workspace.projects.some(p => p.id === target.projectId)) {
+      workspace.handleSelectProject(target.projectId);
+    }
+    actions.handleSelectSession(track.trackId);
+    if (track.mode) ui.setLearningMode(track.mode);
+    if (target) ui.setAgentId(target.agentId);
+    window.requestAnimationFrame(() => {
+      if (track.turnId) feedScroll.scrollToTurn(track.turnId);
+      ui.promptTextareaRef.current?.focus({preventScroll: true});
+    });
+  }, () => ui.setReaderOpen(true));
+
   const modalContext = {
+    triagePlan: derived.triagePlan,
+    activeLiveLab: resume.activeLiveLab,
+    setActiveLiveLab: resume.setActiveLiveLab,
+    openLab: resume.openLab,
     drafts: rs.drafts,
     activeProjectId: workspace.activeProjectId,
     pendingPermissions: rs.pendingPermissions,
@@ -360,6 +386,11 @@ export function useMellonWorkspace() {
   };
 
   const shellContext = {
+    continuation: ws.serverHydrated && !ui.readerOpen ? resume.continuation : null,
+    showReturn: !derived.isStreaming && (resume.hasMaterial || Date.parse(derived.turns.at(-1)?.createdAt ?? "") < arrival),
+    readerStart: resume.readerStart,
+    rememberReader: resume.rememberReader,
+    clearReaderStart: () => resume.setReaderStart(undefined),
     turnsByTrack: rs.turnsByTrack,
     activeSessionId: rs.activeSessionId,
     activeModel: derived.activeModel,
@@ -424,6 +455,7 @@ export function useMellonWorkspace() {
   };
   const sidebarProps: React.ComponentProps<typeof SidebarNav> = {
     sessions: orderedSessions,
+    trackContexts: contexts,
     keybinds: workspace.keybinds,
     filterOpen,
     setFilterOpen,
@@ -479,7 +511,7 @@ export function useMellonWorkspace() {
       ui.setGraphScope("all");
       ui.setGraphOpen(true);
     },
-    knowledgeNodeCount: workspace.knowledgeGraph.nodes.length,
+    knowledgeNodeCount: derived.scoped.nodes.length,
     collapsed: ui.sidebarCollapsed,
     onCollapsedChange: ui.setSidebarCollapsed,
   };

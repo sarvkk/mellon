@@ -2,14 +2,13 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { getDueConcepts, mergeConceptsIntoGraph } from "@/lib/knowledge-graph";
+import { mergeConceptsIntoGraph } from "@/lib/knowledge-graph";
 import { ACP_AGENTS } from "@/lib/acp/protocol";
 import {
   subscribeImageAnnotatorOpen,
   type ImageAnnotatorRequest,
 } from "@/lib/image-annotator-bus";
 import { toast } from "sonner";
-import type { CrucibleLabSpec } from "@/lib/interactive-labs";
 import type { WorkspaceModalContext } from "./workspace-types";
 
 const ImageAnnotatorDialog = dynamic(
@@ -92,7 +91,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
   ctx: WorkspaceModalContext;
 }) {
   const [annotatorTarget, setAnnotatorTarget] = React.useState<ImageAnnotatorRequest | null>(null);
-  const [activeLiveLab, setActiveLiveLab] = React.useState<(CrucibleLabSpec & { packId: string }) | null>(null);
+  const { activeLiveLab, setActiveLiveLab, openLab } = ctx;
 
   React.useEffect(() => {
     return subscribeImageAnnotatorOpen((req) => setAnnotatorTarget(req));
@@ -212,7 +211,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenNotes={() => setNotesOpen(true)}
           onOpenHandoff={() => setHandoffOpen(true)}
           onOpenKnowledgeGraph={() => {
-            setGraphScope(turns.length > 0 && activeSessionId ? "track" : "all");
+            setGraphScope("all");
             setGraphOpen(true);
           }}
           onOpenPacks={() => setPacksOpen(true)}
@@ -222,9 +221,8 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenMicroDrill={() => setMicroDrillOpen(true)}
           onOpenFlightSim={() => setFlightSimOpen(true)}
           onSelectAgent={handleAgentChange}
-          dueReviewConcepts={getDueConcepts(knowledgeGraph)
-            .filter((node) => !activeProject || node.projectIds.includes(activeProject.id))
-            .map(({ label }) => label)}
+          dueReviewConcepts={ctx.triagePlan.targets.map(t => t.label)}
+          totalDue={ctx.triagePlan.totalDue}
           onRunTemplate={(mode, prompt) => {
             setLearningMode(mode);
             runPrompt(prompt, mode);
@@ -277,6 +275,8 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           open={graphOpen}
           onOpenChange={setGraphOpen}
           graph={knowledgeGraph}
+          projectId={activeProject?.id}
+          onReview={() => { setGraphOpen(false); setMicroDrillOpen(true); }}
           initialScope={graphScope}
           activeTrackId={activeSessionId}
           sessions={sessions}
@@ -298,20 +298,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         <StudyPacksDialog
           open={packsOpen}
           onOpenChange={setPacksOpen}
-          onOpenLiveLab={(pack) => {
-            if (!pack.referee) return;
-            setActiveLiveLab({
-              packId: pack.id,
-              title: pack.title,
-              language: pack.referee.language,
-              starterCode: pack.referee.starterCode,
-              harnessCode: pack.referee.harnessCode,
-              invariants: pack.survivalSpec?.invariants,
-              hints: pack.referee.hints,
-              noHints: pack.referee.noHints,
-              hintsUnlockAfter: pack.referee.hintsUnlockAfter,
-            });
-          }}
+          onOpenLiveLab={openLab}
           onLaunchPack={(pack, prompt) => {
             // Respect Blind Crucible quarantine: do not leak canonical concept names
             // into the Knowledge Graph until the learner unmasks them in Phase 3.
@@ -378,6 +365,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
 
       {microDrillOpen && (
         <MicroDrillDialog
+          projectId={activeProject?.id}
           open={microDrillOpen}
           onOpenChange={setMicroDrillOpen}
           onStartPrompt={(prompt) => {

@@ -184,7 +184,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
 
   // Workflow 1: Review / FSRS / FIRe Triage banner + Knowledge Graph Queue + Frontier
   const reviewBanner = page.getByRole("region", {name: "Due recall review"});
-  await expect(reviewBanner.getByText("Review 1 concept", {exact: true})).toBeVisible();
+  await expect(reviewBanner.getByText("3 due, 1 question in this batch", {exact: true})).toBeVisible();
   await expect(reviewBanner.getByText("Current-Term Commit Rule", {exact: true})).toBeVisible();
   await expect(reviewBanner.getByRole("button", {name: "Start review"})).toBeEnabled();
   await auditPage(page);
@@ -192,7 +192,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await page.getByRole("button", { name: /Knowledge Graph/i }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "Study queue" }).click();
-  await expect(page.getByText(/Guilt-Free Triage: 1 frontier check/i)).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/3 due, 1 question in this batch/i)).toBeVisible();
   await expect(page.getByText(/Knowledge Frontier/i)).toBeVisible();
   await auditPage(page);
 
@@ -217,7 +217,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await expect(drillDialog.getByText("A quorum must agree.")).toBeInViewport();
   await expect(drillDialog.getByRole("button", { name: /Easy/i })).toBeInViewport({ ratio: 1 });
   await drillDialog.getByRole("button", { name: /Easy/i }).click();
-  await expect(drillDialog.getByText(/FIRe cleared 2 overdue prerequisites/i)).toBeVisible();
+  await expect(drillDialog.getByText(/Your grade refreshed 2 overdue prerequisites/i)).toBeVisible();
 
   await drillDialog.getByRole("tab", { name: /Capture/i }).click();
   await drillDialog.getByLabel("Snippet to capture").fill("Why does STEAL require undo logs before flush?");
@@ -270,6 +270,11 @@ function allowRequest(key, nowMs) {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
 
+  await page.getByRole("button", {name: /Resume lab/}).click();
+  await expect(editor).toHaveValue("// changed after testing");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
   // Switch to Dark mode and test Workflow 4 (Mnemonic Reader + AI History Audit)
   await page.keyboard.press("Alt+t");
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -285,6 +290,10 @@ function allowRequest(key, nowMs) {
   await expect(page.getByRole("button", { name: "Read", exact: true })).toBeVisible();
   await expect(page.getByText("0/2 sections verified")).toBeVisible();
   await auditPage(page);
+
+  await page.getByRole("button", { name: "Toggle split-pane mnemonic reader" }).click();
+  await page.getByRole("button", {name: /Continue reading/}).click();
+  await expect(page.getByText("0/2 sections verified")).toBeVisible();
 
   // Open AI History Audit via Command Palette in Dark mode
   await page.keyboard.press("Control+k");
@@ -386,10 +395,21 @@ function allowRequest(key, nowMs) {
   await page.goto("/?prompt=Verify%20prompt%20hydration%20survival");
   await expect(page.getByLabel("Study prompt")).toHaveValue("Verify prompt hydration survival");
 
-  // Verify standalone /micro-drill page works cleanly
-  await page.goto("/micro-drill?tab=capture&clip=Clipboard+capture+test");
+  // Simulate the preload bridge without putting clipboard content in browser history.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "mellonDesktop", {
+      value: {
+        onCaptureClip(handler: (text: string) => void) {
+          handler("Clipboard capture test");
+          return () => {};
+        },
+      },
+    });
+  });
+  await page.goto("/micro-drill?tab=capture");
   await expect(page.getByLabel("Snippet to capture")).toHaveValue("Clipboard capture test");
 
+  await expect(page).toHaveURL(/\/micro-drill\?tab=capture$/);
   expect(pageErrors).toEqual([]);
 });
 

@@ -66,6 +66,7 @@ export function MnemonicReaderPane({
   projectPath,
   projectName,
   activeTrackId,
+  initialReading, onReading,
   turns = [],
   onClose,
   onLaunchCheckpoint,
@@ -73,6 +74,8 @@ export function MnemonicReaderPane({
   projectPath?: string;
   projectName?: string;
   activeTrackId?: string;
+  initialReading?: { doc: ReaderDocument; sectionId: string };
+  onReading?: (doc: ReaderDocument, sectionId: string) => void;
   turns?: readonly HarnessTurn[];
   onClose: () => void;
   onLaunchCheckpoint: (mode: LearningMode, prompt: string) => void;
@@ -86,7 +89,11 @@ export function MnemonicReaderPane({
   const [pasteTitle, setPasteTitle] = React.useState("");
   const [pasteBody, setPasteBody] = React.useState("");
   const [loading, setLoading] = React.useState(false);
-  const [doc, setDoc] = React.useState<ReaderDocument | null>(null);
+  const [doc, setDoc] = React.useState<ReaderDocument | null>(initialReading?.doc ?? null);
+  const sectionRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (initialReading) sectionRef.current?.scrollIntoView({block: "start"});
+  }, [initialReading]);
   const [verifiedMap, setVerifiedMap] = React.useState<VerifiedMap>({});
   const [pendingCheckpoint, setPendingCheckpoint] = React.useState<{
     docId: string;
@@ -172,6 +179,7 @@ export function MnemonicReaderPane({
         return;
       }
       setDoc(body.document);
+      if (body.document.sections.length) onReading?.(body.document, body.document.sections[0].id);
     } finally {
       setLoading(false);
     }
@@ -207,6 +215,7 @@ export function MnemonicReaderPane({
   );
 
   const triggerSectionPrompt = (section: ReaderSection, mode: LearningMode) => {
+    if (doc) onReading?.(doc, section.id);
     const excerpt = section.content.slice(0, 2600);
     const header =
       mode === "quiz"
@@ -426,6 +435,7 @@ export function MnemonicReaderPane({
             return (
               <article
                 key={section.id}
+                ref={initialReading?.sectionId === section.id ? sectionRef : undefined}
                 className={cn(
                   "rounded-xl border p-3 transition-colors",
                   isVerified
@@ -452,7 +462,7 @@ export function MnemonicReaderPane({
                       variant="ghost"
                       size="xs"
                       aria-pressed={isRead}
-                      onClick={() => updateVerification(doc.id, section.id, !isRead)}
+                      onClick={() => { onReading?.(doc, section.id); updateVerification(doc.id, section.id, !isRead); }}
                     >
                       {isRead ? <CheckCircle2 aria-hidden /> : <Circle aria-hidden />}
                       {isRead ? "Read" : "Mark read"}
