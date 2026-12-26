@@ -6,7 +6,16 @@
  * acting only as a synchronous initial cache and one-time migration source.
  */
 
+export interface LabRun {
+  generation: number;
+  code: string;
+  results: import("./interactive-labs").RefereeCheckResult[];
+  error: string | null;
+  stdout: string | null;
+}
+
 export interface LabDraftState {
+  runs?: LabRun[];
   code: string;
   generation: number;
   failedAttempts: number;

@@ -7,6 +7,7 @@ import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
 import {ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { DAY, feedbackEvents, recordLearning } from "@/lib/learning-insights";
 import {EMPTY_KNOWLEDGE_GRAPH, extractConceptsFromAnswer, mergeConceptsIntoGraph, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import type {HttpProviderId} from "@/lib/llm/providers";
 import {useWorkspaceState} from "./useWorkspaceState";
@@ -152,6 +153,11 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
       getCwd: () => effectiveCwdRef.current || undefined,
       onAgentSession: (aid, info) => setAgentSessions((prev) => ({...prev, [aid]: info})),
       onAssistantDone: ({trackId, turnId, mode, answer}) => {
+        const turns = runtime.getState().turnsByTrack[trackId] ?? [];
+        const previous = turns[turns.findIndex(t => t.id === turnId) - 1];
+        if (answer.trim() && previous && Date.now() - Date.parse(previous.createdAt) >= DAY) {
+          recordLearning(["returns"]);
+        }
         const {extracted} = extractConceptsFromAnswer(answer);
         if (!extracted) return;
         const merged = mergeConceptsIntoGraph(
@@ -164,6 +170,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
             projectId: runtime.getState().sessions.find((session) => session.id === trackId)?.projectId,
           },
         );
+        recordLearning(feedbackEvents(merged, turnId));
         handleUpdateKnowledgeGraphRef.current(merged);
       },
       onFirstTurnFailed: (trackId) => {

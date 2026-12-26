@@ -36,7 +36,7 @@ export const mellonStudyPackSchema = z.object({
   tagline: z.string().trim().min(1).max(220),
   kind: z.enum(["crucible", "roadmap", "onboarding"]).default("crucible"),
   mode: z.enum(["explain", "plan", "feynman", "quiz", "code", "crucible"]).default("crucible"),
-  difficulty: z.enum(["practitioner", "deep", "research"]).default("deep"),
+  difficulty: z.enum(["starter", "practitioner", "deep", "research"]).default("deep"),
   quarantineMode: z.enum(["blind", "zero-black-box"]).optional(),
   estimatedMinutes: z.number().int().min(5).max(180).optional(),
   author: z.string().trim().max(80).optional(),
@@ -51,6 +51,50 @@ export const mellonStudyPackSchema = z.object({
 export type MellonStudyPack = z.infer<typeof mellonStudyPackSchema>;
 
 export const BUILT_IN_STUDY_PACKS: MellonStudyPack[] = [
+  {
+    version: 1, id: "starter-bus", title: "Will everyone fit?",
+    tagline: "Fix a bus ticket check. Predict what happens when the last seat is taken.",
+    kind: "onboarding", mode: "code", difficulty: "starter", estimatedMinutes: 5,
+    tags: ["boundaries", "javascript"], concepts: [], edges: [],
+    survivalSpec: {
+      primitives: ["A bus has 12 seats. You know how many are taken and the size of the next group."],
+      invariants: ["Accept a group if everyone can sit, including an exact fit."],
+      adversaryPowers: ["A group can arrive when just one seat is left."],
+    },
+    starterPrompt: "Give me a bus with 12 seats. Ask me to predict whether three people can board when nine are seated, then write a boundary check. Wait for my attempt before feedback.",
+    referee: {
+      language: "javascript",
+      starterCode: "function canBoard(taken, group) {\n  return taken + group < 12;\n}",
+      harnessCode: `return [[7, 2, true], [9, 3, true], [11, 2, false]].map(([taken, group, expected]) => {
+  const actual = canBoard(taken, group);
+  return { name: taken + " seated, " + group + " boarding", passed: actual === expected,
+    detail: "Expected " + expected + ", got " + actual };
+});`,
+      hints: ["How many seats remain when nine are taken?", "Should equality count as a fit?"],
+    },
+  },
+  {
+    version: 1, id: "starter-receipt", title: "Check a grocery receipt",
+    tagline: "Find the missing item in a running total. Try an empty basket and a single purchase.",
+    kind: "onboarding", mode: "code", difficulty: "starter", estimatedMinutes: 8,
+    tags: ["loops", "javascript"], concepts: [], edges: [],
+    survivalSpec: {
+      primitives: ["Each entry is a price in cents."],
+      invariants: ["Count every purchase once. An empty basket costs zero."],
+      adversaryPowers: ["Items can have identical prices."],
+    },
+    starterPrompt: "Ask me to trace a loop that sums a receipt starting at index 1. Let me find a small failing basket before offering a hint. Then ask me to apply the fix to step counts.",
+    referee: {
+      language: "javascript",
+      starterCode: "function total(prices) {\n  let sum = 0;\n  for (let i = 1; i < prices.length; i++) sum += prices[i];\n  return sum;\n}",
+      harnessCode: `return [[[], 0], [[85], 85], [[25, 25, 50], 100]].map(([prices, expected]) => {
+  const name = JSON.stringify(prices);
+  const actual = total(prices);
+  return { name, passed: actual === expected, detail: "Expected " + expected + " cents, got " + actual };
+});`,
+      hints: ["Trace the loop for one price.", "Which array index contains the first price?"],
+    },
+  },
   {
     version: 1,
     id: "crucible-raft-consensus",

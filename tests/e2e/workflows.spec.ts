@@ -232,6 +232,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await page.getByRole("button", { name: /Study tools/i }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Study packs/i }).click();
   await expect(page.getByRole("heading", { name: /Study packs/i })).toBeVisible();
+  await page.getByRole("button", {name: /Replicated State Log/}).click();
   await expect(page.getByText(/Blind Quarantine/i)).toBeVisible();
   await page.getByRole("button", { name: /Peek spoilers/i }).click();
   await expect(page.getByText("Quorum Intersection").first()).toBeVisible();
@@ -272,6 +273,13 @@ function allowRequest(key, nowMs) {
 
   await page.getByRole("button", {name: /Resume lab/}).click();
   await expect(editor).toHaveValue("// changed after testing");
+  await page.getByText("Compare last two runs").click();
+  const runs = page.locator("details[open] section");
+  await expect(runs.first()).toContainText("tokens: cap");
+  await expect(runs.first()).toContainText("Passed");
+  await expect(runs.last()).toContainText("naive fixed window");
+  await expect(runs.last()).toContainText("Failed");
+  await expect(runs.first()).not.toContainText("// changed after testing");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
 
@@ -446,4 +454,104 @@ test("narrow Reader supports tab navigation with arrow keys", async ({page}) => 
   await sources.getByRole("tab", {selected: true}).press("End");
   await expect(sources.getByRole("tab", { name: "Paste" })).toBeFocused();
   await expect(page.getByLabel("Pasted study text")).toBeVisible();
+});
+
+test("narrow packs separate authoring, restore edits and run a starter without a tutor", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const open = async () => {
+    await page.getByRole("button", { name: /Study tools/i }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Study packs/i }).click();
+  };
+  await open();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("New pack")).toHaveCount(0);
+  await dialog.getByRole("button", {name: /Will everyone fit/}).click();
+  await expect(dialog.getByText(/Launching sends the exercise/)).toBeVisible();
+  await dialog.getByRole("button", {name:"Back to packs"}).click();
+  await dialog.getByRole("button", {name:"Manage packs"}).click();
+  await dialog.getByRole("button", {name:"New pack"}).click();
+  await dialog.getByLabel("Title", {exact:true}).fill("Unfinished exercise");
+  await dialog.getByLabel("Tagline").fill("Save the draft");
+  await page.keyboard.press("Escape");
+  await open();
+  await dialog.getByRole("button", {name:"Manage packs"}).click();
+  await dialog.getByRole("button", {name:"New pack"}).click();
+  await expect(dialog.getByLabel("Title", {exact:true})).toHaveValue("Unfinished exercise");
+  await expect(dialog.getByLabel("Tagline")).toHaveValue("Save the draft");
+  await dialog.getByRole("button", {name:"Discard draft"}).click();
+  await dialog.getByRole("button", {name:"Study packs"}).click();
+  await dialog.getByRole("button", {name: /Will everyone fit/}).click();
+  await dialog.getByRole("button", {name:"Open live lab"}).click();
+  await dialog.getByRole("button", {name:/Run tests/}).click();
+  await expect(dialog.getByText("2 of 3 tests passed")).toBeVisible();
+  await expect(dialog.getByText(/Tutor requests send code/)).toBeVisible();
+  await dialog.getByRole("button", {name:"Reveal hint"}).click();
+  await expect(dialog.getByText("How many seats remain when nine are taken?")).toBeVisible();
+  await expect(dialog.getByText("Should equality count as a fit?")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.getByRole("button", {name:/Resume lab/}).click();
+  await expect(dialog.getByText("View tested code")).toBeVisible();
+  await expect(dialog.getByText("How many seats remain when nine are taken?")).toBeVisible();
+  await dialog.getByRole("button",{name:"Next hint"}).click();
+  await expect(dialog.getByText("Should equality count as a fit?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await open();
+  await dialog.getByRole("button",{name:/Check a grocery receipt/}).click();
+  await dialog.getByRole("button",{name:"Open live lab"}).click();
+  await dialog.getByRole("button",{name:/Run tests/}).click();
+  await expect(dialog.getByText("1 of 3 tests passed")).toBeVisible();
+  await dialog.getByLabel("Crucible implementation editor").fill("function total(prices) { return prices.reduce((sum, price) => sum + price, 0); }");
+  await dialog.getByRole("button",{name:/Run tests/}).click();
+  await expect(dialog.getByText("All tests passed")).toBeVisible();
+});
+
+test("weekly review distinguishes attempts from self-ratings and resets counts only", async ({page, request}) => {
+  const now = new Date().toISOString();
+  const node = {id:"boundary", label:"Boundary checks", mastery:"practiced", summary:"",
+    updatedAt:now, trackIds:[], projectIds:[], evidence:[
+      {turnId:"practice", trackId:"t", timestamp:now, mode:"quiz", outcome:"transferred", note:"Applied to a new example"},
+      {turnId:"review-1", trackId:"t", timestamp:now, mode:"quiz", outcome:"transferred", note:"Self-rated example"},
+    ]};
+  await request.post("/api/knowledge-graph", {data:{graph:{version:1,updatedAt:now,nodes:[node],edges:[]}}});
+  await page.goto("/");
+  await page.getByRole("button",{name:/Try an offline exercise/i}).click();
+  await page.getByText("It finds B in slot 3").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Alt+t");
+  await page.getByRole("button",{name:/Study tools/i}).click();
+  await page.getByRole("button",{name:"Weekly review"}).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Applied to a new example");
+  await expect(dialog).not.toContainText("Self-rated example");
+  await dialog.getByText("Local counts", {exact:true}).click();
+  await expect(dialog.locator("dd").first()).toHaveText("1");
+  await dialog.getByText("Reset local counts").click();
+  await dialog.getByText("Confirm reset").click();
+  await expect(dialog.locator("dd").first()).toHaveText("0");
+  await expect(dialog).toContainText("Applied to a new example");
+  await dialog.getByText("Practice Boundary checks").click();
+  await expect(page.getByRole("article").last()).toContainText(/new application/);
+});
+
+test("Reader restores the visible section after a reload without marking it verified", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name:"Toggle split-pane mnemonic reader"}).click();
+  await page.getByRole("tab",{name:"Paste"}).click();
+  await page.getByLabel("Pasted source title").fill("Tides");
+  const chapters = Array.from({length:5}, (_, i) => "## Tide " + i + "\n" + "A wave crosses the bay. ".repeat(120));
+  await page.getByLabel("Pasted study text").fill(chapters.join("\n\n"));
+  await page.getByRole("button",{name:"Open in reader"}).click();
+  const reader = page.getByLabel("Split-pane Mnemonic Reader");
+  await expect(reader.getByText(/Checkpoints send/)).toBeVisible();
+  await reader.getByRole("article").nth(2).evaluate(el => el.scrollIntoView({block:"start"}));
+  await expect.poll(() => page.evaluate(() => {
+    const item = JSON.parse(localStorage.getItem("mellon-return:v1:all:reader") ?? "null");
+    return item?.task.sectionId === item?.task.doc.sections[2].id && !!item;
+  })).toBe(true);
+  await page.reload();
+  await page.getByRole("button",{name:/Continue reading.*Tides/}).click();
+  await expect(reader.getByText("Tide 2", {exact:true})).toBeInViewport();
+  await expect(reader.getByText("0/5 sections verified")).toBeVisible();
 });
