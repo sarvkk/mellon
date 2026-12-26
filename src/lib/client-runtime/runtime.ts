@@ -4,6 +4,7 @@ import type {
   HarnessTurn,
 } from "@/lib/acp/protocol";
 import type { StreamRequest, WorkspaceSnapshotPayload } from "@/lib/wire";
+import { hydratePreferencesFromWorkspace } from "@/lib/preferences-sync";
 import {
   hasWorkspaceContent,
   normalizeWorkspaceSnapshot,
@@ -267,6 +268,7 @@ export class ClientRuntime {
     try {
       const loaded = await this.transport.loadWorkspace();
       const server = loaded?.workspace ?? {};
+      hydratePreferencesFromWorkspace(server.preferences);
       this.workspaceRevision = server.revision ?? null;
       this.draftRevision = server.draftRevision ?? null;
       // Project imports populate rows before the first browser save. A revision

@@ -3,9 +3,11 @@ import { ensureStartupMaintenance, getMellonHome } from "./backup";
 import { getLocalDatabase, UnsupportedDbSchemaError } from "./local-db";
 import {
   importLegacyProjectTracks,
+  patchWorkspace,
   readWorkspace,
   workspaceHasData,
   writeWorkspace,
+  type WorkspacePatch,
   type WorkspaceSnapshot,
 } from "./workspace-store";
 
@@ -44,6 +46,14 @@ export async function saveWorkspaceForClient(
   ensureStartupMaintenance();
   const db = await readyWorkspaceDatabase();
   return writeWorkspace(db, workspaceInput);
+}
+
+export async function patchWorkspaceForClient(
+  patch: WorkspacePatch,
+): Promise<{ savedAt: string; revision: string }> {
+  ensureStartupMaintenance();
+  const db = await readyWorkspaceDatabase();
+  return patchWorkspace(db, patch);
 }
 
 export { UnsupportedDbSchemaError };

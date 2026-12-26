@@ -1,4 +1,5 @@
 import type { LearningMode } from "@/lib/acp/protocol";
+import { getCachedPreference, setPreference } from "@/lib/preferences-sync";
 
 export type BuiltinShortcutAction =
   | "commandPalette"
@@ -155,6 +156,22 @@ export function formatCombo(combo: string): string {
 }
 
 export function loadKeybindConfig(): KeybindConfig {
+  const cached = getCachedPreference<Partial<KeybindConfig> | null>("keybinds", null);
+  if (cached && typeof cached === "object") {
+    return {
+      overrides: cached.overrides && typeof cached.overrides === "object" ? cached.overrides : {},
+      custom: Array.isArray(cached.custom)
+        ? cached.custom.filter(
+            (item) =>
+              item &&
+              typeof item.id === "string" &&
+              typeof item.label === "string" &&
+              typeof item.combo === "string" &&
+              typeof item.payload === "string",
+          )
+        : [],
+    };
+  }
   try {
     const raw = window.localStorage.getItem(KEYBINDS_STORAGE_KEY);
     if (!raw) return DEFAULT_KEYBIND_CONFIG;
@@ -178,6 +195,7 @@ export function loadKeybindConfig(): KeybindConfig {
 }
 
 export function saveKeybindConfig(config: KeybindConfig): void {
+  setPreference("keybinds", config);
   try {
     window.localStorage.setItem(KEYBINDS_STORAGE_KEY, JSON.stringify(config));
   } catch {

@@ -11,6 +11,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pr-title:
+    name: Validate PR title (Conventional Commits)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Conventional Commit format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          node -e '
+            const title = (process.env.PR_TITLE || "").trim();
+            const re = /^(feat|fix|perf|docs|style|refactor|test|build|ci|chore|revert)(\([a-z0-9._\/-]+\))?!?: .+/;
+            if (!re.test(title)) {
+              console.error(`PR title must follow Conventional Commits (e.g. "feat(labs): add venv picker"). Got: ${title}`);
+              process.exit(1);
+            }
+          '
+
   changes:
     name: Detect affected jobs
     runs-on: ubuntu-latest

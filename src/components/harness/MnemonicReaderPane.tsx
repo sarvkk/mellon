@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
+import { getCachedPreference, setPreference } from "@/lib/preferences-sync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,22 +26,39 @@ import type { ReaderDocument, ReaderSection } from "@/lib/mnemonic-reader";
 
 const VERIFIED_STORAGE_KEY = "mellon-reader-verified:v1";
 
-function loadVerifiedMap(): Record<string, string[]> {
+const verifiedMapSchema = z.record(z.string(), z.array(z.string()));
+type VerifiedMap = z.infer<typeof verifiedMapSchema>;
+
+function loadVerifiedMap(): VerifiedMap {
+  const cached = verifiedMapSchema.safeParse(getCachedPreference("verifiedReaderSections", null));
+  if (cached.success) return cached.data;
+
   try {
     const raw = window.localStorage.getItem(VERIFIED_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as Record<string, string[]>;
+    const legacy = verifiedMapSchema.parse(JSON.parse(raw));
+    setPreference("verifiedReaderSections", legacy);
+    return legacy;
   } catch {
     return {};
   }
 }
 
-function saveVerifiedMap(map: Record<string, string[]>): void {
+function saveVerifiedMap(map: VerifiedMap): void {
+  setPreference("verifiedReaderSections", map);
   try {
     window.localStorage.setItem(VERIFIED_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
+}
+
+function PdfBadge() {
+  return (
+    <span className="shrink-0 rounded border border-line bg-panel-2 px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none text-dim">
+      PDF
+    </span>
+  );
 }
 
 export function MnemonicReaderPane({
@@ -67,7 +86,7 @@ export function MnemonicReaderPane({
   const [pasteBody, setPasteBody] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [doc, setDoc] = React.useState<ReaderDocument | null>(null);
-  const [verifiedMap, setVerifiedMap] = React.useState<Record<string, string[]>>({});
+  const [verifiedMap, setVerifiedMap] = React.useState<VerifiedMap>({});
   const [pendingCheckpoint, setPendingCheckpoint] = React.useState<{
     docId: string;
     sectionId: string;
@@ -79,6 +98,16 @@ export function MnemonicReaderPane({
   React.useEffect(() => {
     setVerifiedMap(loadVerifiedMap());
   }, []);
+
+  const updateVerification = React.useCallback((docId: string, sectionId: string, verified: boolean) => {
+    const current = new Set(verifiedMap[docId] ?? []);
+    if (current.has(sectionId) === verified) return;
+    if (verified) current.add(sectionId);
+    else current.delete(sectionId);
+    const next = { ...verifiedMap, [docId]: Array.from(current) };
+    setVerifiedMap(next);
+    saveVerifiedMap(next);
+  }, [verifiedMap]);
 
   // Automatically verify a section only after the learner replies in a follow-up
   // turn (idx >= 1) on the SAME track, and that reply records passing mastery/recall
@@ -112,17 +141,10 @@ export function MnemonicReaderPane({
 
     if (!evaluatedTurn) return;
     const { docId, sectionId, anchor } = pendingCheckpoint;
-    setVerifiedMap((prev) => {
-      const current = new Set(prev[docId] ?? []);
-      if (current.has(sectionId)) return prev;
-      current.add(sectionId);
-      const next = { ...prev, [docId]: Array.from(current) };
-      saveVerifiedMap(next);
-      return next;
-    });
+    updateVerification(docId, sectionId, true);
     toast.success(`Verified ${anchor} from checkpoint`);
     setPendingCheckpoint(null);
-  }, [pendingCheckpoint, turns, activeTrackId]);
+  }, [pendingCheckpoint, turns, activeTrackId, updateVerification]);
 
   React.useEffect(() => {
     if (!projectPath) {
@@ -195,18 +217,6 @@ export function MnemonicReaderPane({
     [doc, verifiedMap],
   );
 
-  const toggleVerified = (sectionId: string) => {
-    if (!doc) return;
-    setVerifiedMap((prev) => {
-      const current = new Set(prev[doc.id] ?? []);
-      if (current.has(sectionId)) current.delete(sectionId);
-      else current.add(sectionId);
-      const next = { ...prev, [doc.id]: Array.from(current) };
-      saveVerifiedMap(next);
-      return next;
-    });
-  };
-
   const triggerSectionPrompt = (section: ReaderSection, mode: LearningMode) => {
     if (doc) {
       setPendingCheckpoint({
@@ -259,6 +269,7 @@ export function MnemonicReaderPane({
                 : "Read with anchored checkpoints"}
             </p>
           </div>
+          {doc && /\.pdf(?:$|[\s?#])/i.test(doc.sourceLabel) && <PdfBadge />}
         </div>
         <div className="flex items-center gap-1">
           {doc && (
@@ -338,10 +349,13 @@ export function MnemonicReaderPane({
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               {!projectPath ? (
                 <p className="rounded-lg border border-dashed border-line p-4 text-[12px] text-dim">
-                  Link a local project in the sidebar to read its source files with line-anchored checkpoints.
+                  Link a project in the sidebar to read local PDFs, code, and Markdown. For arXiv HTML, choose arXiv / URL.
                 </p>
               ) : (
                 <>
+                  <p className="text-[12px] text-dim">
+                    Open code, Markdown, or a local PDF. PDF checkpoints follow page numbers.
+                  </p>
                   <Input
                     value={fileQuery}
                     onChange={(e) => setFileQuery(e.target.value)}
@@ -359,6 +373,7 @@ export function MnemonicReaderPane({
                         className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[11.5px] text-ink transition-colors hover:bg-panel-2"
                       >
                         <span className="truncate">{rel}</span>
+                        {/\.pdf$/i.test(rel) && <PdfBadge />}
                       </button>
                     ))}
                     {filteredFiles.length === 0 && (
@@ -373,7 +388,7 @@ export function MnemonicReaderPane({
           {sourceTab === "url" && (
             <form onSubmit={(e) => void loadUrl(e)} className="space-y-2.5">
               <p className="text-[12px] text-dim">
-                Drop an <code className="font-mono text-ink">arxiv.org/abs/...</code> paper or technical article. Mellon auto-resolves arXiv HTML and breaks it into anchored sections.
+                Paste a link to a technical article or an arXiv paper to read its HTML. For local PDFs, choose Project file.
               </p>
               <Input
                 value={urlInput}
@@ -435,7 +450,7 @@ export function MnemonicReaderPane({
                   </div>
                   <button
                     type="button"
-                    onClick={() => toggleVerified(section.id)}
+                    onClick={() => updateVerification(doc.id, section.id, !isVerified)}
                     title={isVerified ? "Mark unverified" : "Mark section verified"}
                     className={cn(
                       "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors",

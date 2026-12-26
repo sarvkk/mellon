@@ -52,6 +52,7 @@ export class PersistentAcpRuntime {
   private handshakeWireLog: Array<{ direction: "out" | "in"; payload: unknown }> = [];
   private activeTracks = new Set<string>();
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
+  private lastUsedAt = Date.now();
 
   constructor(agentId: AcpAgentId, cwd: string, hooks: AcpProviderHooks = {}) {
     this.agentId = agentId;
@@ -75,6 +76,18 @@ export class PersistentAcpRuntime {
 
   canBeAdopted(): boolean {
     return this.activeTracks.size === 0 && !this.sessions.hasNonProbeSessions();
+  }
+
+  isIdle(): boolean {
+    return this.activeTracks.size === 0 && this.probePromise === null;
+  }
+
+  getLastUsedAt(): number {
+    return this.lastUsedAt;
+  }
+
+  touch(now = Date.now()): void {
+    this.lastUsedAt = now;
   }
 
   canServeProbe(): boolean {
@@ -386,6 +399,7 @@ export class PersistentAcpRuntime {
   }
 
   async probeSessionInfo(): Promise<AcpSessionInfo> {
+    this.touch();
     // Share the entire handshake, including the async configuration window.
     // A track may take ownership of this runtime while the probe is pending.
     if (this.probePromise) return this.probePromise;
@@ -434,6 +448,7 @@ export class PersistentAcpRuntime {
       callbacks.onError("A prompt is already running on this track. Wait for it to finish or stop it first.");
       return;
     }
+    this.touch();
     this.activeTracks.add(trackId);
     const wireListener = (dir: "out" | "in", payload: unknown) => callbacks.onWire(dir, payload);
     // Drain the prefix synchronously before subscribing to live responses.
@@ -556,6 +571,7 @@ export class PersistentAcpRuntime {
         cancelPendingPermissionsForSession(sid);
       }
       this.activeTracks.delete(trackId);
+      this.touch();
       this.wireListeners.delete(wireListener);
     }
   }
@@ -584,6 +600,53 @@ export class PersistentAcpRuntime {
 }
 
 const GLOBAL_POOL_KEY = "__mellon_acp_pool_v1__";
+const GLOBAL_SWEEP_KEY = "__mellon_acp_pool_sweep_v1__";
+const DEFAULT_IDLE_TTL_MS = 20 * 60 * 1000;
+const DEFAULT_POOL_MAX_SIZE = 6;
+const SWEEP_INTERVAL_MS = 60 * 1000;
+
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function evictIdleAcpRuntimes(
+  now = Date.now(),
+  opts?: { idleTtlMs?: number; maxSize?: number },
+): number {
+  const pool = getPool();
+  const idleTtlMs =
+    opts?.idleTtlMs ?? readPositiveIntEnv("MELLON_ACP_IDLE_TTL_MS", DEFAULT_IDLE_TTL_MS);
+  const maxSize =
+    opts?.maxSize ?? readPositiveIntEnv("MELLON_ACP_POOL_MAX", DEFAULT_POOL_MAX_SIZE);
+  let evicted = 0;
+
+  // 1. Evict any idle runtime whose last activity exceeded the idle TTL.
+  for (const [key, runtime] of pool.entries()) {
+    if (runtime.isIdle() && now - runtime.getLastUsedAt() >= idleTtlMs) {
+      pool.delete(key);
+      runtime.dispose();
+      evicted += 1;
+    }
+  }
+
+  // 2. If still above maxSize, evict oldest idle runtimes (LRU) without touching active turns.
+  if (pool.size > maxSize) {
+    const idleEntries = Array.from(pool.entries())
+      .filter(([, runtime]) => runtime.isIdle())
+      .toSorted((a, b) => a[1].getLastUsedAt() - b[1].getLastUsedAt());
+    for (const [key, runtime] of idleEntries) {
+      if (pool.size <= maxSize) break;
+      pool.delete(key);
+      runtime.dispose();
+      evicted += 1;
+    }
+  }
+
+  return evicted;
+}
 
 function getPool(): Map<string, PersistentAcpRuntime> {
   const g = globalThis as Record<string, unknown>;
@@ -591,12 +654,23 @@ function getPool(): Map<string, PersistentAcpRuntime> {
     const pool = new Map<string, PersistentAcpRuntime>();
     g[GLOBAL_POOL_KEY] = pool;
     const shutdown = () => {
+      const timer = g[GLOBAL_SWEEP_KEY] as ReturnType<typeof setInterval> | undefined;
+      if (timer) {
+        clearInterval(timer);
+        delete g[GLOBAL_SWEEP_KEY];
+      }
       for (const runtime of pool.values()) runtime.dispose();
       pool.clear();
     };
     process.once("exit", shutdown);
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);
+
+    const sweep = setInterval(() => {
+      evictIdleAcpRuntimes();
+    }, SWEEP_INTERVAL_MS);
+    if (typeof sweep.unref === "function") sweep.unref();
+    g[GLOBAL_SWEEP_KEY] = sweep;
   }
   return g[GLOBAL_POOL_KEY] as Map<string, PersistentAcpRuntime>;
 }
@@ -610,33 +684,46 @@ export function getPersistentAcpRuntime(
   const pool = getPool();
   const key = JSON.stringify([agentId, cwd, trackId]);
   let runtime = pool.get(key);
-  if (!runtime && trackId !== undefined) {
+  if (runtime) {
+    runtime.touch();
+    return runtime;
+  }
+  if (trackId !== undefined) {
     // Adopt an already-warmed, idle probe runtime for the first real track so
     // the first prompt skips a second process spawn + initialize + session/new.
     const probeKey = JSON.stringify([agentId, cwd, undefined]);
     const probeRuntime = pool.get(probeKey);
     if (probeRuntime && probeRuntime.canBeAdopted()) {
       pool.delete(probeKey);
+      probeRuntime.touch();
       pool.set(key, probeRuntime);
       return probeRuntime;
     }
   }
-  if (!runtime && trackId === undefined) {
+  if (trackId === undefined) {
     // When re-probing models after a track already adopted the probe runtime,
     // reuse its pending handshake or cached session info.
     for (const existing of pool.values()) {
       if (existing.agentId === agentId && existing.cwd === cwd && existing.canServeProbe()) {
+        existing.touch();
         return existing;
       }
     }
   }
-  if (!runtime) {
-    runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
-    pool.set(key, runtime);
-  }
+  evictIdleAcpRuntimes(Date.now(), {
+    maxSize: Math.max(1, readPositiveIntEnv("MELLON_ACP_POOL_MAX", DEFAULT_POOL_MAX_SIZE) - 1),
+  });
+  runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
+  pool.set(key, runtime);
   return runtime;
 }
 
 export function listPersistentAcpRuntimes(): PersistentAcpRuntime[] {
   return Array.from(getPool().values());
+}
+
+export function clearPersistentAcpPoolForTests(): void {
+  const pool = getPool();
+  for (const runtime of pool.values()) runtime.dispose();
+  pool.clear();
 }

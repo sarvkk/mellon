@@ -39,6 +39,12 @@
     "react/immutability": "off",
     "react/preserve-manual-memoization": "off",
     "react-hooks/exhaustive-deps": "warn",
-    "react/incompatible-library": "off"
+    "react/incompatible-library": "off",
+    "import/no-unassigned-import": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/require-post-message-target-origin": "off",
+    "eslint/no-underscore-dangle": "off"
   }
 }

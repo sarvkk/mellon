@@ -6,10 +6,13 @@ import {
   Code2,
   Download,
   Package,
+  Pencil,
+  Plus,
   Search,
   Trash2,
   Upload,
 } from "lucide-react";
+import { StudyPackEditorForm } from "./StudyPackEditorForm";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -46,36 +49,36 @@ export function StudyPacksDialog({
     BUILT_IN_STUDY_PACKS.map((p) => ({ ...p, builtIn: true })),
   );
   const [selectedId, setSelectedId] = React.useState<string>(BUILT_IN_STUDY_PACKS[0]?.id ?? "");
-  const [revealBlindSpoilers, setRevealBlindSpoilers] = React.useState(false);
+  const [revealedId, setRevealedId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
   const [difficultyFilter, setDifficultyFilter] = React.useState<"all" | "practitioner" | "deep" | "research">("all");
-  const [importing, setImporting] = React.useState(false);
+  const [view, setView] = React.useState<"browse" | "import" | "new" | PackItem>("browse");
+  const importing = view === "import";
+  const editing = view === "new" || typeof view === "object";
   const [importJson, setImportJson] = React.useState("");
   const [importError, setImportError] = React.useState<string | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const loadPacks = React.useCallback(async () => {
-    try {
-      const res = await fetch("/api/packs");
-      if (!res.ok) return;
-      const data = (await res.json()) as { packs?: PackItem[] };
-      if (Array.isArray(data.packs) && data.packs.length > 0) {
-        setPacks(data.packs);
-      }
-    } catch {
-      // keep built-in fallback
-    }
+  const loadPacks = React.useCallback((signal?: AbortSignal) => {
+    return fetch("/api/packs", { signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { packs?: PackItem[] };
+        if (Array.isArray(data.packs) && data.packs.length > 0 && !signal?.aborted) {
+          setPacks(data.packs);
+        }
+      })
+      .catch(() => {
+        // Keep the local list if a refresh fails.
+      });
   }, []);
 
   React.useEffect(() => {
-    if (open) {
-      void loadPacks();
-    }
+    if (!open) return;
+    const controller = new AbortController();
+    void loadPacks(controller.signal);
+    return () => controller.abort();
   }, [open, loadPacks]);
-
-  React.useEffect(() => {
-    setRevealBlindSpoilers(false);
-  }, [selectedId]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -95,6 +98,28 @@ export function StudyPacksDialog({
     [filtered, selectedId],
   );
 
+  const revealBlindSpoilers = selected?.id === revealedId;
+
+  const savePack = async (pack: MellonStudyPack) => {
+    const res = await fetch("/api/packs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pack }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { pack?: PackItem; error?: string };
+    const saved = body.pack;
+    if (!res.ok || !saved) throw new Error(body.error || "Failed to save study pack.");
+
+    setPacks((current) => [saved, ...current.filter((p) => p.id !== saved.id)]);
+    await loadPacks();
+    setQuery("");
+    setDifficultyFilter("all");
+    setRevealedId(null);
+    setSelectedId(saved.id);
+    setView("browse");
+    toast.success(`${importing ? "Imported" : "Saved"} "${saved.title}"`);
+  };
+
   const handleImportSubmit = async () => {
     const parsed = parseStudyPackJson(importJson);
     if (!parsed.ok) {
@@ -103,23 +128,10 @@ export function StudyPacksDialog({
     }
     setImportError(null);
     try {
-      const res = await fetch("/api/packs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pack: parsed.pack }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setImportError(body.error || "Failed to save study pack.");
-        return;
-      }
-      await loadPacks();
-      setSelectedId(parsed.pack.id);
-      setImporting(false);
+      await savePack(parsed.pack);
       setImportJson("");
-      toast.success(`Imported "${parsed.pack.title}"`);
-    } catch {
-      setImportError("Network error while saving study pack.");
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Failed to save study pack.");
     }
   };
 
@@ -170,27 +182,37 @@ export function StudyPacksDialog({
             <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
                 <Package className="h-4 w-4 text-brand" aria-hidden />
-                <span>Study &amp; Crucible Packs</span>
-                <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
+                {editing ? (view === "new" ? "New Pack" : "Edit Pack") : "Study & Crucible Packs"}
+                {!editing && <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
                   {packs.length}
-                </span>
+                </span>}
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-[11.5px] text-dim">
-                Day-zero Crucible challenges and structured study roadmaps.
+                {editing ? "Save this pack to your local library." : "Day-zero Crucible challenges and structured study roadmaps."}
               </DialogDescription>
             </div>
-            <Button
-              type="button"
-              size="xs"
-              variant={importing ? "accent" : "outline"}
-              onClick={() => setImporting((v) => !v)}
-            >
-              <Upload className="h-3 w-3" aria-hidden />
-              {importing ? "Browse packs" : "Import .mellon-pack"}
-            </Button>
+            {!editing && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={importing ? "accent" : "outline"}
+                  onClick={() => setView(importing ? "browse" : "import")}
+                >
+                  <Upload className="h-3 w-3" aria-hidden />
+                  {importing ? "Browse packs" : "Import .mellon-pack"}
+                </Button>
+                {!importing && (
+                  <Button type="button" size="xs" variant="accent" onClick={() => setView("new")}>
+                    <Plus className="h-3 w-3" aria-hidden />
+                    New Pack
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
-          {!importing && (
+          {view === "browse" && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
                 {(["all", "practitioner", "deep", "research"] as const).map((lvl) => (
@@ -224,7 +246,13 @@ export function StudyPacksDialog({
           )}
         </DialogHeader>
 
-        {importing ? (
+        {editing ? (
+          <StudyPackEditorForm
+            pack={view === "new" ? undefined : view}
+            onSave={savePack}
+            onCancel={() => setView("browse")}
+          />
+        ) : importing ? (
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -266,7 +294,7 @@ export function StudyPacksDialog({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" size="sm" variant="ghost" onClick={() => setImporting(false)}>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setView("browse")}>
                 Cancel
               </Button>
               <Button
@@ -291,7 +319,7 @@ export function StudyPacksDialog({
                       key={pack.id}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setSelectedId(pack.id)}
+                      onClick={() => { setRevealedId(null); setSelectedId(pack.id); }}
                       className={cn(
                         "w-full rounded-lg px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/50",
                         active
@@ -371,17 +399,23 @@ export function StudyPacksDialog({
                       <p className="mt-1 text-[12.5px] leading-relaxed text-dim">{selected.tagline}</p>
                     </div>
                     {!selected.builtIn && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        aria-label={`Delete ${selected.title}`}
-                        title={`Delete ${selected.title}`}
-                        onClick={() => void handleDeletePack(selected.id)}
-                        className="shrink-0 text-danger hover:bg-danger/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button type="button" size="xs" variant="outline" onClick={() => setView(selected)}>
+                          <Pencil className="h-3 w-3" aria-hidden />
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          aria-label={`Delete ${selected.title}`}
+                          title={`Delete ${selected.title}`}
+                          onClick={() => void handleDeletePack(selected.id)}
+                          className="shrink-0 text-danger hover:bg-danger/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                        </Button>
+                      </div>
                     )}
                   </div>
 
@@ -428,7 +462,7 @@ export function StudyPacksDialog({
                         {selected.quarantineMode === "blind" && (
                           <button
                             type="button"
-                            onClick={() => setRevealBlindSpoilers((v) => !v)}
+                            onClick={() => setRevealedId(revealBlindSpoilers ? null : selected.id)}
                             className="font-mono text-[10.5px] text-brand hover:underline"
                           >
                             {revealBlindSpoilers ? "Re-hide spoilers" : "Peek spoilers"}

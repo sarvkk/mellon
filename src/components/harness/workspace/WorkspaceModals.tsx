@@ -355,6 +355,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
             if (!open) setActiveLiveLab(null);
           }}
           spec={activeLiveLab}
+          projectPath={activeProject?.path}
           onSendToTutor={(prompt) => {
             setLearningMode("crucible");
             void runPrompt(prompt, "crucible");

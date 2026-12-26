@@ -24,6 +24,7 @@ workflow_dispatch on main
    │
    ├─ release job (needs build)
    │    ├─ downloads all artifacts into release/
+   │    ├─ generates release/SHA256SUMS.txt and attests artifacts (actions/attest@v4)
    │    ├─ semantic-release reads commits since the last tag
    │    ├─ verifies the calculated version matches the installers
    │    ├─ uses prepared notes or generates them and updates package.json
@@ -115,8 +116,22 @@ becomes `**acp:** ...` in the release notes.
   - `Mellon-X.Y.Z-<arch>.dmg` / `-mac.zip` (macOS)
   - `Mellon-Setup-X.Y.Z-<arch>.exe` (Windows NSIS installer)
   - `latest-linux.yml`, `latest-mac.yml`, `latest.yml` (electron-updater feeds)
+  - `SHA256SUMS.txt` (SHA-256 checksums for every attached file, starting after v0.4.0)
+- GitHub build provenance attestations for every file listed in `SHA256SUMS.txt` (generated via `actions/attest@v4`).
 - If release files changed, a follow-up commit `chore(release): X.Y.Z [skip ci]` that writes the changelog
   and version back to `main`. `[skip ci]` stops it from re-triggering the workflow.
+- If `MELLON_SITE_DISPATCH_TOKEN` is configured in repository secrets, the workflow dispatches `mellon-release-published` to `sarvkk/mellon-site` so `mellonlab.space` syncs downloads immediately instead of waiting for the 6-hour cron.
+
+## Verifying downloads
+
+For releases published after v0.4.0, download the installer and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/sarvkk/mellon/releases):
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify Mellon-<version>-<arch>.<ext> --repo sarvkk/mellon
+```
+
+On macOS, `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` works without installing coreutils.
 
 **Settings → Updates** shows the two most recent entries from the bundled
 `CHANGELOG.md` through `GET /api/release`. The panel displays up to four
