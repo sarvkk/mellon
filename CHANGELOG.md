@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.1](https://github.com/sarvkk/mellon/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+### Features
+
+- Opened directly in the composer with an optional replayable tour (**Take a tour**), an offline hash-table first lesson (**Try an offline exercise**), live-probe model recommendations, and topic recovery after sign-in or model failures.
+- Separated **Study packs** from authoring (**Manage packs**) and added two beginner starter packs (**Will everyone fit?** and **Check a grocery receipt**).
+- Upgraded the Mnemonic Reader with **Choose local PDF** upload (multipart, 25 MB), server-side file search (`query`, `pdfOnly`, up to 10,000 scanned entries), **Show more** pagination, and saved visible reading position.
+- Added last-two-run comparison and progressive hint updates to Live Labs, plus grounded checkpoint verification in the Reader.
+
+### Learning Experience
+
+- Added a continuation card derived from saved turns, drafts, Reader sections, and live labs, plus sidebar **All / Unfinished / Recent** filters and automatic hiding of repeated runtime labels when all tracks use one agent.
+- Unified the project-scoped review queue (`GET /api/review/triage`, `POST /api/review/grade`), resumable 60s Micro-Drill batches, and evidence-led concept details separating self-ratings from demonstrated recall and transfer.
+- Added an optional **Weekly review** in **Study tools** tracking verified applications, delayed transfer (`>= 7` days), recurring gaps, open questions, and fresh application prompts.
+- Verified focus restoration and visible focus rings across all 8 light/dark themes.
+
+### Reliability & Performance
+
+- Added a save-failure banner with **Copy unsaved work**, **Download unsaved work**, and **Retry save** (including preference sync), plus load-error recovery and profile save retry.
+- Added local perceived-performance metrics (`window.__mellonPerf` and browser Performance API marks) for cold start to composer, model readiness, first answer, and large-track reopen.
+
+### Privacy
+
+- Kept search queries (`POST /api/search`), Electron clipboard captures (`mellon:take-clip` IPC), and prompt handoffs out of URLs.
+- Restricted URL navigation state to allowlisted static enums (`panel`, `packDifficulty`, `graphView`, `graphMastery`, `graphScope`) with no paths or text.
+- Stored optional weekly learning counters (`mellon-learning-counts:v1`) strictly on-device as UTC dates and aggregate totals, resettable from **Weekly review**.
+
 ## [0.5.0](https://github.com/sarvkk/mellon/compare/v0.4.0...v0.5.0) (2026-12-26)
 
 ### Features

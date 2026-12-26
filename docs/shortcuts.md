@@ -16,7 +16,7 @@ switch learning modes, or switch runtimes.
 | Focus prompt box | `⌘/Ctrl + /` (or `/` outside inputs) |
 | Stash / pop draft message | `⌘/Ctrl + S` |
 | Model picker | `⌘/Ctrl + M` |
-| Cycle learning mode | `Alt + M` |
+| Cycle learning mode (`/explain` → `/plan` → `/feynman` → `/quiz` → `/code` → `/crucible`) | `Alt + M` |
 | Track setup | `⌘/Ctrl + Shift + S` |
 | 60s Micro-Drill | `⌘/Ctrl + Shift + M` |
 | Quick Capture (desktop global) | `⌘/Ctrl + Shift + C` |
@@ -24,4 +24,7 @@ switch learning modes, or switch runtimes.
 | Usage dashboard | `⌘/Ctrl + Shift + U` |
 | Toggle wire inspector | `⌘/Ctrl + J` |
 | Toggle dark / light theme | `Alt + T` |
-| Stop active generation | `Esc` |
+| Stop active generation (outside inputs/overlays) | `Esc` |
+
+You can also pick any of the six modes directly from the **Study mode** button
+in the composer; switching modes keeps your current draft topic intact.

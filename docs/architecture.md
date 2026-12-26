@@ -17,7 +17,7 @@
 │   ├── mac-env.cjs                  # macOS PATH/environment helper
 │   ├── main.cjs                     # Electron shell (port, bounds, notifications, auto-updater, navigation guard)
 │   ├── readiness.cjs                # Startup banner, HTTP fallback, and navigation checks
-│   └── preload.cjs                  # contextBridge: notify, version, updater IPC
+│   └── preload.cjs                  # contextBridge: notify, version, updater, mellon:take-clip IPC
 ├── public/
 │   ├── brand/                       # App icon, README banner, and brand SVGs
 │   └── brands/                      # Agent runtime brand SVGs (antigravity, claude, codex, copilot, opencode)
@@ -48,19 +48,19 @@
     │   │   ├── fonts/               # system + uploaded font catalog, binaries, and @font-face CSS
     │   │   ├── media/               # allowlisted local raster image streaming
     │   │   ├── profile/             # learner profile persistence
-    │   │   ├── workspace/           # SQLite workspace snapshot GET/PUT
+    │   │   ├── workspace/           # SQLite workspace snapshot GET/PUT/PATCH
     │   │   ├── secrets/             # masked provider key status + save/delete
     │   │   ├── diagnostics/         # snapshot + copyable text
-    │   │   ├── search/              # FTS5 + notes + concepts unified search
+    │   │   ├── search/              # FTS5 + notes + concepts unified search (POST/GET)
     │   │   ├── mcp/                 # MCP JSON-RPC passthrough gateway
     │   │   ├── knowledge-graph/     # concept graph GET/POST (reconciled against SQLite)
-    │   │   ├── labs/                # local Python 3 referee execution (`POST /api/labs/run`)
+    │   │   ├── labs/                # Python venv discovery (`GET /api/labs/venvs`) & referee (`POST /api/labs/run`)
     │   │   ├── calibration/         # epistemic calibration score, buckets, and blind spots
     │   │   ├── flights/             # isolated git-worktree Flight Simulator (scan, start, check, abort)
-    │   │   ├── review/              # FSRS + FIRe triage (GET /triage) and grading (POST /grade)
+    │   │   ├── review/              # project-scoped FSRS + FIRe triage (GET /triage) and grading (POST /grade)
     │   │   ├── packs/               # built-in & custom .mellon-pack.json CRUD
     │   │   ├── captures/            # quick capture inbox CRUD
-    │   │   ├── reader/              # project-allowlisted file & SSRF-guarded URL section loader
+    │   │   ├── reader/              # server-side file search, 25 MB PDF upload, & URL section loader
     │   │   └── release/             # Offline changelog + optional GitHub update check
     │   ├── micro-drill/             # Standalone compact 60s recall & capture popover route
     │   ├── globals.css              # Tailwind v4 tokens, theme palettes, KaTeX & hljs styles
@@ -101,6 +101,12 @@
     │   ├── scar-tissue.ts           # Generational Crucible lineage extraction and SVG renderer
     │   ├── quick-captures-store.ts  # SQLite quick capture inbox store
     │   ├── mnemonic-reader.ts       # Sectioning, arXiv HTML normalization, AI export audit
+    │   ├── reader-checkpoint.ts     # Grounded, gap-free Reader checkpoint pass verification
+    │   ├── track-context.ts         # Derived continuation context from saved turns and drafts
+    │   ├── review-batch.ts          # Resumable Micro-Drill review batch progress helpers
+    │   ├── learning-insights.ts     # Weekly evidence, delayed transfer, recurring gaps, local counts
+    │   ├── url-nav-state.ts         # Allowlisted enum-only URL navigation state
+    │   ├── perf-metrics.ts          # Local Performance API marks & `window.__mellonPerf` snapshot
     │   ├── python-referee.ts        # Local Python 3 referee runner for `mellon-lab` Python challenges
     │   └── interactive-labs.ts      # TODO(human) parser, hint gating, sandboxed micro-sim & referee iframe builders
     └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
@@ -179,9 +185,21 @@ available and search falls back to LIKE.
 - `DELETE /api/projects/notes` validates the project path against
   `~/.mellon/projects.json`, rejects traversal/non-`.md`/symlink targets, and
   removes deleted notes from the FTS5 index.
-- `/api/reader/load` validates file paths against `~/.mellon/projects.json`
-  with symlink-escape checks, blocks loopback/private/RFC1918/IPv4-embedded IPv6
+- `/api/reader/load` supports server-side project file search (`query`,
+  `pdfOnly`, `limit`, scanning up to 10,000 entries), `multipart/form-data`
+  local PDF uploads (up to 25 MB, extracted via a temporary file removed in
+  `finally`), validates file paths against `~/.mellon/projects.json` with
+  symlink-escape checks, blocks loopback/private/RFC1918/IPv4-embedded IPv6
   hosts for URLs, and fails closed if DNS lookup fails.
+- Search uses `POST /api/search`, Electron clipboard captures hand off via the
+  sender-checked `mellon:take-clip` IPC (restricted to `microDrillWindow`),
+  and URL navigation state (`src/lib/url-nav-state.ts`) allows only static
+  enums (`panel`, `packDifficulty`, `graphView`, `graphMastery`, `graphScope`)
+  so local paths, search queries, and prompts never appear in URLs.
+- Local telemetry stays on-device: `src/lib/perf-metrics.ts` records perceived
+  startup/readiness/answer/reopen timings via the Performance API and
+  `window.__mellonPerf`, and `src/lib/learning-insights.ts` stores aggregate
+  UTC-day counts in `localStorage` (`mellon-learning-counts:v1`).
 - `/api/flights/*` validates project paths against `~/.mellon/projects.json`,
   isolates drills inside detached worktrees under `os.tmpdir()/mellon-flights/`,
   enforces 60-second test timeouts, unlinks the `node_modules` symlink before

@@ -1,16 +1,22 @@
 # Features
 
-## First-run walkthrough and learner profile
+## First launch, tour, and learner profile
 
-On first launch, Mellon introduces the learning modes and asks what you want
-to study and how you like to learn. It uses your answers to build a personal
-system prompt. To edit your profile or repeat the walkthrough, open
-**Settings → Learning**.
+Mellon opens directly in the composer instead of blocking on an onboarding
+wizard. If you want an overview of the six study modes, choose **Take a tour**
+from the empty state (replayable anytime). When you want to try Mellon without
+a connected model or internet connection, choose **Try an offline exercise** to
+work through the built-in hash-table deletion lesson (prediction, explanation,
+and transfer case).
 
-The profile can store focus topics, background level, analogy preferences,
-friction level, default learning mode, response style, and custom instructions.
-Mellon adds the profile prompt to HTTP provider requests and to each new ACP
-session.
+If an agent needs sign-in or a model probe fails, Mellon keeps your typed topic
+intact while you recheck the connection or pick another model. The model picker
+highlights models returned by a successful live probe as **Recommended**.
+
+To edit your learner profile (focus topics, background level, analogy
+preferences, friction level, default learning mode, response style, and custom
+instructions), open **Settings → Learning**. Mellon adds the profile prompt to
+HTTP provider requests and to each new ACP session.
 
 ## Projects and saved tracks
 
@@ -35,7 +41,12 @@ Set `MELLON_DB_PATH` to use a different location. Mellon imports legacy
 
 Mellon creates a track when you send your first prompt. If you switch away
 before sending it, Mellon saves a draft. It stores drafts separately so typing
-doesn't rewrite the conversation history.
+doesn't rewrite the conversation history. When you return, a continuation card
+derived from saved turns, drafts, Reader sections, and live labs lets you jump
+back in with one click.
+
+The sidebar offers **All**, **Unfinished**, and **Recent** filters and hides
+repeated agent labels when all tracks share one runtime.
 
 Start with one of six learning modes (`/explain`, `/plan`, `/feynman`, `/quiz`,
 `/code`, or `/crucible`). Empty tracks hide the runtime and model controls.
@@ -46,6 +57,10 @@ message in the composer.
 You can retry a completed turn with the selected runtime and model. To try a
 different approach and keep the original conversation, fork the track from
 an earlier turn.
+
+If saving a workspace, draft, or preference change fails, Mellon shows a
+recovery banner with **Copy unsaved work**, **Download unsaved work**, and
+**Retry save**.
 
 ## Knowledge graph, FSRS v5, & FIRe triage
 
@@ -63,10 +78,13 @@ Recall scheduling uses **FSRS v5** (`stability`, `difficulty`, power-law
 `retrievability`) combined with **Fractional Implicit Repetition (FIRe)** along
 `prerequisite` edges: passing an advanced concept propagates fractional credit
 down to its prerequisites and clears overdue prerequisite debt automatically.
-When multiple concepts are due, Mellon compresses the backlog into a guilt-free
-**Frontier Triage** session (`GET /api/review/triage`, `POST /api/review/grade`).
-Self-rated recall checks cap automatic mastery at `practiced`; `mastered`
-requires verified transfer evidence.
+When multiple concepts are due, Mellon compresses the backlog into a unified,
+project-scoped **Frontier Triage** review queue (`GET /api/review/triage`,
+`POST /api/review/grade`) with resumable Micro-Drill batches. Concept details
+are evidence-led, distinguishing self-ratings (`Self-rated recall` / `Self-rated
+gap`) from demonstrated tutor evidence (`Recalled from memory`, `Applied in a
+new example`, `Misconception`). Self-rated recall checks cap automatic mastery
+at `practiced`; `mastered` requires verified transfer evidence.
 
 ### Closed-loop KG-RAG tutor memory & epistemic calibration
 
@@ -110,11 +128,14 @@ unlinking the ephemeral `node_modules` symlink and pruning the worktree.
 ## Study & Crucible Packs and Scar-Tissue Cards
 
 Open **Study & Crucible Packs** from the empty state, header, or `Cmd/Ctrl+K`
-to launch one of 8 built-in flagship Crucible packs (such as Replicated State
-Log, Tiled SRAM Attention, Burst-Safe Rate Limiter, LSM-Tree, React Hooks,
-Congestion Control, Crash-Safe Page Cache, and Lock-Free Ring Buffer) or import
-custom `.mellon-pack.json` bundles (`/api/packs`). Blind Crucible packs keep
-canonical terminology quarantined in previews until Phase 3 unmasking.
+to launch one of 10 built-in packs: 2 beginner starter packs (**Will everyone
+fit?** and **Check a grocery receipt**) and 8 flagship Crucible packs (such as
+Replicated State Log, Tiled SRAM Attention, Burst-Safe Rate Limiter, LSM-Tree,
+React Hooks, Congestion Control, Crash-Safe Page Cache, and Lock-Free Ring
+Buffer). Use **Manage packs** to separate authoring, editing, and importing
+custom `.mellon-pack.json` bundles (`/api/packs`) from studying. Blind Crucible
+packs keep canonical terminology quarantined in previews until Phase 3
+unmasking.
 
 Open **Export Crucible Scar-Tissue Card** from the header or `Cmd/Ctrl+K` to
 preview and download a dynamic SVG or PNG card of a track's generational
@@ -124,12 +145,17 @@ portable `.mellon-pack.json`.
 ## Split-pane Mnemonic Reader & AI History Audit
 
 Toggle the **Reader** from the header or `Cmd/Ctrl+K` to study a registered
-project file, an arXiv paper (`arxiv.org/abs/...` auto-resolved to arXiv HTML),
-a public article URL, or pasted notes/code side-by-side with the tutor
-(`/api/reader/load`). Each section carries an anchor (`§2` or `file.ts:L1-L48`)
-and one-click **Quiz checkpoint**, **Teach-back**, and **Crucible** buttons;
-passing a checkpoint automatically verifies that section (scoped per project
-root hash).
+project file, a local PDF chosen via **Choose local PDF** (multipart upload up
+to 25 MB, extracted via `pdftotext` or Python fallback), an arXiv paper
+(`arxiv.org/abs/...` auto-resolved to arXiv HTML), a public article URL, or
+pasted notes/code side-by-side with the tutor (`/api/reader/load`). Project file
+listing runs server-side (`query`, `pdfOnly`, `limit`, scanning up to 10,000
+entries) with **Show more** pagination (60 initial matches, +100 per click).
+Each section carries an anchor (`§2`, page number, or `file.ts:L1-L48`) and
+one-click **Quiz checkpoint**, **Teach-back**, and **Crucible** buttons. The
+Reader saves your visible section so you can resume where you left off, and
+passing a checkpoint verifies that section only when the tutor records
+grounded, gap-free recall or transfer evidence (scoped per project root hash).
 
 Use **Audit ChatGPT / Claude export** in `Cmd/Ctrl+K` to parse an exported
 `conversations.json` 100% locally in the browser, cluster recurring technical
@@ -150,9 +176,10 @@ hands-on learning widgets inside the feed:
   implementations against a deterministic referee harness — JavaScript/TypeScript
   inside an isolated zero-network, no-`unsafe-eval` iframe sandbox with a
   2-second timeout, and Python 3 via `POST /api/labs/run` (`MELLON_PYTHON_BIN`
-  overrides the interpreter path). Labs support progressive hint gating
-  (`hints`, `noHints`, `hintsUnlockAfter`): hints unlock after the first failed
-  attempt by default, or after 3 failed attempts when `noHints: true`.
+  or per-project virtualenv selection via `GET /api/labs/venvs`). Labs save
+  tested runs so you can compare the last two runs and support progressive hint
+  gating (`hints`, `noHints`, `hintsUnlockAfter`): hints unlock after the first
+  failed attempt by default, or after 3 failed attempts when `noHints: true`.
 
 ## Menu-Bar Micro-Drill & Quick Capture
 
@@ -162,7 +189,8 @@ popover window (`/micro-drill`) backed by pre-baked SQLite recall prompts:
 - **`Cmd/Ctrl+Shift+M`** (global in Electron, or in-app): opens a 60-second
   active-recall drill with confidence calibration before reveal, FSRS rating,
   and FIRe feedback.
-- **`Cmd/Ctrl+Shift+C`**: captures clipboard text into the SQLite Quick Capture
+- **`Cmd/Ctrl+Shift+C`**: captures clipboard text via Electron IPC
+  (`mellon:take-clip`, never placed in URLs) into the SQLite Quick Capture
   inbox (`/api/captures`) so confusing errors or snippets can be studied later.
 
 Both the 60s Micro-Drill and Quick Capture inbox are also available in-app via
@@ -172,7 +200,8 @@ Both the 60s Micro-Drill and Quick Capture inbox are also available in-app via
 
 Press `Cmd/Ctrl+K` to search tracks and turns, open study notes or the knowledge
 graph, or export the current track as Markdown. As you type, the palette
-queries `GET /api/search?q=...` across three sources.
+queries `POST /api/search` (keeping search text out of URLs; `GET /api/search`
+remains available) across three sources.
 
 - Track titles, prompts, and answers. Mellon updates the SQLite FTS5 index
   (schema v2, `search_fts` table) on each save, indexing only changes. If
@@ -231,7 +260,13 @@ update controls.
 
 The chat follows the latest turn until you scroll away. Select **Jump to
 latest** to resume. Drag the sidebar's right edge to set its width between
-200 and 480 pixels. Double-click the handle to reset it.
+200 and 480 pixels. Double-click the handle to reset it. Closing dialogs and
+the mobile navigation drawer restores focus to their triggers, and visible
+focus rings are verified across all eight light and dark presets.
+
+URL navigation state is restricted to allowlisted enum values (`panel`,
+`packDifficulty`, `graphView`, `graphMastery`, `graphScope`) so local paths,
+search queries, prompts, and track titles are never written to URLs.
 
 ## Security, diagnostics, and remote access
 
@@ -316,16 +351,24 @@ machine and move their tracks as needed. Project folders, project notes,
 machine-specific settings, and keychain credentials stay on the source
 machine.
 
-## Recall review
+## Recall review and weekly review
 
 Choose **Review due concepts** or **Open 60s Micro-Drill** in `Cmd/Ctrl+K` to
-quiz yourself on concepts due for review. Scheduling is driven by **FSRS v5**
-retrievability and **FIRe** prerequisite propagation, compressing large overdue
-queues into a small set of high-leverage frontier checks.
+quiz yourself on concepts due for review. Scheduling uses a unified,
+project-scoped queue driven by **FSRS v5** retrievability and **FIRe**
+prerequisite propagation, with resumable Micro-Drill batches.
 
 The graph shows the tutor’s assessment alongside your answer in the original
 conversation. Mellon promotes a concept to `mastered` automatically only after
 verified transfer evidence on a new example.
+
+Open **Study tools → Weekly review** to inspect the last seven days for the
+active project (or all projects): verified applications in a new setting
+(including delayed transfer after at least 7 days), recurring gaps/misconceptions,
+open questions, and one-click prompts to practice a new application. The
+**Local counts** section stores only UTC dates and aggregate totals in
+`localStorage` (`mellon-learning-counts:v1`), never leaves your device, and can
+be reset anytime without deleting study history.
 
 ### Checkpoint retention
 
