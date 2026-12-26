@@ -1,6 +1,8 @@
 "use client";
 
 import { navigateTabs } from "@/lib/tab-navigation";
+import { retryPreferences } from "@/lib/preferences-sync";
+import { toast } from "sonner";
 import * as React from "react";
 import {Button} from "@/components/ui/button";
 import dynamic from "next/dynamic";
@@ -37,7 +39,21 @@ export default function MellonPage() {
     );
   }
 
-  const failedScope = ws.saveErrors.workspace ? "workspace" : ws.saveErrors.draft ? "draft" : null;
+  const failedScope = ws.saveErrors.workspace
+    ? "workspace"
+    : ws.saveErrors.draft
+      ? "draft"
+      : ws.saveErrors.preferences
+        ? "preferences"
+        : null;
+  const copyRecovery = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(ws.runtime.recoverySnapshot(), null, 2));
+      toast.success("Copied unsaved work to clipboard");
+    } catch {
+      toast.error("Could not copy to clipboard — use Download instead.");
+    }
+  };
   const downloadRecovery = () => {
     const blob = new Blob([JSON.stringify(ws.runtime.recoverySnapshot())], {type: "application/json"});
     const link = document.createElement("a");
@@ -57,8 +73,15 @@ export default function MellonPage() {
           {failedScope && (
             <div role="alert" className="flex flex-wrap items-center gap-2 bg-panel px-4 py-2 text-sm">
               <span className="min-w-0 flex-auto break-words">{ws.saveErrors[failedScope]}</span>
+              <Button size="sm" variant="outline" onClick={() => void copyRecovery()}>Copy unsaved work</Button>
               <Button size="sm" variant="outline" onClick={downloadRecovery}>Download unsaved work</Button>
-              <Button size="sm" variant="outline" onClick={() => ws.runtime.retrySave(failedScope)}>Retry save</Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => (failedScope === "preferences" ? retryPreferences() : ws.runtime.retrySave(failedScope))}
+              >
+                Retry save
+              </Button>
             </div>
           )}
           {ws.narrow && readerOpen && (

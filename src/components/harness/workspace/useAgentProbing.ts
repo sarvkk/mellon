@@ -3,6 +3,7 @@
 import * as React from "react";
 import { effortConfigFor, modelConfigFor, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
 import {isHttpAgentId, type HttpProviderConfig, type HttpProviderId} from "@/lib/llm/providers";
+import {markModelReady} from "@/lib/perf-metrics";
 
 interface UseAgentProbingParams {
   agentId: AcpAgentId;
@@ -44,6 +45,7 @@ export function useAgentProbing({
 
   const probeHttpProvider = React.useCallback(
     async (id: HttpProviderId) => {
+      const probeStartedAt = performance.now();
       setProbingAgent(id);
       try {
         const res = await fetch("/api/acp/models", {
@@ -58,6 +60,7 @@ export function useAgentProbing({
         } | null;
 
         if (data?.session) {
+          markModelReady(performance.now() - probeStartedAt);
           setAgentSessions((prev) => ({...prev, [id]: data.session!}));
           const firstModel = modelConfigFor(data.session)?.currentValue;
           if (firstModel) {
@@ -115,6 +118,7 @@ export function useAgentProbing({
       const isCurrent = () => probedAgentsRef.current.get(targetId) === request;
 
       const params = new URLSearchParams({agentId: targetId, cwd: effectiveCwd});
+      const probeStartedAt = performance.now();
       const warm = warmRef.current;
       const session = !force && warm?.cwd === effectiveCwd ? warm.sessions[targetId] : undefined;
       const result = session
@@ -131,6 +135,7 @@ export function useAgentProbing({
             setProbeErrors((prev) => ({...prev, [targetId]: errMsg || "Connection failed"}));
             return;
           }
+          markModelReady(performance.now() - probeStartedAt);
           setProbeErrors((prev) => {
             if (!prev[targetId]) return prev;
             const next = {...prev};

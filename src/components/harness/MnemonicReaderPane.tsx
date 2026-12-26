@@ -90,9 +90,12 @@ export function MnemonicReaderPane({
     projectPath ? "file" : "url",
   );
   const [files, setFiles] = React.useState<string[]>([]);
+  const [totalMatched, setTotalMatched] = React.useState(0);
+  const [visibleLimit, setVisibleLimit] = React.useState(60);
   const [pdfOnly, setPdfOnly] = React.useState(false);
   const [loadError, setLoadError] = React.useState("");
   const [fileQuery, setFileQuery] = React.useState("");
+  const pdfInputRef = React.useRef<HTMLInputElement>(null);
   const [urlInput, setUrlInput] = React.useState("");
   const [pasteTitle, setPasteTitle] = React.useState("");
   const [pasteBody, setPasteBody] = React.useState("");
@@ -199,27 +202,73 @@ export function MnemonicReaderPane({
   }, [pendingCheckpoint, turns, activeTrackId, updateVerification, doc?.id]);
 
   React.useEffect(() => {
+    setVisibleLimit(60);
+  }, [projectPath, fileQuery, pdfOnly]);
+
+  React.useEffect(() => {
     if (!projectPath) {
       setFiles([]);
+      setTotalMatched(0);
       return;
     }
     let cancelled = false;
-    fetch("/api/reader/load", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "list", projectPath }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { files?: string[] } | null) => {
-        if (cancelled) return;
-        if (Array.isArray(data?.files)) setFiles(data.files);
-        else setLoadError("Could not list this project. Reopen the project folder and try again.");
+    const fetchLimit = Math.min(500, Math.max(200, visibleLimit));
+    const timer = window.setTimeout(() => {
+      fetch("/api/reader/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "list",
+          projectPath,
+          query: fileQuery.trim() || undefined,
+          pdfOnly: pdfOnly || undefined,
+          limit: fetchLimit,
+        }),
       })
-      .catch(() => { if (!cancelled) setLoadError("Could not list project files."); });
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { files?: string[]; totalMatched?: number } | null) => {
+          if (cancelled) return;
+          if (Array.isArray(data?.files)) {
+            setFiles(data.files);
+            setTotalMatched(typeof data.totalMatched === "number" ? data.totalMatched : data.files.length);
+            setLoadError("");
+          } else {
+            setLoadError("Could not list this project. Reopen the project folder and try again.");
+          }
+        })
+        .catch(() => { if (!cancelled) setLoadError("Could not list project files."); });
+    }, fileQuery.trim() ? 140 : 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [projectPath]);
+  }, [projectPath, fileQuery, pdfOnly, visibleLimit]);
+
+  const loadLocalPdf = async (file: File) => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/reader/load", {
+        method: "POST",
+        body: form,
+      });
+      const body = (await res.json().catch(() => ({}))) as { document?: ReaderDocument; error?: string };
+      if (!res.ok || !body.document) {
+        setLoadError(body.error || "Could not open local PDF.");
+        return;
+      }
+      setStart(undefined);
+      setDoc(body.document);
+      if (body.document.sections.length) onReading?.(body.document, body.document.sections[0].id);
+    } catch {
+      setLoadError("Could not open local PDF.");
+    } finally {
+      setLoading(false);
+      if (pdfInputRef.current) pdfInputRef.current.value = "";
+    }
+  };
 
   const loadDocument = async (payload: Record<string, string>, fallbackError: string) => {
     setLoading(true);
@@ -296,10 +345,16 @@ export function MnemonicReaderPane({
     onLaunchCheckpoint(mode, prompt);
   };
 
-  const filteredFiles = React.useMemo(() => {
+  const matchingFiles = React.useMemo(() => {
     const q = fileQuery.trim().toLowerCase();
-    return files.filter(f => (!pdfOnly || /\.pdf$/i.test(f)) && f.toLowerCase().includes(q)).slice(0, 60);
+    return files.filter(f => (!pdfOnly || /\.pdf$/i.test(f)) && f.toLowerCase().includes(q));
   }, [files, fileQuery, pdfOnly]);
+
+  const filteredFiles = React.useMemo(
+    () => matchingFiles.slice(0, visibleLimit),
+    [matchingFiles, visibleLimit],
+  );
+  const hasMoreFiles = matchingFiles.length > filteredFiles.length || totalMatched > files.length;
 
   const verifiedCount = doc
     ? doc.sections.filter((s) => verifiedIds.has("attempt:" + s.id)).length
@@ -417,15 +472,37 @@ export function MnemonicReaderPane({
 
           {sourceTab === "file" && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                aria-label="Choose local PDF file"
+                className="sr-only"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  if (chosen) void loadLocalPdf(chosen);
+                }}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] text-dim">
+                  Open code, Markdown, or a local PDF. PDF checkpoints follow page numbers.
+                </p>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => pdfInputRef.current?.click()}
+                >
+                  Choose local PDF
+                </Button>
+              </div>
               {!projectPath ? (
                 <p className="rounded-lg border border-dashed border-line p-4 text-[12px] text-dim">
-                  Link a project in the sidebar to read local PDFs, code, and Markdown. For arXiv HTML, choose arXiv / URL.
+                  Link a project in the sidebar to browse repository files, or choose a local PDF above.
                 </p>
               ) : (
                 <>
-                  <p className="text-[12px] text-dim">
-                    Open code, Markdown, or a local PDF. PDF checkpoints follow page numbers.
-                  </p>
                   <div className="flex items-center justify-between text-xs">
                     <label htmlFor="reader-files">Filter project files</label>
                     <Button size="xs" variant="outline" aria-pressed={pdfOnly} onClick={() => setPdfOnly(!pdfOnly)}>
@@ -452,6 +529,21 @@ export function MnemonicReaderPane({
                         {/\.pdf$/i.test(rel) && <PdfBadge />}
                       </button>
                     ))}
+                    {hasMoreFiles && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11.5px] text-dim">
+                        <span>
+                          Showing {filteredFiles.length} of {Math.max(matchingFiles.length, totalMatched)} matches
+                        </span>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setVisibleLimit((n) => n + 100)}
+                        >
+                          Show more
+                        </Button>
+                      </div>
+                    )}
                     {filteredFiles.length === 0 && (
                       <p className="p-4 text-center text-[11.5px] text-dim">No matching files.</p>
                     )}

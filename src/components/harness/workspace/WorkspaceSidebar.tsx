@@ -11,6 +11,17 @@ export const WorkspaceSidebar = React.memo(function WorkspaceSidebar({
   narrow: boolean;
   ctx: React.ComponentProps<typeof SidebarNav>;
 }) {
+  const wasOpenRef = React.useRef(false);
+  React.useEffect(() => {
+    const isOpen = narrow && !ctx.collapsed;
+    if (wasOpenRef.current && !isOpen && narrow) {
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('button[aria-label="Show sidebar"]')?.focus();
+      });
+    }
+    wasOpenRef.current = isOpen;
+  }, [narrow, ctx.collapsed]);
+
   if (!narrow) return <SidebarNav {...ctx} />;
   return (
     <Drawer

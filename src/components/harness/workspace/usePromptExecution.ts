@@ -3,6 +3,7 @@ import * as React from "react";
 import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
 import {isHttpAgentId} from "@/lib/llm/providers";
+import {markAnswerReceived} from "@/lib/perf-metrics";
 import { effortConfigFor, modelConfigFor, ACP_AGENTS, DEFAULT_MODELS_BY_AGENT} from "@/lib/acp/protocol";
 import {buildHandoffPrompt} from "@/lib/agent-handoff";
 import type {
@@ -256,7 +257,9 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
           {trackId, turnId, agentForTurn, modeToUse},
         );
       } finally {
-        const finalElapsed = Math.max(0.1, Math.round(((performance.now() - startedAt) / 1000) * 10) / 10);
+        const elapsedMs = performance.now() - startedAt;
+        markAnswerReceived(elapsedMs);
+        const finalElapsed = Math.max(0.1, Math.round((elapsedMs / 1000) * 10) / 10);
         updateTrackTurns(trackId, (prev) =>
           prev.map((t) => (t.id === turnId ? {...t, elapsedSeconds: finalElapsed} : t)),
         );

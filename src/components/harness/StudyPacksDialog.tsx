@@ -32,6 +32,7 @@ import {
   serializeStudyPack,
   type MellonStudyPack,
 } from "@/lib/study-packs";
+import { patchUrlNavState, readUrlNavState } from "@/lib/url-nav-state";
 import type { StoredStudyPack as PackItem } from "@/lib/study-packs-store";
 
 export function StudyPacksDialog({
@@ -60,7 +61,18 @@ export function StudyPacksDialog({
   }, [selectedId]);
   const [revealedId, setRevealedId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
-  const [difficultyFilter, setDifficultyFilter] = React.useState<"all" | "starter" | "practitioner" | "deep" | "research">("all");
+  const [difficultyFilter, setDifficultyFilter] = React.useState<"all" | "starter" | "practitioner" | "deep" | "research">(
+    () => readUrlNavState().packDifficulty ?? "all",
+  );
+  React.useEffect(() => {
+    if (!open) return;
+    const fromUrl = readUrlNavState().packDifficulty;
+    if (fromUrl) setDifficultyFilter(fromUrl);
+  }, [open]);
+  React.useEffect(() => {
+    if (!open) return;
+    patchUrlNavState({ panel: "packs", packDifficulty: difficultyFilter });
+  }, [open, difficultyFilter]);
   const [view, setView] = React.useState<"browse" | "import" | "new" | PackItem>("browse");
   const importing = view === "import";
   const editing = view === "new" || typeof view === "object";

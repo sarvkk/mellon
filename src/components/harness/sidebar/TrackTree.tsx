@@ -74,6 +74,10 @@ export function TrackTree({
   "use no memo";
   const parentRef = React.useRef<HTMLDivElement | null>(null);
   const [snoozeMenu, setSnoozeMenu] = React.useState<string | null>(null);
+  const showAgentLabel = React.useMemo(
+    () => new Set(tracks.map((t) => t.agentId)).size > 1,
+    [tracks],
+  );
 
   const virtualizer = useVirtualizer({
     count: tracks.length,
@@ -135,16 +139,7 @@ export function TrackTree({
                     <span className="flex w-full items-center gap-1.5 text-[13px] leading-snug">
                       {s.pinned && <span aria-hidden="true" className="size-3.5 shrink-0" />}
                       <span className="truncate">{s.title}</span>
-                    </span>
-                    <span className="flex w-full items-center gap-1.5 text-[11px] leading-4 text-dim">
-                      <span>{ACP_AGENTS[s.agentId].shortLabel}</span>
-                      {projName && showProjectName && (
-                        <>
-                          <span>·</span>
-                          <span className="truncate">{projName}</span>
-                        </>
-                      )}
-                      {draftsByTrack[s.id]?.trim() && (
+                      {!showAgentLabel && !(projName && showProjectName) && draftsByTrack[s.id]?.trim() && (
                         <span
                           className="ml-auto inline-flex shrink-0 items-center text-brand"
                           title={`Unsaved draft: ${draftsByTrack[s.id].trim().slice(0, 80)}`}
@@ -154,6 +149,26 @@ export function TrackTree({
                         </span>
                       )}
                     </span>
+                    {(showAgentLabel || (projName && showProjectName)) && (
+                      <span className="flex w-full items-center gap-1.5 text-[11px] leading-4 text-dim">
+                        {showAgentLabel && <span>{ACP_AGENTS[s.agentId].shortLabel}</span>}
+                        {projName && showProjectName && (
+                          <>
+                            {showAgentLabel && <span>·</span>}
+                            <span className="truncate">{projName}</span>
+                          </>
+                        )}
+                        {draftsByTrack[s.id]?.trim() && (
+                          <span
+                            className="ml-auto inline-flex shrink-0 items-center text-brand"
+                            title={`Unsaved draft: ${draftsByTrack[s.id].trim().slice(0, 80)}`}
+                            aria-label="Unsaved draft"
+                          >
+                            <PenLine className="size-3" aria-hidden="true" />
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </button>
 
                   {s.pinned && (

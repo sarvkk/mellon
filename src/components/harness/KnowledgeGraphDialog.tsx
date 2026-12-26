@@ -44,6 +44,7 @@ import {
   type MasteryLevel,
 } from "@/lib/knowledge-graph";
 import { computeCalibrationStats } from "@/lib/learner-memory";
+import { patchUrlNavState, readUrlNavState } from "@/lib/url-nav-state";
 import { toast } from "sonner";
 
 const KnowledgeGraphCanvas = dynamic(
@@ -93,14 +94,16 @@ export function KnowledgeGraphDialog({
   onJumpToTurn: (trackId: string, turnId?: string) => void;
   onStudyConcept: (mode: LearningMode, prompt: string) => void;
 }) {
-  const [scope, setScope] = React.useState<"track" | "all">(initialScope);
-  const [viewMode, setViewMode] = React.useState<"2d" | "3d" | "queue">("2d");
+  const [scope, setScope] = React.useState<"track" | "all">(() => readUrlNavState().graphScope ?? initialScope);
+  const [viewMode, setViewMode] = React.useState<"2d" | "3d" | "queue">(() => readUrlNavState().graphView ?? "2d");
   const startConceptPractice = (mode: LearningMode, prompt: string) => {
     onOpenChange(false);
     onStudyConcept(mode, prompt);
   };
   const [graphView, setGraphView] = React.useState<"all" | "neighborhood">("all");
-  const [masteryFilter, setMasteryFilter] = React.useState<"all" | "due" | MasteryLevel>("all");
+  const [masteryFilter, setMasteryFilter] = React.useState<"all" | "due" | MasteryLevel>(
+    () => readUrlNavState().graphMastery ?? "all",
+  );
   const [query, setQuery] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [addingOpen, setAddingOpen] = React.useState(false);
@@ -115,12 +118,29 @@ export function KnowledgeGraphDialog({
 
   React.useEffect(() => {
     if (open) {
-      setScope(initialScope === "track" && activeTrackId ? "track" : "all");
+      const fromUrl = readUrlNavState();
+      if (fromUrl.graphScope) {
+        setScope(fromUrl.graphScope === "track" && activeTrackId ? "track" : "all");
+      } else {
+        setScope(initialScope === "track" && activeTrackId ? "track" : "all");
+      }
+      if (fromUrl.graphView) setViewMode(fromUrl.graphView);
+      if (fromUrl.graphMastery) setMasteryFilter(fromUrl.graphMastery);
     } else {
       setConfirmDeleteId(null);
       setLinkingOpen(false);
     }
   }, [open, initialScope, activeTrackId]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    patchUrlNavState({
+      panel: "graph",
+      graphView: viewMode,
+      graphMastery: masteryFilter,
+      graphScope: scope,
+    });
+  }, [open, viewMode, masteryFilter, scope]);
 
   React.useEffect(() => {
     setConfirmDeleteId(null);

@@ -24,13 +24,26 @@ interface UseWorkspaceRuntimeParams {
 }
 
 export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [saveErrors, setSaveErrors] = React.useState<{
+    workspace?: string | null;
+    draft?: string | null;
+    preferences?: string | null;
+  }>({});
+
   React.useEffect(() => {
-    const saved = () => toast.dismiss("preferences-save");
-    const failed = () => toast.error("Could not sync changes to this workspace.", {
-      id: "preferences-save",
-      duration: Infinity,
-      action: {label: "Retry", onClick: retryPreferences},
-    });
+    const saved = () => {
+      toast.dismiss("preferences-save");
+      setSaveErrors((prev) => (prev.preferences ? {...prev, preferences: null} : prev));
+    };
+    const failed = () => {
+      setSaveErrors((prev) => ({...prev, preferences: "Could not sync preferences to this workspace."}));
+      toast.error("Could not sync changes to this workspace.", {
+        id: "preferences-save",
+        duration: Infinity,
+        action: {label: "Retry", onClick: retryPreferences},
+      });
+    };
     window.addEventListener("mellon:preferences-saved", saved);
     window.addEventListener("mellon:preferences-failed", failed);
     return () => {
@@ -38,9 +51,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
       window.removeEventListener("mellon:preferences-failed", failed);
     };
   }, []);
-
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [saveErrors, setSaveErrors] = React.useState<{workspace?: string | null; draft?: string | null}>({});
   const [serverHydrated] = useRuntimeState(runtime, "serverHydrated");
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");
