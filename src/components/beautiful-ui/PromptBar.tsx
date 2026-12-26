@@ -39,14 +39,9 @@ import {
   type AcpAttachment,
 } from "@/lib/acp/protocol";
 
-const SLASH_MODES: { cmd: string; mode: LearningMode; hint: string }[] = [
-  { cmd: "/explain", mode: "explain", hint: "First-principles mental model" },
-  { cmd: "/plan", mode: "plan", hint: "Step-by-step study roadmap" },
-  { cmd: "/feynman", mode: "feynman", hint: "Teach-back and gap check" },
-  { cmd: "/quiz", mode: "quiz", hint: "Active recall drill" },
-  { cmd: "/code", mode: "code", hint: "Minimal runnable example" },
-  { cmd: "/crucible", mode: "crucible", hint: "Day-zero adversarial reinvention" },
-];
+import { STUDY_ACTIONS } from "@/lib/study-actions";
+
+const SLASH_MODES = STUDY_ACTIONS.map(({ mode, hint }) => ({ mode, hint, cmd: `/${mode}` }));
 
 const SESSION_MODE_OPTIONS: {
   value: AcpSessionMode;
@@ -148,6 +143,7 @@ export function PromptBar({
   onSteer,
   queuedPrompt,
   onClearQueued,
+  workspaceLoading,
   resetKey,
   compactNewThread = false,
   agentStatuses,
@@ -198,6 +194,7 @@ export function PromptBar({
   onSteer?: (prompt: string, attachments?: AcpAttachment[]) => void;
   queuedPrompt?: string | null;
   onClearQueued?: () => void;
+  workspaceLoading?: boolean;
   /** Changing this (e.g. the active track id) resets local text, pending debounce, and attachments. */
   resetKey?: string;
   /** When true (new/empty track), hides ACP runtime/model/effort plumbing to keep focus on learning. */
@@ -215,6 +212,7 @@ export function PromptBar({
   onSelectModelForAgent?: (agentId: AcpAgentId, model: string) => void;
   onSelectEffortForAgent?: (agentId: AcpAgentId, effort: string) => void;
   composerNotice?: {
+    blocksSend?: boolean;
     tone: "warn" | "danger";
     label: string;
     actionLabel?: string;
@@ -499,6 +497,10 @@ export function PromptBar({
 
   const submitComposer = (submit: typeof onSubmit | undefined) => {
     if (!submit) return;
+    if (!isStreaming && composerNotice?.blocksSend) {
+      composerNotice.onAction?.();
+      return;
+    }
     const trimmed = value.trim();
     const usableAttachments = capabilities.supportsAttachments ? attachments : undefined;
     if (!trimmed && (usableAttachments?.length ?? 0) === 0) return;
@@ -521,11 +523,11 @@ export function PromptBar({
       : learningMode === "code"
         ? "Describe a snippet, bug, or exercise to work through…"
         : learningMode === "plan"
-          ? "What do you want a dependency-ordered study roadmap for?"
+          ? "What would you like to learn step by step?"
           : learningMode === "feynman"
             ? "What concept should you explain back in plain words?"
             : learningMode === "crucible"
-              ? "Name a problem, repo module, or mechanism to reinvent from day zero…"
+              ? "What problem would you like to solve from scratch?"
               : "What concept, paper, or codebase do you want to understand?";
 
   return (
@@ -639,7 +641,7 @@ export function PromptBar({
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{composerNotice.label}</span>
+              <span className="break-words">{composerNotice.label}</span>
             </span>
             {composerNotice.actionLabel && composerNotice.onAction && (
               <button
@@ -743,6 +745,7 @@ export function PromptBar({
 
         <textarea
           ref={setTextareaRef}
+          disabled={workspaceLoading}
           aria-label="Study prompt"
           rows={2}
           value={value}
@@ -900,9 +903,9 @@ export function PromptBar({
                           : "bg-dim/50",
                   )}
                 />
-                <span className="truncate font-mono">{selectedModelLabel}</span>
+                <span className="truncate">{selectedModelLabel}</span>
                 {capabilities.supportsEffort && effort && effort !== "default" && (
-                  <span className="hidden shrink-0 font-mono text-[10.5px] text-dim/70 sm:inline">
+                  <span className="hidden shrink-0 text-[10.5px] text-dim/70 sm:inline">
                     {effort}
                   </span>
                 )}

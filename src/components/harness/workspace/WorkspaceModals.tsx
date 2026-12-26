@@ -263,14 +263,12 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         <OnboardingModal
           open={onboardingOpen}
           onOpenChange={setOnboardingOpen}
-          profile={learnerProfile}
-          agentId={agentId}
-          agentStatuses={ctx.statusKnown ? agentStatuses : []}
-          onComplete={(nextProfile) => {
-            setShowCalibration(false);
-            handleLearnerProfileChange(nextProfile);
+          onComplete={() => {
+            if (!learnerProfile.onboardingCompleted) {
+              handleLearnerProfileChange({ ...learnerProfile, onboardingCompleted: true });
+            }
+            setOnboardingOpen(false);
           }}
-          onOpenRuntimeSettings={() => setSettingsOpen(true)}
         />
       )}
 

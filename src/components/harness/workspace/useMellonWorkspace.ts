@@ -198,23 +198,14 @@ export function useMellonWorkspace() {
 
   const composerNotice: React.ComponentProps<typeof PromptBar>["composerNotice"] = React.useMemo(() => {
     const shortLabel = ACP_AGENTS[ui.agentId].shortLabel;
-    if (agentState.statusLoaded && !agentState.rechecking && agentState.probingAgent !== ui.agentId) {
-      if (derived.needsInstall) {
-        return {
-          tone: "danger",
-          label: `${shortLabel} is not installed`,
-          actionLabel: "Switch runtime",
-          onAction: () => ui.setModelPickerOpen(true),
-        };
-      }
-      if (derived.needsAuth) {
-        return {
-          tone: "danger",
-          label: `${shortLabel} needs sign-in`,
-          actionLabel: "Switch runtime",
-          onAction: () => ui.setModelPickerOpen(true),
-        };
-      }
+    if (derived.setupIssue) {
+      return {
+        blocksSend: derived.setupIssue !== "could not connect",
+        tone: "danger",
+        label: `${shortLabel} ${derived.setupIssue}`,
+        actionLabel: "Choose a model",
+        onAction: () => ui.setModelPickerOpen(true),
+      };
     }
     if (derived.turns.length > 0 && contextPct >= 85) {
       return {
@@ -229,12 +220,8 @@ export function useMellonWorkspace() {
     }
     return null;
   }, [
-    agentState.probingAgent,
-    agentState.rechecking,
-    agentState.statusLoaded,
     contextPct,
-    derived.needsAuth,
-    derived.needsInstall,
+    derived.setupIssue,
     derived.turns.length,
     ui,
   ]);
@@ -389,13 +376,16 @@ export function useMellonWorkspace() {
     handleRecheck: actions.handleRecheck,
     handleResolvePermission: actions.handleResolvePermission,
     handleRevertCheckpointClick: actions.handleRevertCheckpointClick,
-    installedRuntimes: derived.installedRuntimes,
     isStreaming: derived.isStreaming,
     learnerProfile: workspace.learnerProfile,
     learningMode: ui.learningMode,
     setLearningMode: ui.setLearningMode,
     needsAuth: derived.needsAuth,
-    needsInstall: derived.needsInstall,
+    setupRequired: Boolean(derived.setupIssue),
+    prepareStarter: (prompt: string) => {
+      if (!ui.promptInputRef.current.trim()) setComposerForced(prompt);
+      ui.setModelPickerOpen(true);
+    },
     pendingPermissions: rs.pendingPermissions,
     probingAgent: agentState.probingAgent,
     rechecking: agentState.rechecking,
@@ -497,6 +487,7 @@ export function useMellonWorkspace() {
   const promptBarProps: React.ComponentProps<typeof PromptBar> = {
     resetKey: rs.activeSessionId || ui.activeDraftId || "new",
     compactNewThread: derived.turns.length === 0,
+    workspaceLoading: !ws.serverHydrated,
     agentId: ui.agentId,
     onAgentChange: actions.handleAgentChange,
     sessionMode: ui.sessionMode,

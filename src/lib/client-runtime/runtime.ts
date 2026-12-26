@@ -711,6 +711,7 @@ export class ClientRuntime {
         this.hooks.onToast?.("Stopped current turn.", "info");
         return;
       }
+      if (receivedError && options.mode === "start") this.hooks.onFirstTurnFailed?.(ctx.trackId);
       if (!receivedDone && !receivedError) {
         throw new Error("Connection closed before the agent finished responding.");
       }
@@ -722,6 +723,7 @@ export class ClientRuntime {
       }
       const message = err instanceof Error ? err.message : "Failed to run ACP turn";
       this.hooks.onToast?.(message, "error");
+      if (options.mode === "start") this.hooks.onFirstTurnFailed?.(ctx.trackId);
       this.updateTrackTurns(ctx.trackId, (prev) =>
         prev.map((t) =>
           t.id === ctx.turnId

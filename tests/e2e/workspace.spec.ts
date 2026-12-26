@@ -1,10 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function dismissOnboarding(page: Page) {
-  const welcome = page.getByRole("heading", { name: "Welcome to Mellon" });
-  await expect(welcome).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Skip tour" }).click();
-  await expect(welcome).toBeHidden();
+async function expectComposer(page: Page) {
+  await expect(page.getByLabel("Study prompt")).toBeEditable();
+  await expect(page.getByRole("dialog")).toBeHidden();
 }
 
 async function sendPrompt(page: Page, prompt: string) {
@@ -23,13 +21,13 @@ test.beforeEach(async ({ request }) => {
   expect(res.ok()).toBeTruthy();
 });
 
-test("first launch: onboarding, streaming replay turn, and track creation", async ({ page }) => {
+test("first launch: composer, streaming replay turn, and track creation", async ({ page }) => {
   page.on("pageerror", (err) => {
     throw err;
   });
 
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
 
   await expect(page.getByRole("heading", { name: /I want to/i })).toBeVisible();
 
@@ -58,12 +56,12 @@ test("returning learner with completed onboarding skips the tour", async ({ page
   await page.goto("/");
   await expect(page.getByText(/Learning as Alex/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Skip tour" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Take a tour" })).toBeVisible();
 });
 
 test("slash mode: /quiz switches to active-recall response", async ({ page }) => {
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
 
   await sendPrompt(page, "/quiz atomic rename durability");
 
@@ -76,7 +74,7 @@ test("slash mode: /quiz switches to active-recall response", async ({ page }) =>
 
 test("permission approval: agent tool request renders card and resolves", async ({ page }) => {
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
 
   await sendPrompt(page, "Run the replay tool [permission]");
 
@@ -157,7 +155,7 @@ test("long track: virtualized feed measures items and scrolls clear of the promp
   expect(seed.ok()).toBeTruthy();
 
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   await expect(page.locator("article")).toHaveCount(1);
 
   await expect
@@ -223,7 +221,7 @@ test("typing and replay streaming remain responsive on a 100-turn track", async 
   expect(seeded.ok()).toBeTruthy();
 
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   await expect(page.locator("article").first()).toBeVisible();
   const textarea = page.locator("textarea").first();
   const [timings] = await Promise.all([
@@ -270,7 +268,7 @@ test("the command palette starts a due recall review", async ({ page, request })
   } } });
   expect(graph.ok()).toBeTruthy();
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   await page.keyboard.press("Control+k");
   await page.getByText("Review due concepts (1)").click();
   await expect(page.getByText("Quick Active-Recall Check")).toBeVisible();
@@ -279,7 +277,7 @@ test("the command palette starts a due recall review", async ({ page, request })
 test("phone navigation leaves room for the composer and dismisses on selection", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   const show = page.getByRole("button", { name: "Show sidebar" });
   const prompt = page.getByRole("textbox", { name: "Study prompt" });
   await expect(show).toBeVisible();
@@ -299,7 +297,7 @@ test("phone navigation leaves room for the composer and dismisses on selection",
 
 test("keyboard sidebar resize and command palette", async ({ page }) => {
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   const divider = page.getByRole("separator", { name: "Resize sidebar" });
   const width = Number(await divider.getAttribute("aria-valuenow"));
   await divider.press("ArrowRight");
@@ -314,7 +312,7 @@ test("keyboard sidebar resize and command palette", async ({ page }) => {
 
 test("replay adapters preserve a track across Claude Code and Codex handoffs", async ({ page }) => {
   await page.goto("/");
-  await dismissOnboarding(page);
+  await expectComposer(page);
   await sendPrompt(page, "Explain lexical scope");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
   for (const [index, agent] of ["Claude Code", "Codex"].entries()) {
@@ -336,4 +334,122 @@ test("replay adapters preserve a track across Claude Code and Codex handoffs", a
   await page.reload();
   await expect(page.getByRole("heading", { name: "Replay Agent Response" })).toHaveCount(3);
   await expect(page.getByText(/Continue with scope examples/).first()).toBeVisible();
+});
+
+test("offline exercise waits for a prediction and revision, then checks transfer", async ({ page }) => {
+  await page.route("**/api/acp/status*", route => route.fulfill({ json: {
+    agents: [{ id: "api", installed: true, version: "custom" }], cwd: "/server",
+  }}));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  await expectComposer(page);
+  await expect(page.getByText(/OpenCode is not installed/i)).toBeVisible();
+  await page.getByLabel("Study prompt").fill("Graph traversal");
+  const exercise = page.getByRole("button", { name: "Try an offline exercise" });
+  await expect(exercise).toBeInViewport();
+  await page.context().setOffline(true);
+  await exercise.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Will the lookup find B?");
+  await expect(dialog).not.toContainText("The search stops too soon");
+  await dialog.getByText("It finds B in slot 3").click();
+  await expect(dialog).toContainText("The search stops too soon");
+  const next = dialog.getByRole("button", { name: "Try another case" });
+  await expect(next).toBeDisabled();
+  await dialog.getByRole("textbox").fill("A gap stops the search. Mark it deleted.");
+  await next.click();
+  await dialog.getByText(/Skip the deleted slot/).click();
+  await expect(dialog).toContainText("You expected B to be found");
+  await expect(dialog).toContainText("You kept searching");
+  await expect(dialog).toContainText("A gap stops the search");
+  await dialog.getByText("Back to studying").click();
+  await expect(page.getByLabel("Study prompt")).toHaveValue("Graph traversal");
+  await page.context().setOffline(false);
+});
+
+test("tour is optional and restores the topic even if the last track was deleted", async ({ page, request }) => {
+  expect((await request.post("/api/workspace", {
+    data: { sessions: [], activeSessionId: "deleted-track", composerDraft: "" },
+  })).ok()).toBeTruthy();
+  await page.goto("/");
+  await expectComposer(page);
+  const topic = page.getByLabel("Study prompt");
+  await topic.fill("Tree rotations");
+  const tour = page.getByRole("button", { name: "Take a tour" });
+  await tour.click();
+  await expect(page.getByRole("dialog").locator("dt")).toHaveCount(6);
+  await page.getByText("Back to studying").click();
+  await expect(topic).toHaveValue("Tree rotations");
+  await expect.poll(async () => (await (await page.request.get("/api/workspace")).json()).workspace.composerDraft).toBe("Tree rotations");
+  await page.reload();
+  await expectComposer(page);
+  await expect(topic).toHaveValue("Tree rotations");
+  await tour.click();
+  await expect(page.getByRole("dialog")).toContainText("How to study in Mellon");
+});
+
+test("failed sign-in keeps a topic through model selection and retry", async ({ page }) => {
+  await page.route("**/api/acp/status*", async route => {
+    const { cwd } = await (await route.fetch()).json();
+    await route.fulfill({ json: {
+      agents: [{ id: "opencode", installed: true }, { id: "codex", installed: true }],
+      cwd,
+    } });
+  });
+  await page.route("**/api/acp/models?*", route => {
+    if (route.request().url().includes("agentId=opencode")) {
+      return route.fulfill({ status: 401, json: { error: "Sign in required" } });
+    }
+    return route.fulfill({ json: { session: { sessionId: "test", configOptions: [{
+      id: "model", category: "model", currentValue: "replay-deterministic-v1",
+      options: [{ value: "replay-deterministic-v1", name: "Replay" }],
+    }] } } });
+  });
+  await page.goto("/");
+  await expectComposer(page);
+  const topic = page.getByLabel("Study prompt");
+  await topic.fill("Why does a compass point north?");
+  await expect(page.getByText(/needs sign-in/)).toBeVisible();
+  await topic.press("Enter");
+  const picker = page.getByRole("dialog");
+  await expect(picker).toContainText(/Sign in to OpenCode/i);
+  await page.keyboard.press("Escape");
+  await expect(topic).toHaveValue("Why does a compass point north?");
+  await page.getByRole("button", { name: "Recheck connection" }).click();
+  await expect(page.getByText(/needs sign-in/)).toBeVisible();
+  await topic.press("Enter");
+  await picker.getByRole("button", { name: /Codex/ }).click();
+  await picker.getByRole("option", { name: /Replay.*Recommended/ }).click();
+  await expect(topic).toHaveValue("Why does a compass point north?");
+  await topic.press("Enter");
+  await expect(page.getByText("Replay Agent Response")).toBeVisible();
+});
+
+test("a failed first request restores the editable prompt", async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, "WebSocket", { value: undefined }); });
+  await page.route("**/api/acp/stream", route => route.fulfill({
+    status: 401, json: { error: "Please sign in again" },
+  }));
+  await page.goto("/");
+  await expectComposer(page);
+  await sendPrompt(page, "Why is the sky blue?");
+  await expect(page.getByRole("article")).toBeVisible();
+  await expect(page.getByLabel("Study prompt")).toHaveValue("Why is the sky blue?");
+});
+
+test("study actions and keyboard shortcuts keep the same topic", async ({ page }) => {
+  await page.goto("/");
+  await expectComposer(page);
+  const topic = page.getByLabel("Study prompt");
+  await topic.fill("Ocean tides");
+  const modes = page.getByRole("button", { name: /Study mode:/ });
+  await modes.click();
+  for (const mode of ["explain", "plan", "code", "feynman", "quiz", "crucible"]) {
+    await expect(page.locator("button[aria-pressed]").filter({ hasText: "/" + mode })).toBeVisible();
+  }
+  await page.getByRole("button", { name: /design a solution/i }).click();
+  await expect(modes).toHaveAccessibleName(/crucible/);
+  await page.keyboard.press("Alt+m");
+  await expect(modes).toHaveAccessibleName(/explain/);
+  await expect(topic).toHaveValue("Ocean tides");
 });

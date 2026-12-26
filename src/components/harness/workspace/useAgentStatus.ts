@@ -48,10 +48,9 @@ export function useAgentStatus(params: {
             setAgentStatuses(list);
             if (autoPickInstalled) {
               setAgentId((current) => {
-                const currentInstalled = list.find((a) => a.id === current)?.installed;
-                if (currentInstalled) return current;
-                const firstInstalled = list.find((a) => a.installed);
-                return firstInstalled ? firstInstalled.id : current;
+                // The API adapter is always present, even without credentials.
+                const candidates = list.filter(a => a.installed && (a.id !== "api" || a.version === "env key"));
+                return candidates.find(a => a.id === current)?.id ?? candidates[0]?.id ?? current;
               });
             }
           }

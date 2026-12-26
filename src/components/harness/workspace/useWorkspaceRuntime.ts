@@ -40,6 +40,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
 
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saveErrors, setSaveErrors] = React.useState<{workspace?: string | null; draft?: string | null}>({});
+  const [serverHydrated] = useRuntimeState(runtime, "serverHydrated");
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");
   const [drafts, setDrafts] = useRuntimeState(runtime, "drafts");
@@ -75,8 +76,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     onProbeCacheReset: () => clearProbeCacheRef.current(),
   });
   const {
-    learnerProfile,
-    profileLoaded,
     handleLearnerProfileChange,
     knowledgeGraph,
     handleUpdateKnowledgeGraph,
@@ -167,6 +166,15 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
         );
         handleUpdateKnowledgeGraphRef.current(merged);
       },
+      onFirstTurnFailed: (trackId) => {
+        const state = runtime.getState();
+        const turns = state.turnsByTrack[trackId];
+        if (turns?.length !== 1 || state.activeSessionId !== trackId || ui.promptInputRef.current) return;
+        const topic = turns[0].prompt;
+        ui.promptInputRef.current = topic;
+        ui.setPromptInput(topic);
+        setDraftsByTrack(prev => ({...prev, [trackId]: topic}));
+      },
       onLoadError: setLoadError,
       onSaveStatus: (scope, error) => {
         setSaveErrors(previous => (previous[scope] ?? null) === error
@@ -181,7 +189,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
           preservePromptRef.current = false;
           return;
         }
-        const activeId = typeof ws.activeSessionId === "string" ? ws.activeSessionId : "";
+        // The server can still reference a removed track. Use the reconciled selection.
+        const activeId = runtime.getState().activeSessionId;
         const next = activeId ? (ws.draftsByTrack?.[activeId] ?? "") : (ws.composerDraft ?? "");
         ui.promptInputRef.current = next;
         ui.setPromptInput(next);
@@ -210,13 +219,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
       });
     }
   }, [hydrated, projects]);
-
-  React.useEffect(() => {
-    if (hydrated && profileLoaded && !learnerProfile.onboardingCompleted) {
-      ui.setOnboardingOpen(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, profileLoaded, learnerProfile.onboardingCompleted]);
 
   const runtimeState = {
     sessions,
@@ -269,6 +271,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
 
   return {
     loadError,
+    serverHydrated,
     saveErrors,
     workspace,
     runtimeState,
