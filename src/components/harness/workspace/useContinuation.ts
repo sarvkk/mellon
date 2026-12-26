@@ -29,6 +29,7 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
   select: (track: TrackContext) => void, openReader: () => void) {
   const key = "mellon-return:v1:" + scope;
   const [saved, setSaved] = React.useState<{key: string; item?: Bookmark; dismissed?: string}>();
+  const [lastReading, setLastReading] = React.useState<Bookmark>();
   const [readerStart, setReaderStart] = React.useState<{doc: ReaderDocument; sectionId: string}>();
   const [activeLiveLab, setActiveLiveLab] = React.useState<(CrucibleLabSpec & { packId: string }) | null>(null);
   const [error, setError] = React.useState("");
@@ -37,14 +38,22 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
       const parsed = bookmark.safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
       setSaved({ key, item: parsed.data, dismissed: localStorage.getItem(key + ":hidden") ?? undefined });
     } catch { setSaved({key}); }
+    try { setLastReading(bookmark.safeParse(JSON.parse(localStorage.getItem(key + ":reader") ?? "null")).data); }
+    catch { setLastReading(undefined); }
+    setReaderStart(undefined);
     setError("");
-
   }, [key]);
 
   function remember(task: Bookmark["task"], trackId = activeId) {
     const item = { trackId, at: Date.now(), task };
     setSaved({ key, item });
-    try { localStorage.setItem(key, JSON.stringify(item)); }
+    if (task.kind === "reader") setLastReading(item);
+    try {
+      if (task.kind === "reader") {
+        localStorage.setItem(key + ":reader", JSON.stringify(item));
+        localStorage.removeItem(key);
+      } else localStorage.setItem(key, JSON.stringify(item));
+    }
     catch { toast.error("Could not save the return point on this device."); }
   }
   function openLab(pack: MellonStudyPack, trackId = activeId) {
@@ -55,7 +64,7 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
     remember({ kind: "lab", packId: pack.id, title: pack.title }, trackId);
   }
   const latest = tracks.find(t => t.hasDraft) ?? tracks.find(t => t.turnId);
-  const item = saved?.item;
+  const item = saved?.item ?? lastReading;
   const linked = tracks.find(t => t.trackId === item?.trackId);
   const task = item && (!item.trackId || linked) && item.at >= (latest?.at ?? 0) ? item.task : undefined;
   const track = task ? linked : latest;
@@ -93,6 +102,6 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
       }
     },
   } : null;
-  return { continuation, hasMaterial: Boolean(task), readerStart, setReaderStart, activeLiveLab, setActiveLiveLab, openLab,
+  return { continuation, lastReading: lastReading?.task.kind === "reader" ? lastReading.task : undefined, hasMaterial: Boolean(task), readerStart, setReaderStart, activeLiveLab, setActiveLiveLab, openLab,
     rememberReader: (doc: ReaderDocument, sectionId: string) => remember({ kind: "reader", doc, sectionId }) };
 }

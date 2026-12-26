@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { isHttpAgentId, DEFAULT_HTTP_PROVIDERS } from "@/lib/llm/providers";
 import { activeTrack, trackContext } from "@/lib/track-context";
 import { useContinuation } from "./useContinuation";
 import {toast} from "sonner";
@@ -278,7 +279,8 @@ export function useMellonWorkspace() {
     .map(t => trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id]))
     .sort((a,b) => b.at - a.at), [rs.sessions, rs.turnsByTrack, rs.draftsByTrack, ws.activeProject]);
   const [arrival] = React.useState(Date.now);
-  const resume = useContinuation(ws.activeProject?.id ?? "all", rs.activeSessionId, contexts, track => {
+  const [weeklyOpen, setWeeklyOpen] = React.useState(false);
+  const openTrack = (track: typeof contexts[number]) => {
     const target = rs.sessions.find(s => s.id === track.trackId);
     if (target?.projectId && target.projectId !== ws.activeProject?.id && workspace.projects.some(p => p.id === target.projectId)) {
       workspace.handleSelectProject(target.projectId);
@@ -290,9 +292,19 @@ export function useMellonWorkspace() {
       if (track.turnId) feedScroll.scrollToTurn(track.turnId);
       ui.promptTextareaRef.current?.focus({preventScroll: true});
     });
-  }, () => ui.setReaderOpen(true));
+  };
+  const resume = useContinuation(ws.activeProject?.id ?? "all", rs.activeSessionId, contexts, openTrack, () => ui.setReaderOpen(true));
 
+  let recipient = ACP_AGENTS[ui.agentId].shortLabel;
+  if (isHttpAgentId(ui.agentId)) {
+    const endpoint = workspace.httpProviders[ui.agentId]?.baseUrl || DEFAULT_HTTP_PROVIDERS[ui.agentId].baseUrl;
+    try { recipient = new URL(endpoint).host; } catch { recipient = "an unconfigured provider"; }
+  }
+  if (derived.activeModel) recipient += " (" + derived.activeModel + ")";
   const modalContext = {
+    weeklyOpen, setWeeklyOpen, weeklyBusy: derived.isStreaming,
+    weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
+    recipient,
     triagePlan: derived.triagePlan,
     activeLiveLab: resume.activeLiveLab,
     setActiveLiveLab: resume.setActiveLiveLab,
@@ -386,9 +398,12 @@ export function useMellonWorkspace() {
   };
 
   const shellContext = {
+    setWeeklyOpen,
+    recipient,
     continuation: ws.serverHydrated && !ui.readerOpen ? resume.continuation : null,
     showReturn: !derived.isStreaming && (resume.hasMaterial || Date.parse(derived.turns.at(-1)?.createdAt ?? "") < arrival),
     readerStart: resume.readerStart,
+    lastReading: resume.lastReading,
     rememberReader: resume.rememberReader,
     clearReaderStart: () => resume.setReaderStart(undefined),
     turnsByTrack: rs.turnsByTrack,

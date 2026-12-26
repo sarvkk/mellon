@@ -182,6 +182,12 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                   <p className="px-2.5 pt-1 pb-0.5 text-xs font-medium text-dim">
                     Practice
                   </p>
+                  <button type="button" className={MENU_ROW_CLASS}
+                    onClick={() => { setToolsOpen(false); ctx.setWeeklyOpen(true); }}>
+                    <span className="inline-flex items-center gap-2">
+                      <History className="size-3.5 text-dim" aria-hidden />Weekly review
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

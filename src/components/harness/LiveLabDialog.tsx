@@ -15,7 +15,7 @@ export function LiveLabDialog({
   open,
   onOpenChange,
   spec,
-  labId,
+  labId, recipient,
   projectPath,
   onSendToTutor,
 }: {
@@ -23,6 +23,7 @@ export function LiveLabDialog({
   onOpenChange: (open: boolean) => void;
   spec: CrucibleLabSpec | null;
   labId: string;
+  recipient: string;
   projectPath?: string;
   onSendToTutor: (prompt: string) => void;
 }) {
@@ -41,6 +42,7 @@ export function LiveLabDialog({
             {spec.language === "python"
               ? "Runs locally with Python 3."
               : "Runs locally in a browser sandbox."}
+            {" "}Tutor requests send code and test output to {recipient}.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">

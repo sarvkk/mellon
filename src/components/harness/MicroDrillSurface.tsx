@@ -1,5 +1,6 @@
 "use client";
 
+import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import {
   ArrowUpRight,
@@ -222,6 +223,7 @@ export function MicroDrillSurface({
         const next = afterGrade(data.triage, batch);
         setBatch(next);
         setTriage(data.triage);
+        if (!next.remaining.length) recordLearning(["reviews"]);
         setFinished(!next.remaining.length);
         const ko = data.knockedOutIds?.length ?? 0;
         if (ko > 0) {

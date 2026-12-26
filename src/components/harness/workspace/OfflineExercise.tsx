@@ -1,5 +1,6 @@
 "use client";
 
+import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -46,8 +47,8 @@ export function OfflineExercise({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <p className="text-sm">You delete A by making slot 2 empty. What happens when you look up B?</p>
-            <Button className="h-auto min-h-8 whitespace-normal py-2" variant="outline" onClick={() => setAttempt({ step: "explain", found: true })}>It finds B in slot 3</Button>
-            <Button className="h-auto min-h-8 whitespace-normal py-2" variant="outline" onClick={() => setAttempt({ step: "explain", found: false })}>It reports B missing</Button>
+            <Button className="h-auto min-h-8 whitespace-normal py-2" variant="outline" onClick={() => { recordLearning(["attempts"]); setAttempt({ step: "explain", found: true }); }}>It finds B in slot 3</Button>
+            <Button className="h-auto min-h-8 whitespace-normal py-2" variant="outline" onClick={() => { recordLearning(["attempts"]); setAttempt({ step: "explain", found: false }); }}>It reports B missing</Button>
           </>
         )}
         {attempt.step === "explain" && (

@@ -101,6 +101,9 @@ export default function MellonPage() {
                 )}
               >
                 <MnemonicReaderPane
+                  key={ws.shellContext.activeProject?.id ?? "all"}
+                  lastReading={ws.shellContext.lastReading}
+                  recipient={ws.shellContext.recipient}
                   initialReading={ws.shellContext.readerStart}
                   onReading={ws.shellContext.rememberReader}
                   projectPath={ws.shellContext.activeProject?.path}

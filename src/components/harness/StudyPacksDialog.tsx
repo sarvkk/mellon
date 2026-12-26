@@ -37,21 +37,30 @@ import type { StoredStudyPack as PackItem } from "@/lib/study-packs-store";
 export function StudyPacksDialog({
   open,
   onOpenChange,
-  onLaunchPack,
+  recipient, onLaunchPack,
   onOpenLiveLab,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  recipient: string;
   onLaunchPack: (pack: MellonStudyPack, prompt: string) => void;
   onOpenLiveLab?: (pack: MellonStudyPack) => void;
 }) {
   const [packs, setPacks] = React.useState<PackItem[]>(() =>
     BUILT_IN_STUDY_PACKS.map((p) => ({ ...p, builtIn: true })),
   );
-  const [selectedId, setSelectedId] = React.useState<string>(BUILT_IN_STUDY_PACKS[0]?.id ?? "");
+  const [selectedId, setSelectedId] = React.useState(() => {
+    try { return localStorage.getItem("mellon-last-pack:v1") ?? ""; } catch { return ""; }
+  });
+  const [detail, setDetail] = React.useState(false);
+  const [manage, setManage] = React.useState(false);
+  React.useEffect(() => {
+    if (!selectedId) return;
+    try { localStorage.setItem("mellon-last-pack:v1", selectedId); } catch { /* Session only. */ }
+  }, [selectedId]);
   const [revealedId, setRevealedId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
-  const [difficultyFilter, setDifficultyFilter] = React.useState<"all" | "practitioner" | "deep" | "research">("all");
+  const [difficultyFilter, setDifficultyFilter] = React.useState<"all" | "starter" | "practitioner" | "deep" | "research">("all");
   const [view, setView] = React.useState<"browse" | "import" | "new" | PackItem>("browse");
   const importing = view === "import";
   const editing = view === "new" || typeof view === "object";
@@ -116,6 +125,7 @@ export function StudyPacksDialog({
     setDifficultyFilter("all");
     setRevealedId(null);
     setSelectedId(saved.id);
+    setDetail(true);
     setView("browse");
     toast.success(`${importing ? "Imported" : "Saved"} "${saved.title}"`);
   };
@@ -163,7 +173,8 @@ export function StudyPacksDialog({
   const handleDeletePack = async (id: string) => {
     try {
       const res = await fetch(`/api/packs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error();
+      setDetail(false);
       await loadPacks();
       toast.success("Removed custom study pack");
     } catch {
@@ -182,8 +193,8 @@ export function StudyPacksDialog({
             <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
                 <Package className="h-4 w-4 text-brand" aria-hidden />
-                {editing ? (view === "new" ? "New pack" : "Edit pack") : "Study packs"}
-                {!editing && <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
+                {editing ? (view === "new" ? "New pack" : "Edit pack") : manage ? "Manage packs" : "Study packs"}
+                {!editing && <span className="text-[11px] font-normal tabular-nums text-dim">
                   {packs.length}
                 </span>}
               </DialogTitle>
@@ -193,7 +204,13 @@ export function StudyPacksDialog({
             </div>
             {!editing && (
               <div className="flex flex-wrap gap-2">
-                <Button
+                <Button size="xs" variant="outline" onClick={() => {
+                  setManage(!manage);
+                  setView("browse");
+                  setDetail(false);
+                  setRevealedId(null);
+                }}>{manage ? "Study packs" : "Manage packs"}</Button>
+                {manage && <Button
                   type="button"
                   size="xs"
                   variant="outline"
@@ -201,8 +218,8 @@ export function StudyPacksDialog({
                 >
                   <Upload className="h-3 w-3" aria-hidden />
                   {importing ? "Browse packs" : "Import pack"}
-                </Button>
-                {!importing && (
+                </Button>}
+                {manage && !importing && (
                   <Button type="button" size="xs" variant="outline" onClick={() => setView("new")}>
                     <Plus className="h-3 w-3" aria-hidden />
                     New pack
@@ -213,9 +230,9 @@ export function StudyPacksDialog({
           </div>
 
           {view === "browse" && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className={cn("mt-2.5 flex-wrap items-center justify-between gap-2 md:flex", detail ? "hidden" : "flex")}>
               <div className="inline-flex max-w-full overflow-x-auto rounded-lg bg-canvas p-0.5">
-                {(["all", "practitioner", "deep", "research"] as const).map((lvl) => (
+                {(["all", "starter", "practitioner", "deep", "research"] as const).map((lvl) => (
                   <button
                     key={lvl}
                     type="button"
@@ -232,16 +249,16 @@ export function StudyPacksDialog({
                   </button>
                 ))}
               </div>
-              <div className="relative w-full sm:w-56">
+              <label className="flex items-center gap-2 text-xs text-dim">Search packs<span className="relative w-full sm:w-56">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" aria-hidden />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   aria-label="Search study packs"
-                  placeholder="Search packs or tags…"
+                  placeholder="Title or tag"
                   className="h-7 border-line bg-canvas pl-7 text-[11.5px] text-ink"
                 />
-              </div>
+              </span></label>
             </div>
           )}
         </DialogHeader>
@@ -257,7 +274,7 @@ export function StudyPacksDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-[13px] font-semibold text-ink">
-                  Import a <code className="font-mono text-[12px]">.mellon-pack.json</code> bundle
+                  Import a <code className="text-[12px]">.mellon-pack.json</code> bundle
                 </h3>
                 <p className="text-[11.5px] text-dim">
                   Paste pack JSON below or load a local file shared by a peer or repository.
@@ -281,7 +298,8 @@ export function StudyPacksDialog({
                 </Button>
               </div>
             </div>
-            <Textarea
+            <label htmlFor="pack-json" className="text-xs text-dim">Study pack JSON</label>
+            <Textarea id="pack-json"
               value={importJson}
               onChange={(e) => setImportJson(e.target.value)}
               aria-label="Study pack JSON"
@@ -309,8 +327,8 @@ export function StudyPacksDialog({
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,36%)_minmax(0,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
-            <div className="min-h-0 overflow-y-auto border-b border-line bg-canvas/45 p-2 md:border-r md:border-b-0">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[320px_1fr] md:grid-rows-1">
+            <div className={cn("min-h-0 overflow-y-auto border-line bg-canvas/45 p-2 md:block md:border-r", detail && "hidden")}>
               <div className="divide-y divide-line/60">
                 {filtered.map((pack) => {
                   const active = selected?.id === pack.id;
@@ -319,7 +337,7 @@ export function StudyPacksDialog({
                       key={pack.id}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => { setRevealedId(null); setSelectedId(pack.id); }}
+                      onClick={() => { setRevealedId(null); setSelectedId(pack.id); setDetail(true); }}
                       className={cn(
                         "w-full rounded-lg px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/50",
                         active
@@ -332,7 +350,7 @@ export function StudyPacksDialog({
                           {pack.title}
                         </span>
                         {!pack.builtIn && (
-                          <span className="shrink-0 rounded border border-ok/40 bg-ok/15 px-1.5 py-px font-mono text-[9.5px] text-ink">
+                          <span className="shrink-0 rounded border border-ok/40 bg-ok/15 px-1.5 py-px text-[9.5px] text-ink">
                             custom
                           </span>
                         )}
@@ -371,12 +389,13 @@ export function StudyPacksDialog({
             </div>
 
             {selected ? (
-              <div className="flex min-h-0 flex-col">
+              <div key={selected.id} className={cn("min-h-0 flex-col md:flex", detail ? "flex" : "hidden")}>
+                <Button size="sm" variant="ghost" className="self-start md:hidden" onClick={() => setDetail(false)}>Back to packs</Button>
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-dim">
-                        <span className="rounded bg-brand-soft px-1.5 py-0.5 font-medium text-ink">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-dim">
+                        <span className="font-medium text-ink">
                           /{selected.mode}
                         </span>
                         <span className="capitalize">{selected.difficulty}</span>
@@ -394,7 +413,7 @@ export function StudyPacksDialog({
                       <h3 className="mt-2 text-[16px] font-semibold text-ink">{selected.title}</h3>
                       <p className="mt-1 text-[12.5px] leading-relaxed text-dim">{selected.tagline}</p>
                     </div>
-                    {!selected.builtIn && (
+                    {manage && !selected.builtIn && (
                       <div className="flex items-center gap-1">
                         <Button type="button" size="xs" variant="outline" onClick={() => setView(selected)}>
                           <Pencil className="h-3 w-3" aria-hidden />
@@ -417,11 +436,9 @@ export function StudyPacksDialog({
 
                   {selected.survivalSpec && (
                     <div className="space-y-2.5 text-[12px]">
-                      <div className="text-xs font-medium text-dim">
-                        Survival Spec
-                      </div>
+                      {selected.kind === "crucible" && <div className="text-xs font-medium text-dim">Survival spec</div>}
                       <div>
-                        <div className="font-medium text-ink">Primitives</div>
+                        <div className="font-medium text-ink">{selected.kind === "crucible" ? "Primitives" : "What you know"}</div>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-dim">
                           {selected.survivalSpec.primitives.map((p) => (
                             <li key={p}>{p}</li>
@@ -429,7 +446,7 @@ export function StudyPacksDialog({
                         </ul>
                       </div>
                       <div>
-                        <div className="font-medium text-ink">Hard Invariants</div>
+                        <div className="font-medium text-ink">{selected.kind === "crucible" ? "Hard Invariants" : "What must hold"}</div>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-dim">
                           {selected.survivalSpec.invariants.map((inv) => (
                             <li key={inv}>{inv}</li>
@@ -437,7 +454,7 @@ export function StudyPacksDialog({
                         </ul>
                       </div>
                       <div>
-                        <div className="font-medium text-ink">Adversary Powers</div>
+                        <div className="font-medium text-ink">{selected.kind === "crucible" ? "Adversary Powers" : "Case to try"}</div>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-dim">
                           {selected.survivalSpec.adversaryPowers.map((adv) => (
                             <li key={adv}>{adv}</li>
@@ -459,7 +476,7 @@ export function StudyPacksDialog({
                           <button
                             type="button"
                             onClick={() => setRevealedId(revealBlindSpoilers ? null : selected.id)}
-                            className="font-mono text-[10.5px] text-brand hover:underline"
+                            className="font-mono text-xs text-ink hover:underline"
                           >
                             {revealBlindSpoilers ? "Re-hide spoilers" : "Peek spoilers"}
                           </button>
@@ -467,7 +484,7 @@ export function StudyPacksDialog({
                       </div>
                       {selected.quarantineMode === "blind" && !revealBlindSpoilers ? (
                         <div className="rounded-lg border border-dashed border-brand/30 bg-brand-soft/20 px-3 py-2.5 text-[11.5px] text-dim">
-                          Canonical terminology is withheld until Phase 3 unmasking so you can reinvent the mechanism from raw primitives first.
+                          Try your own design before revealing the names.
                         </div>
                       ) : (
                         <div className="divide-y divide-line rounded-lg border border-line bg-canvas/55">
@@ -492,9 +509,9 @@ export function StudyPacksDialog({
                   )}
                 </div>
 
-                {/* Pinned footer bar — primary actions never scroll out of view */}
+                {!manage && <p className="px-5 pb-2 text-xs text-dim">Launching sends the exercise to {recipient}.{selected.referee && " The lab runs locally."}</p>}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-panel px-5 py-3">
-                  <Button
+                  {manage ? <Button
                     type="button"
                     size="xs"
                     variant="ghost"
@@ -504,13 +521,12 @@ export function StudyPacksDialog({
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden />
                     Export
-                  </Button>
-                  <div className="flex items-center gap-2">
+                  </Button> : <div className="flex flex-wrap items-center gap-2">
                     {selected.referee && onOpenLiveLab && (
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="accent"
                         title="Runs locally without an API key"
                         onClick={() => {
                           onOpenChange(false);
@@ -524,7 +540,7 @@ export function StudyPacksDialog({
                     <Button
                       type="button"
                       size="sm"
-                      variant="accent"
+                      variant={selected.referee ? "outline" : "accent"}
                       onClick={() => {
                         onOpenChange(false);
                         onLaunchPack(selected, buildPackLaunchPrompt(selected));
@@ -533,7 +549,7 @@ export function StudyPacksDialog({
                       <span>Launch pack</span>
                       <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </div>
             ) : (

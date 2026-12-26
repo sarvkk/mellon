@@ -39,3 +39,17 @@ test("warm cross-project search over 200 notes stays under 100ms at p95", async 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Reader lists a local PDF even after the ordinary file limit", async ({ request }) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-reader-"));
+  try {
+    for (let i = 0; i < 205; i++) fs.writeFileSync(path.join(root, i + ".md"), "notes");
+    fs.writeFileSync(path.join(root, "z-last.PDF"), "");
+    expect((await request.post("/api/projects/inspect", {data:{path:root}})).ok()).toBeTruthy();
+    const response = await request.post("/api/reader/load", {data:{kind:"list", projectPath:root}});
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).files[0]).toBe("z-last.PDF");
+  } finally {
+    fs.rmSync(root, {recursive:true, force:true});
+  }
+});

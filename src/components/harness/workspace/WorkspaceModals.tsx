@@ -11,6 +11,8 @@ import {
 import { toast } from "sonner";
 import type { WorkspaceModalContext } from "./workspace-types";
 
+const WeeklyReview = dynamic(() => import("../WeeklyReview").then(m => m.WeeklyReview), { ssr: false });
+
 const ImageAnnotatorDialog = dynamic(
   () => import("@/components/harness/ImageAnnotatorDialog").then((m) => m.ImageAnnotatorDialog),
   { ssr: false },
@@ -270,6 +272,8 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         />
       )}
 
+      {ctx.weeklyOpen && <WeeklyReview ctx={ctx} />}
+
       {graphOpen && (
         <KnowledgeGraphDialog
           open={graphOpen}
@@ -296,6 +300,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
 
       {packsOpen && (
         <StudyPacksDialog
+          recipient={ctx.recipient}
           open={packsOpen}
           onOpenChange={setPacksOpen}
           onOpenLiveLab={openLab}
@@ -335,6 +340,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
 
       {activeLiveLab && (
         <LiveLabDialog
+          recipient={ctx.recipient}
           open={Boolean(activeLiveLab)}
           onOpenChange={(open) => {
             if (!open) setActiveLiveLab(null);

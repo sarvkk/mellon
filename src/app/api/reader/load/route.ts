@@ -79,8 +79,10 @@ async function validatePublicUrl(raw: string): Promise<{ ok: true; url: URL } | 
 
 function listProjectFiles(root: string, maxFiles = 200): string[] {
   const results: string[] = [];
+  const pdfs: string[] = [];
+  let inspected = 0;
   const walk = (dir: string, depth: number) => {
-    if (depth > 5 || results.length >= maxFiles) return;
+    if (depth > 5 || inspected >= 5000) return;
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -88,7 +90,7 @@ function listProjectFiles(root: string, maxFiles = 200): string[] {
       return;
     }
     for (const entry of entries) {
-      if (results.length >= maxFiles) break;
+      if (++inspected > 5000) break;
       if (entry.name.startsWith(".") && entry.name !== ".agents") continue;
       if (entry.isDirectory()) {
         if (SKIP_DIRS.has(entry.name)) continue;
@@ -98,12 +100,13 @@ function listProjectFiles(root: string, maxFiles = 200): string[] {
         if (/\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|zip|tar|gz|wasm|db|sqlite|lock)$/i.test(rel)) {
           continue;
         }
-        results.push(rel);
+        if (/\.pdf$/i.test(rel)) pdfs.push(rel);
+        else if (results.length < maxFiles) results.push(rel);
       }
     }
   };
   walk(root, 0);
-  return results.sort();
+  return [...pdfs.sort(), ...results.sort()];
 }
 
 export async function POST(req: NextRequest) {

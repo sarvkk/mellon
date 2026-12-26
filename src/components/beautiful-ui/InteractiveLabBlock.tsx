@@ -1,5 +1,6 @@
 "use client";
 
+import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import {
   CheckCircle2,
@@ -376,6 +377,23 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
   const abortRef = React.useRef<AbortController | null>(null);
   const activeRunIdRef = React.useRef<string | null>(null);
 
+  // Edits invalidate the active run. Only accepted responses reach this function.
+  const complete = React.useCallback((checks: RefereeCheckResult[], failure: string | null, output: string | null = null) => {
+    if (!draft?.runs?.length) recordLearning(["attempts"]);
+    activeRunIdRef.current = null;
+    setRunning(false);
+    setRunnerDoc(null);
+    setResults(checks);
+    setError(failure);
+    setStdout(output);
+    const failed = Boolean(failure || !checks.length || checks.some(check => !check.passed));
+    updateDraft(current => ({
+      failedAttempts: current.failedAttempts + Number(failed),
+      runs: [{ code: current.code, generation: current.generation, results: checks, error: failure, stdout: output },
+        ...(current.runs ?? []).slice(0, 1)],
+    }));
+  }, [updateDraft, draft?.runs?.length]);
+
   const isPython = spec.language === "python";
   const langBadge = isPython ? "python" : spec.language === "typescript" ? "ts" : "js";
   React.useEffect(() => {
@@ -389,10 +407,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
     const activeRunId = runnerDoc.runId;
     const timeout = window.setTimeout(() => {
       if (activeRunIdRef.current !== activeRunId) return;
-      setRunning(false);
-      setError("Execution timed out after 2 seconds (possible infinite loop).");
-      updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
-      setRunnerDoc(null);
+      complete([], "Execution timed out after 2 seconds (possible infinite loop).");
     }, 2000);
 
     const onMessage = (event: MessageEvent) => {
@@ -408,20 +423,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
         | undefined;
       if (!data || data.type !== "mellon-referee-result" || data.runId !== activeRunId) return;
       window.clearTimeout(timeout);
-      setRunning(false);
-      setRunnerDoc(null);
-      if (data.error) {
-        setError(data.error);
-        setResults([]);
-        updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
-      } else {
-        const nextResults = Array.isArray(data.results) ? data.results : [];
-        setError(null);
-        setResults(nextResults);
-        if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
-          updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
-        }
-      }
+      complete(data.error || !Array.isArray(data.results) ? [] : data.results, data.error || null);
     };
 
     window.addEventListener("message", onMessage);
@@ -429,7 +431,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
       window.clearTimeout(timeout);
       window.removeEventListener("message", onMessage);
     };
-  }, [runnerDoc, updateDraft]);
+  }, [runnerDoc, complete]);
 
   // Ignore late worker messages and HTTP responses after an edit.
   const invalidateRun = () => {
@@ -477,28 +479,13 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             stdout?: string;
           };
           if (activeRunIdRef.current !== runId) return;
-          setRunning(false);
-          setStdout(typeof data.stdout === "string" && data.stdout ? data.stdout : null);
-          if (!res.ok || data.error) {
-            setError(data.error || `Python referee request failed (${res.status}).`);
-            setResults([]);
-            updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
-          } else {
-            const nextResults = Array.isArray(data.results) ? data.results : [];
-            setError(null);
-            setResults(nextResults);
-            if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
-              updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
-            }
-          }
+          const failure = data.error || (!res.ok ? `Python referee request failed (${res.status}).` : null);
+          complete(failure || !Array.isArray(data.results) ? [] : data.results, failure, data.stdout || null);
         })
         .catch((err: unknown) => {
           if (err instanceof DOMException && err.name === "AbortError") return;
           if (activeRunIdRef.current !== runId) return;
-          setRunning(false);
-          setError(err instanceof Error ? err.message : "Failed to reach local Python referee.");
-          setResults([]);
-          updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
+          complete([], err instanceof Error ? err.message : "Failed to reach local Python referee.");
         });
       return;
     }
@@ -550,11 +537,11 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/70 px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-2">
           {!onSendToTutor && <span className="text-sm font-semibold text-ink">{spec.title}</span>}
-          <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-dim">
-            {langBadge}
+          <span className="text-xs text-dim">
+            {spec.language}
           </span>
-          <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
-            v{generation}
+          <span className="text-xs tabular-nums text-dim">
+            {running ? "Run " + generation : draft?.runs?.[0]?.code === code ? "Tested in run " + draft.runs[0].generation : "Untested"}
           </span>
           <span role="status" className="text-xs font-medium text-ink">
             {results.length > 0 && (allPassed ? "All tests passed" : passedCount + " of " + results.length + " tests passed")}
@@ -613,6 +600,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
               Load draft from before project tracking
             </Button>
           )}
+          <div className="mb-1.5 text-xs font-medium text-dim">Implementation</div>
           <LabEditor
             code={code}
             python={isPython}
@@ -715,7 +703,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
                 <div className="flex items-center gap-1.5 text-[11px] text-dim">
                   <Lightbulb className="h-3.5 w-3.5 shrink-0 text-dim" aria-hidden />
                   <span>
-                    No-hints mode — safety-net hint unlocks after{" "}
+                    Hints unlock after{" "}
                     <strong className="font-mono tabular-nums text-ink">
                       {hintState.attemptsRemaining}
                     </strong>{" "}
@@ -782,6 +770,27 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
           )}
         </div>
       </div>
+
+      {draft?.runs?.length ? (
+        <details className="border-t border-line px-3 py-2 text-xs">
+          <summary className="cursor-pointer py-1 font-medium">
+            {draft.runs.length === 2 ? "Compare last two runs" : "View tested code"}
+          </summary>
+          <div className="grid min-w-0 gap-3 md:grid-cols-2">
+            {draft.runs.map(run => (
+              <section key={run.generation} className="min-w-0 space-y-2">
+                <h4 className="font-medium">Run {run.generation} {run.code === code ? "(matches editor)" : "(earlier code)"}</h4>
+                <pre className="max-h-64 overflow-auto rounded-lg border border-line bg-canvas p-2">{run.code}</pre>
+                {run.error && <pre className="whitespace-pre-wrap text-danger">{run.error}</pre>}
+                {run.stdout && <pre className="whitespace-pre-wrap">{run.stdout}</pre>}
+                {run.results.map((check, index) => <p key={index} className="break-words">
+                  <strong>{check.passed ? "Passed" : "Failed"}</strong> {check.name} {check.detail}
+                </p>)}
+              </section>
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       {runnerDoc && (
         <iframe
