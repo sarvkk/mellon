@@ -25,7 +25,7 @@ test("browser + project migration and explicit deletion", async ({ request, page
       localStorage.setItem("mellon-drafts:v1", JSON.stringify({ draftsByTrack: { browser: "unfinished" } }));
     });
     await page.goto("/");
-    await page.getByRole("button", { name: "Skip tour" }).click();
+    await expect(page.getByLabel("Study prompt")).toBeEditable();
     const load = async () => (await (await request.get("/api/workspace")).json()).workspace;
     await expect.poll(async () => (await load()).sessions.length).toBe(2);
     expect((await load()).draftsByTrack).toEqual({ browser: "unfinished" });

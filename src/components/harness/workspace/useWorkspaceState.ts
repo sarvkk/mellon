@@ -168,7 +168,9 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     const updated = {...next, updatedAt: new Date().toISOString()};
     setLearnerProfile(updated);
     saveLearnerProfile(updated);
-    if (updated.defaultMode) optionsRef.current.onDefaultModeChange?.(updated.defaultMode);
+    if (updated.defaultMode !== learnerProfile.defaultMode) {
+      optionsRef.current.onDefaultModeChange?.(updated.defaultMode);
+    }
     const save = async () => {
       try {
         const response = await fetch("/api/profile", {
@@ -188,7 +190,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     toast.dismiss("profile-save");
     profileSave.current = save;
     void save();
-  }, []);
+  }, [learnerProfile.defaultMode]);
 
   const handleUpdateKnowledgeGraph = React.useCallback((next: KnowledgeGraphData) => {
     const prevIds = new Set(knowledgeGraphRef.current.nodes.map((n) => n.id));

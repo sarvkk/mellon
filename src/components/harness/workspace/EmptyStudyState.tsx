@@ -3,13 +3,13 @@
 import * as React from "react";
 import { Popover } from "@base-ui/react/popover";
 import { toast } from "sonner";
-import { ACP_AGENTS, type LearningMode } from "@/lib/acp/protocol";
+import type { LearningMode } from "@/lib/acp/protocol";
 import {
   ArrowUpRight,
   Check,
   ChevronDown,
   Clock3,
-  Copy,
+  Route,
   RefreshCw,
   BookOpen,
   Code2,
@@ -18,7 +18,7 @@ import {
   ListTree,
   MessagesSquare,
   Brain,
-  SlidersHorizontal,
+  FlaskConical,
   Package,
   BookOpenText,
 } from "lucide-react";
@@ -26,69 +26,13 @@ import { cn } from "@/lib/utils";
 import { AddProjectDialog } from "@/components/harness/sidebar/AddProjectDialog";
 import type { WorkspaceShellContext } from "./workspace-types";
 
-interface ModeIntentMeta {
-  id: LearningMode;
-  verb: string;
-  object: string;
-  hint: string;
-  group: "intuition" | "pressure";
-  icon: typeof BookOpen;
-}
+import { STUDY_ACTIONS } from "@/lib/study-actions";
+import { OfflineExercise } from "./OfflineExercise";
 
-const MODE_INTENT_BY_ID: Record<LearningMode, ModeIntentMeta> = {
-  plan: {
-    id: "plan",
-    verb: "Map out",
-    object: "a study roadmap",
-    hint: "Dependency-ordered milestones with active gates",
-    group: "intuition",
-    icon: ListTree,
-  },
-  explain: {
-    id: "explain",
-    verb: "Understand",
-    object: "from first principles",
-    hint: "Socratic mental model, one question at a time",
-    group: "intuition",
-    icon: BookOpen,
-  },
-  code: {
-    id: "code",
-    verb: "Build",
-    object: "a minimal runnable toy",
-    hint: "Hands-on 5–20 line snippet or bug diagnosis",
-    group: "intuition",
-    icon: Code2,
-  },
-  feynman: {
-    id: "feynman",
-    verb: "Teach back",
-    object: "in plain words",
-    hint: "Expose jargon masking, causal gaps, and edge cases",
-    group: "pressure",
-    icon: MessagesSquare,
-  },
-  quiz: {
-    id: "quiz",
-    verb: "Drill",
-    object: "active recall & transfer",
-    hint: "Predict, spot flaws, and transfer to new domains",
-    group: "pressure",
-    icon: Brain,
-  },
-  crucible: {
-    id: "crucible",
-    verb: "Reinvent",
-    object: "from day zero",
-    hint: "Adversarial kill traces break v0 → vK before unmasking",
-    group: "pressure",
-    icon: Flame,
-  },
+const MODE_ICONS: Record<LearningMode, typeof BookOpen> = {
+  explain: BookOpen, plan: ListTree, code: Code2,
+  feynman: MessagesSquare, quiz: Brain, crucible: Flame,
 };
-
-const MODE_INTENTS = Object.values(MODE_INTENT_BY_ID);
-const INTUITION_MODES = MODE_INTENTS.filter((m) => m.group === "intuition");
-const PRESSURE_MODES = MODE_INTENTS.filter((m) => m.group === "pressure");
 
 export function EmptyStudyState({
   ctx,
@@ -100,17 +44,15 @@ export function EmptyStudyState({
   const {
     activeProject,
     agentId,
-    copyCommand,
     dueReviewConcepts = [],
     triagePlan,
     handleAddProject,
-    handleAgentChange,
     handleRecheck,
-    installedRuntimes,
     learnerProfile,
     learningMode,
     needsAuth,
-    needsInstall,
+    setupRequired,
+    prepareStarter,
     projects = [],
     rechecking,
     runPrompt,
@@ -125,12 +67,15 @@ export function EmptyStudyState({
   const [modeMenuOpen, setModeMenuOpen] = React.useState(false);
   const [addProjectOpen, setAddProjectOpen] = React.useState(false);
   const [signingInGrok, setSigningInGrok] = React.useState(false);
-  const activeIntent = MODE_INTENT_BY_ID[learningMode] ?? MODE_INTENT_BY_ID.explain;
-  const ActiveIntentIcon = activeIntent.icon;
+  const [exerciseOpen, setExerciseOpen] = React.useState(false);
+  const [loginError, setLoginError] = React.useState("");
+  const activeIntent = STUDY_ACTIONS.find(item => item.mode === learningMode) ?? STUDY_ACTIONS[0];
+  const ActiveIntentIcon = MODE_ICONS[activeIntent.mode];
 
   const handleGrokBrowserLogin = async () => {
     if (signingInGrok) return;
     setSigningInGrok(true);
+    setLoginError("");
     try {
       const res = await fetch("/api/acp/grok-login", {
         method: "POST",
@@ -139,13 +84,13 @@ export function EmptyStudyState({
       });
       const data = (await res.json()) as { ok?: boolean; email?: string; error?: string };
       if (!res.ok || !data.ok) {
-        toast.error(data.error || "Grok Build sign-in failed.");
+        setLoginError(data.error || "Grok Build sign-in failed.");
         return;
       }
       toast.success(data.email ? `Signed in to Grok Build as ${data.email}` : "Signed in to Grok Build.");
       handleRecheck();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Grok Build sign-in failed.");
+      setLoginError(err instanceof Error ? err.message : "Grok Build sign-in failed.");
     } finally {
       setSigningInGrok(false);
     }
@@ -159,7 +104,7 @@ export function EmptyStudyState({
             <span>I want to</span>
             <Popover.Root open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
               <Popover.Trigger
-                aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.id})`}
+                aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.mode})`}
                 className="group inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[18px] font-semibold leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong sm:text-[22px]"
                 style={{
                   color: "var(--mode-accent)",
@@ -176,76 +121,29 @@ export function EmptyStudyState({
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Positioner side="bottom" align="start" sideOffset={8} className="z-50">
-                  <Popover.Popup className="w-[min(92vw,540px)] rounded-xl border border-line bg-panel p-2 shadow-lg outline-none">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {[
-                        { heading: "Build intuition", items: INTUITION_MODES },
-                        { heading: "Test under pressure", items: PRESSURE_MODES },
-                      ].map((group) => (
-                        <div key={group.heading} className="space-y-0.5">
-                          <div className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-dim">
-                            {group.heading}
-                          </div>
-                          {group.items.map((item) => {
-                            const Icon = item.icon;
-                            const active = item.id === learningMode;
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                data-learning-mode={item.id}
-                                onClick={() => {
-                                  setLearningMode(item.id);
-                                  setModeMenuOpen(false);
-                                }}
-                                className={cn(
-                                  "flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong",
-                                  active ? "bg-panel-2" : "hover:bg-panel-2/70",
-                                )}
-                              >
-                                <span
-                                  aria-hidden
-                                  className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md"
-                                  style={{
-                                    backgroundColor:
-                                      "color-mix(in srgb, var(--mode-accent) 14%, transparent)",
-                                  }}
-                                >
-                                  <Icon
-                                    className="size-3.5"
-                                    style={{ color: "var(--mode-accent)" }}
-                                  />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-[12.5px] font-medium text-ink">
-                                      {item.verb}
-                                    </span>
-                                    <span className="font-mono text-[10.5px] text-dim">
-                                      /{item.id}
-                                    </span>
-                                  </span>
-                                  <span className="mt-0.5 block text-[11px] leading-snug text-dim">
-                                    {item.hint}
-                                  </span>
-                                </span>
-                                {active && (
-                                  <Check
-                                    className="mt-1 size-3.5 shrink-0"
-                                    style={{ color: "var(--mode-accent)" }}
-                                    aria-hidden
-                                  />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ))}
-                    </div>
+                  <Popover.Popup className="max-h-[var(--available-height)] w-[min(92vw,420px)] overflow-y-auto rounded-xl border border-line bg-panel p-2 shadow-lg outline-none">
+                    {STUDY_ACTIONS.map(({mode, verb, object, hint}) => {
+                      const Icon = MODE_ICONS[mode];
+                      const active = mode === learningMode;
+                      return (
+                        <button key={mode} type="button" aria-pressed={active}
+                          onClick={() => { setLearningMode(mode); setModeMenuOpen(false); }}
+                          className={cn("flex w-full items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-line-strong",
+                            active ? "bg-panel-2" : "hover:bg-panel-2/70")}>
+                          <Icon className="size-4 shrink-0" aria-hidden />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium first-letter:uppercase">{verb} {object}</span>
+                            <span className="block text-xs text-dim">{hint}</span>
+                          </span>
+                          {active && <Check className="size-3.5" aria-hidden />}
+                          <code className="text-xs text-dim">/{mode}</code>
+                        </button>
+                      );
+                    })}
                     <div className="mt-2 flex items-center justify-between border-t border-line px-2.5 pt-2 text-[11px] text-dim">
                       <span>Type <code className="font-mono text-ink">/</code> in the box to switch inline</span>
                       <span>
-                        <kbd className="rounded border border-line bg-panel-2 px-1 py-0.5 font-mono text-[10px] text-ink">
+                        <kbd className="rounded border border-line bg-panel-2 px-1 py-0.5 text-[10px] text-ink">
                           Alt+M
                         </kbd>{" "}
                         to cycle
@@ -255,17 +153,31 @@ export function EmptyStudyState({
                 </Popover.Positioner>
               </Popover.Portal>
             </Popover.Root>
-            <span className="min-w-0 break-words">{activeProject ? `in ${activeProject.name}` : activeIntent.object}</span>
+            <span className="min-w-0 break-words">{activeIntent.object}</span>
           </h2>
           {activeProject ? (
-            <p className="mt-1 truncate font-mono text-xs text-dim" title={activeProject.path}>
-              {activeProject.path}
+            <p className="mt-1 truncate text-xs text-dim" title={activeProject.path}>
+              {activeProject.name}
             </p>
           ) : null}
         </div>
       </div>
 
       {children}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+        <button type="button" onClick={() => setExerciseOpen(true)}
+          className="flex items-center gap-2 rounded-md py-1.5 font-medium hover:underline">
+          <FlaskConical className="size-4" aria-hidden />
+          Try an offline exercise
+        </button>
+        <button type="button" onClick={() => setOnboardingOpen(true)}
+          className="flex items-center gap-1.5 rounded-md py-1.5 text-dim hover:text-ink">
+          <Route className="size-3.5" aria-hidden />
+          Take a tour
+        </button>
+      </div>
+      {exerciseOpen && <OfflineExercise onClose={() => setExerciseOpen(false)} />}
 
       {dueReviewConcepts.length > 0 && (() => {
         const targets = triagePlan?.targets ?? [];
@@ -304,87 +216,20 @@ export function EmptyStudyState({
         );
       })()}
 
-      {(needsInstall || needsAuth) && (
-        <section className="rounded-lg border border-line bg-panel p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h3 className="text-[13px] font-semibold text-ink">
-                {needsInstall
-                  ? `${ACP_AGENTS[agentId].shortLabel} isn't installed yet`
-                  : `${ACP_AGENTS[agentId].shortLabel} needs you to sign in`}
-              </h3>
-              <p className="text-[12.5px] text-dim">
-                {needsInstall
-                  ? "Install this agent or choose another runtime."
-                  : agentId === "grok"
-                    ? "Sign in with your Grok Build / Cursor account in the browser, or set GROK_BUILD_API_KEY / CURSOR_API_KEY."
-                    : "Run the login command once in your terminal, then click Recheck."}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {needsAuth && agentId === "grok" && (
-                <button
-                  type="button"
-                  onClick={handleGrokBrowserLogin}
-                  disabled={signingInGrok}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-brand bg-brand px-2.5 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-                >
-                  <span>{signingInGrok ? "Waiting for browser…" : "Sign in in browser"}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleRecheck}
-                disabled={rechecking}
-                className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel-2 px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-canvas"
-              >
-                <RefreshCw className={`h-3 w-3 ${rechecking ? "animate-spin" : ""}`} />
-                <span>Recheck</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-3 space-y-2 font-mono text-[11.5px]">
-            {(["install", "login"] as const).map((action) => {
-              if (action === "install" && !needsInstall) return null;
-              const hint = ACP_AGENTS[agentId][action === "install" ? "installHint" : "loginHint"];
-              return (
-                <div
-                  key={action}
-                  className="flex items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2"
-                >
-                  <span className="truncate text-ink">{hint}</span>
-                  <button
-                    type="button"
-                    onClick={() => copyCommand(hint)}
-                    className="shrink-0 text-dim transition-colors hover:text-ink"
-                    aria-label={`Copy ${action} command`}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {installedRuntimes.filter((r) => r.id !== agentId).length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-1 text-[11.5px] text-dim">
-              <span>Installed</span>
-              {installedRuntimes
-                .filter((r) => r.id !== agentId)
-                .map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => handleAgentChange(r.id)}
-                    className="rounded border border-line bg-panel-2 px-2 py-0.5 text-ink transition-colors hover:border-line-strong"
-                  >
-                    Use {ACP_AGENTS[r.id].shortLabel}
-                  </button>
-                ))}
-            </div>
+      {setupRequired && (
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          {needsAuth && agentId === "grok" && (
+            <button type="button" onClick={handleGrokBrowserLogin} disabled={signingInGrok}
+              className="rounded-md border border-line px-3 py-1.5 hover:bg-panel-2">
+              {signingInGrok ? "Waiting for browser…" : "Sign in to Grok in browser"}
+            </button>
           )}
-        </section>
+          <button type="button" onClick={handleRecheck} disabled={rechecking}
+            className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 hover:bg-panel-2">
+            <RefreshCw className={cn("size-3", rechecking && "animate-spin")} />Recheck connection
+          </button>
+          {agentId === "grok" && loginError && <p role="alert" className="text-danger">{loginError}</p>}
+        </div>
       )}
 
       <section aria-labelledby="starting-points">
@@ -423,25 +268,20 @@ export function EmptyStudyState({
               <BookOpenText className="size-3.5 text-brand" />
               Reader
             </button>
-            <button
-              type="button"
-              onClick={() => setOnboardingOpen(true)}
-              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-            >
-              <SlidersHorizontal className="size-3.5" />
-              {learnerProfile.onboardingCompleted ? "Learning profile" : "Take a tour"}
-            </button>
           </div>
         </div>
         <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel/45">
           {starterItems.map((item) => {
-            const Icon = MODE_INTENT_BY_ID[item.mode].icon;
+            const Icon = MODE_ICONS[item.mode];
             return (
               <button
                 key={item.title}
                 type="button"
                 data-learning-mode={item.mode}
-                onClick={() => runPrompt(item.prompt)}
+                onClick={() => {
+                  if (!setupRequired) return void runPrompt(item.prompt);
+                  prepareStarter(item.prompt);
+                }}
                 title={item.prompt}
                 className="group flex w-full items-center gap-3 px-3.5 py-3 text-left text-[13px] transition-colors hover:bg-panel-2"
               >
@@ -482,12 +322,10 @@ export function EmptyStudyState({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[12.5px] font-medium text-ink">
-              Studying a local codebase? Link a folder
+              Link a project folder
             </span>
-            <span className="block truncate text-[11.5px] text-dim">
-              Auto-loads <code className="font-mono text-[11px] text-ink/80">AGENTS.md</code>,{" "}
-              <code className="font-mono text-[11px] text-ink/80">CLAUDE.md</code>, and{" "}
-              <code className="font-mono text-[11px] text-ink/80">.agents/skills</code> into every turn.
+            <span className="block text-[11.5px] text-dim">
+              Include project instructions and skills in each turn.
             </span>
           </span>
           <ArrowUpRight

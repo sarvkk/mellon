@@ -115,6 +115,7 @@ export function ModelPickerDialog({
   onCopyCommand,
   onOpenSettings,
 }: ModelPickerDialogProps) {
+  const browsedRow = React.useRef<HTMLButtonElement>(null);
   const [browsedId, setBrowsedId] = React.useState<AcpAgentId>(agentId);
   const [search, setSearch] = React.useState("");
   const [copied, setCopied] = React.useState(false);
@@ -126,6 +127,10 @@ export function ModelPickerDialog({
       setCopied(false);
     }
   }, [open, agentId]);
+
+  React.useEffect(() => {
+    if (open) browsedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [open, browsedId]);
 
   const statusById = React.useMemo(() => {
     const map = new Map<AcpAgentId, AcpBinaryStatus>();
@@ -139,7 +144,7 @@ export function ModelPickerDialog({
     const hasStatusList = agentStatuses.length > 0;
     const isHttp = id === "local" || id === "api";
     const isInstalled = hasStatusList ? Boolean(status?.installed) || isHttp : true;
-    const needsAuth = Boolean(err) && /auth|login|sign/i.test(err ?? "");
+    const needsAuth = /auth|login|sign[ -]?in|api key|unauthorized|401/i.test(err ?? "");
     const live = liveModelsFor(agentSessions[id]);
     const isLive = live.length > 0 || (id === agentId && fallbackModelsLive);
     const models =
@@ -165,6 +170,13 @@ export function ModelPickerDialog({
       : "Preset models";
     return { status, err, isInstalled, needsAuth, label, isLive, models, efforts, isProbing };
   };
+
+  // Only recommend a model returned by a successful probe, never a preset.
+  const recommended = [browsedId, agentId, ...statusById.keys()].find(id =>
+    statusById.get(id)?.installed && !probeErrors[id] && probingAgent !== id &&
+    liveModelsFor(agentSessions[id]).length > 0);
+  const suggested = recommended && modelConfigFor(agentSessions[recommended]);
+  const suggestedModel = suggested?.options?.find(m => m.value === suggested.currentValue) ?? suggested?.options?.[0];
 
   const activeMeta = getRuntimeMeta(browsedId);
   const activeAgentCfg = ACP_AGENTS[browsedId];
@@ -203,13 +215,14 @@ export function ModelPickerDialog({
     return (
       <button
         key={id}
+        ref={isBrowsed ? browsedRow : undefined}
         type="button"
         onClick={() => {
           setBrowsedId(id);
           setSearch("");
         }}
         className={cn(
-          "group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          "group relative flex w-36 shrink-0 items-center sm:w-full gap-2.5 rounded-lg px-2 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           isBrowsed
             ? "bg-panel-2 text-ink"
             : "text-dim hover:bg-panel-2/60 hover:text-ink",
@@ -275,7 +288,7 @@ export function ModelPickerDialog({
                 onOpenChange(false);
                 onOpenSettings();
               }}
-              className="mt-2 hidden items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-[11.5px] text-dim transition-colors hover:border-line hover:bg-panel-2 hover:text-ink sm:flex"
+              className="mt-2 flex items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-[11.5px] text-dim transition-colors hover:border-line hover:bg-panel-2 hover:text-ink sm:flex"
             >
               <Settings className="h-3.5 w-3.5" />
               <span>Configure runtimes…</span>
@@ -313,7 +326,10 @@ export function ModelPickerDialog({
               {onRecheck && (
                 <button
                   type="button"
-                  onClick={onRecheck}
+                  onClick={() => {
+                    onRecheck();
+                    if (browsedId !== agentId) onProbeAgent?.(browsedId);
+                  }}
                   title="Recheck runtimes"
                   aria-label="Recheck runtimes"
                   className="inline-flex h-6 w-6 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
@@ -324,8 +340,18 @@ export function ModelPickerDialog({
             </div>
           </div>
 
+          {recommended && recommended !== browsedId && suggestedModel && (
+            <button type="button" className="shrink-0 break-words border-b border-line px-4 py-2 text-left text-xs text-ink hover:bg-panel-2"
+              onClick={() => {
+                if (recommended !== agentId) onSelectAgent(recommended);
+                onSelectModel(recommended, suggestedModel.value);
+                onOpenChange(false);
+              }}>
+              Use recommended model ({ACP_AGENTS[recommended].shortLabel}, {suggestedModel.name || suggestedModel.value})
+            </button>
+          )}
           {showUnavailableCard ? (
-            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+            <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 py-4 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-panel-2">
                 <Terminal className="h-4.5 w-4.5 text-dim" />
               </div>
@@ -375,13 +401,13 @@ export function ModelPickerDialog({
               <div className="shrink-0 border-b border-line px-3 py-2">
                 <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 transition-colors focus-within:border-line-strong">
                   <Search className="h-3.5 w-3.5 shrink-0 text-dim" />
+                  <label htmlFor="model-search" className="shrink-0 text-xs text-dim">Search models</label>
                   <CommandPrimitive.Input
+                    id="model-search"
                     autoFocus
                     value={search}
                     onValueChange={setSearch}
-                    aria-label="Search models"
-                    placeholder={`Search ${activeAgentCfg.shortLabel} models…`}
-                    className="h-8 w-full bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-dim"
+                    className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-dim"
                   />
                   {search && (
                     <button
@@ -402,6 +428,7 @@ export function ModelPickerDialog({
 
                 <CommandPrimitive.Group className="space-y-0.5">
                   {activeMeta.models.map((opt) => {
+                    const isRecommended = browsedId === recommended && opt.value === suggestedModel?.value;
                     const isSelected = agentId === browsedId && currentModelValue === opt.value;
                     const { provider, displayName } = splitProviderPrefix(opt);
                     const ctxBadge = formatContextBadge(browsedId, opt.value);
@@ -436,6 +463,7 @@ export function ModelPickerDialog({
                               </span>
                             )}
                           </div>
+                          {isRecommended && <div className="text-xs text-dim">Recommended</div>}
                           {(showSubtitle || opt.description) && (
                             <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-dim">
                               {showSubtitle && (
@@ -501,7 +529,7 @@ export function ModelPickerDialog({
                   <span className="text-[11px] text-dim">{activeAgentCfg.label}</span>
                 )}
 
-                <div className="hidden items-center gap-2 font-mono text-[10px] text-dim sm:flex">
+                <div className="hidden items-center gap-2 text-[10px] text-dim sm:flex">
                   <span>↑↓ move</span>
                   <span>↵ pick</span>
                   <span>esc</span>

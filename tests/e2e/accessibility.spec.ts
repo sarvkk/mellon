@@ -30,9 +30,15 @@ test("workspace accessibility", async ({ page, request }) => {
     });
     expect.soft(problems).toEqual([]);
   }
-  await page.getByRole("button", { name: "Skip tour" }).waitFor();
+  await expect(page.getByLabel("Study prompt")).toBeEditable();
+  await page.getByRole("button", { name: "Take a tour" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await audit();
-  await page.getByRole("button", { name: "Skip tour" }).click();
+  await page.getByRole("button", { name: "Back to studying" }).click();
+  await page.getByRole("button", { name: "Try an offline exercise" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await audit();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await audit();
   await page.keyboard.press("Control+k");

@@ -13,7 +13,7 @@ test.beforeEach(async ({ request, page }) => {
   })).ok()).toBeTruthy();
   await page.addInitScript(() => localStorage.setItem("mellon-sidebar-width:v1", "200"));
   await page.goto("/");
-  await page.getByRole("button", { name: "Skip tour" }).click();
+  await expect(page.getByLabel("Study prompt")).toBeEditable();
 });
 
 test("narrow sidebar filters, navigates, and persists pins", async ({ page, request }) => {

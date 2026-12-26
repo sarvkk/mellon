@@ -158,14 +158,13 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
   );
 
   const activeStatus = agentStatuses.find((a) => a.id === agentId);
-  const installedRuntimes = agentStatuses.filter((a) => a.installed);
   const activeProbeError = probeErrors[agentId];
-  const needsInstall = statusLoaded && !statusError && !activeStatus?.installed;
-  const needsAuth =
-    statusLoaded &&
-    Boolean(activeStatus?.installed) &&
-    Boolean(activeProbeError) &&
-    /auth|login|sign/i.test(activeProbeError || "");
+  const needsInstall = statusLoaded && !statusError && agentId !== "api" && agentId !== "local" && !activeStatus?.installed;
+  const needsAuth = /auth|login|sign[ -]?in|api key|unauthorized|401/i.test(activeProbeError ?? "");
+  const setupIssue = needsInstall ? "is not installed"
+    : needsAuth ? "needs sign-in"
+    : activeProbeError ? "could not connect"
+    : undefined;
 
   return {
     starterItems,
@@ -183,8 +182,7 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     effectiveEffort,
     trackUsage,
     activeStatus,
-    installedRuntimes,
-    needsInstall,
+    setupIssue,
     needsAuth,
   };
 }
