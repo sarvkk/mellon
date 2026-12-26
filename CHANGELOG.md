@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/sarvkk/mellon/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+### Features
+
+- Upgraded the Live Lab editor with scroll-synced line numbers, syntax highlighting, `Tab`/`Shift+Tab` indentation, `Cmd/Ctrl+Enter` execution, and SQLite-backed `v0..vK` draft/attempt persistence.
+- Added per-project Python virtualenv discovery and selection (`GET /api/labs/venvs`, `POST /api/labs/run`) alongside two new flagship Python live labs (**LSM-Tree** and **Congestion Control**).
+- Added an in-app Study Pack authoring & editing form inside **Study & Crucible Packs** so custom packs no longer require hand-writing `.mellon-pack.json`.
+- Added local PDF support in the Mnemonic Reader (`pdftotext` / Python fallback, up to 25 MB) with page-sectioned checkpoints and SQLite-backed verified sections.
+
+### Performance & Reliability
+
+- Added idle TTL and LRU cap eviction to the persistent ACP runtime pool, Electron `NODE_COMPILE_CACHE` for faster repeat launches, lazy `rehype-highlight` code block loading, and incremental `PATCH /api/workspace` mutations with unified SQLite `app_state` preferences.
+- Added `SHA256SUMS.txt` checksums and GitHub build provenance attestations (`actions/attest@v4`) to releases, PR Conventional Commits validation, `mellon-site` release dispatch, and `TRADEMARK.md` / `mellonlab.space` branding links.
+
 ## [0.4.0](https://github.com/sarvkk/mellon/compare/v0.3.1...v0.4.0) (2026-12-25)
 
 ### Features

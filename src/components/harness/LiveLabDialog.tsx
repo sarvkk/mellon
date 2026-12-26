@@ -15,11 +15,13 @@ export function LiveLabDialog({
   open,
   onOpenChange,
   spec,
+  projectPath,
   onSendToTutor,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   spec: CrucibleLabSpec | null;
+  projectPath?: string;
   onSendToTutor: (prompt: string) => void;
 }) {
   if (!spec) return null;
@@ -42,6 +44,7 @@ export function LiveLabDialog({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           <CrucibleRefereeLab
             spec={spec}
+            projectPath={projectPath}
             onSendToTutor={(prompt) => {
               onOpenChange(false);
               onSendToTutor(prompt);

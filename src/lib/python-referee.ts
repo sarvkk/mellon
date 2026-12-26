@@ -19,6 +19,57 @@ export interface PythonRefereeResult {
   error?: string;
   stdout?: string;
   durationMs: number;
+  pythonBin?: string;
+}
+
+export interface ProjectPythonVenv {
+  id: string;
+  label: string;
+  venvDir: string;
+  pythonBin: string;
+}
+
+const VENV_DIR_CANDIDATES = [".venv", "venv", ".env", "env"] as const;
+
+/**
+ * Discovers Python virtual environments inside a validated project directory.
+ * Only inspects top-level standard venv directory names inside `projectRoot`.
+ */
+export function discoverProjectPythonVenvs(projectRoot: string): ProjectPythonVenv[] {
+  const results: ProjectPythonVenv[] = [];
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(path.resolve(projectRoot));
+  } catch {
+    return results;
+  }
+
+  for (const name of VENV_DIR_CANDIDATES) {
+    const dir = path.join(realRoot, name);
+    if (!fs.existsSync(dir)) continue;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(dir);
+    } catch {
+      continue;
+    }
+    if (!stat.isDirectory()) continue;
+    // Ensure pyvenv.cfg exists so we only treat real Python virtualenvs as selectable runtimes.
+    if (!fs.existsSync(path.join(dir, "pyvenv.cfg"))) continue;
+    const binCandidates =
+      process.platform === "win32"
+        ? [path.join(dir, "Scripts", "python.exe")]
+        : [path.join(dir, "bin", "python3"), path.join(dir, "bin", "python")];
+    const pythonBin = binCandidates.find((candidate) => fs.existsSync(candidate));
+    if (!pythonBin) continue;
+    results.push({
+      id: name,
+      label: `${name} (${path.basename(realRoot)})`,
+      venvDir: dir,
+      pythonBin,
+    });
+  }
+  return results;
 }
 
 const PYTHON_RUNNER_SCRIPT = `import contextlib
@@ -371,6 +422,8 @@ export async function runPythonReferee(options: {
   learnerCode: string;
   harnessCode: string;
   timeoutMs?: number;
+  /** Optional validated interpreter path (e.g. from `discoverProjectPythonVenvs`). */
+  pythonBin?: string;
 }): Promise<PythonRefereeResult> {
   const startedAt = Date.now();
   if (options.learnerCode.length > MAX_CODE_CHARS || options.harnessCode.length > MAX_CODE_CHARS) {
@@ -404,14 +457,20 @@ export async function runPythonReferee(options: {
 
     const env = buildIsolatedEnv(tmpDir);
     let lastMissing = false;
+    const isCustomVenv = Boolean(options.pythonBin);
+    const candidates = options.pythonBin
+      ? [{ cmd: options.pythonBin, prefixArgs: [] as string[] }]
+      : candidatePythonCommands();
+    // When running inside a project virtualenv, use `-E -s -B` instead of `-I`
+    // so the venv's own site-packages stay importable while blocking user-site and env injection.
+    const isolationFlags = isCustomVenv ? ["-E", "-s", "-B"] : ["-I", "-B"];
 
-    for (const candidate of candidatePythonCommands()) {
+    for (const candidate of candidates) {
       const proc = await runPythonProcess({
         cmd: candidate.cmd,
         args: [
           ...candidate.prefixArgs,
-          "-I",
-          "-B",
+          ...isolationFlags,
           runnerPath,
           learnerPath,
           harnessPath,

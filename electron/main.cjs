@@ -319,8 +319,16 @@ function startNextServer(port) {
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: isDev ? "development" : "production",
       NEXT_TELEMETRY_DISABLED: "1",
+      ...(isDev
+        ? {}
+        : {
+            NODE_COMPILE_CACHE:
+              process.env.NODE_COMPILE_CACHE ||
+              path.join(app.getPath("userData"), "v8-compile-cache"),
+            PORT: String(port),
+            HOSTNAME: "127.0.0.1",
+          }),
       ...(sessionToken ? { MELLON_SESSION_TOKEN: sessionToken } : {}),
-      ...(isDev ? {} : { PORT: String(port), HOSTNAME: "127.0.0.1" }),
     },
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],

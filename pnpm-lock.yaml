@@ -242,9 +242,6 @@ importers:
       sonner:
         specifier: ^2.0.1
         version: 2.0.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      sql.js:
-        specifier: ^1.17.0
-        version: 1.17.0
       sql.js-fts5:
         specifier: 1.4.0
         version: 1.4.0
@@ -4730,9 +4727,6 @@ packages:
 
   sql.js-fts5@1.4.0:
     resolution: {integrity: sha512-O9VQo/LSt+cteAbkLJAJIkFMIEg63Quw8OeZjc60qw5JWpZ2JhCB0RHrDvcjWxstixxFx2/GXYYatwrtmue5ww==}
-
-  sql.js@1.17.0:
-    resolution: {integrity: sha512-HNdo5+2eSTEm7iLcfXUd2mjZX3Oe+5mJ0uDgIpirS7gSLHhZIw9kWDWxNcDVeFGEIBxJlkgo525g0CZJoH8GgA==}
 
   stat-mode@1.0.0:
     resolution: {integrity: sha512-jH9EhtKIjuXZ2cWxmXS8ZP80XyC3iasQxMDV8jzhNJpfDb7VbQLVW4Wvsxz9QZvzV+G4YoSfBUVKDOyxLzi/sg==}
@@ -9851,8 +9845,6 @@ snapshots:
     optional: true
 
   sql.js-fts5@1.4.0: {}
-
-  sql.js@1.17.0: {}
 
   stat-mode@1.0.0: {}
 

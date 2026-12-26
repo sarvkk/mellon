@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { loadLabDraft, saveLabDraft, type LabDraftState } from "@/lib/preferences-sync";
 import { cn } from "@/lib/utils";
 import {
   assembleHumanTodoCode,
@@ -164,48 +165,211 @@ export function HumanTodoLab({
   );
 }
 
-export function CrucibleRefereeLab({
-  spec,
-  onSendToTutor,
-}: {
-  spec: CrucibleLabSpec;
-  onSendToTutor?: (prompt: string) => void;
+const pythonKeywords = new Set("and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield match case".split(" "));
+const scriptKeywords = new Set("abstract as async await break case catch class const continue default delete do else enum export extends false finally for from function if implements import in instanceof interface let new null of private protected public readonly return static super switch this throw true try type typeof undefined var void while yield".split(" "));
+
+function highlightCode(code: string, python: boolean) {
+  const keywords = python ? pythonKeywords : scriptKeywords;
+  const tokens = python
+    ? /#[^\n]*|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\b\d[\d_]*(?:\.\d+)?|\w+/g
+    : /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|`(?:\\.|[^`\\])*`?|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\b\d[\d_]*(?:\.\d+)?|[\w$]+/g;
+  const parts: React.ReactNode[] = [];
+  let offset = 0;
+  for (const match of code.matchAll(tokens)) {
+    const token = match[0];
+    let color: string;
+    if (keywords.has(token)) color = "text-brand";
+    else if (/^[#/]/.test(token)) color = "text-dim";
+    else if (/^["'`]/.test(token)) color = "text-ok";
+    else if (/^\d/.test(token)) color = "text-danger";
+    else continue;
+    parts.push(code.slice(offset, match.index), <span key={match.index} className={color}>{token}</span>);
+    offset = match.index + token.length;
+  }
+  parts.push(code.slice(offset), "\n");
+  return parts;
+}
+
+function indentSelection(editor: HTMLTextAreaElement, width: number, outdent: boolean) {
+  const { value, selectionStart: start, selectionEnd: end, selectionDirection } = editor;
+  const indent = " ".repeat(width);
+  if (!outdent && start === end) {
+    editor.setRangeText(indent, start, end, "end");
+    return;
+  }
+
+  const first = value.slice(0, start).lastIndexOf("\n") + 1;
+  // A selection ending at column zero excludes that last line.
+  const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
+  const newline = value.indexOf("\n", last);
+  const limit = newline === -1 ? value.length : newline;
+  let firstDelta = 0;
+  const replacement = value.slice(first, limit).split("\n").map((line, index) => {
+    const next = outdent ? line.replace(/^\t|^ +/, (spaces) => spaces.slice(width)) : indent + line;
+    if (index === 0) firstDelta = next.length - line.length;
+    return next;
+  }).join("\n");
+  editor.setRangeText(replacement, first, limit);
+  editor.setSelectionRange(
+    Math.max(first, start + firstDelta),
+    Math.max(first, end + replacement.length - (limit - first)),
+    selectionDirection,
+  );
+}
+
+function LabEditor({ code, python, onChange, onRun }: {
+  code: string;
+  python: boolean;
+  onChange: (code: string) => void;
+  onRun: () => void;
 }) {
-  const [code, setCode] = React.useState(spec.starterCode);
-  const [generation, setGeneration] = React.useState(0);
+  const gutter = React.useRef<HTMLDivElement>(null);
+  const highlight = React.useRef<HTMLPreElement>(null);
+  const width = python ? 4 : 2;
+  const highlighted = React.useMemo(() => highlightCode(code, python), [code, python]);
+  const count = code.split("\n").length;
+  const numbers = React.useMemo(() => Array.from({ length: count }, (_, i) => i + 1).join("\n"), [count]);
+  const layer = "m-0 block w-full border-0 p-3 font-mono leading-5 tracking-normal";
+  // Override global pre wrapping and font-size preferences on both layers.
+  const metrics = { whiteSpace: "pre", fontSize: "12px", tabSize: width, fontVariantLigatures: "none" } as const;
+  return (
+    <div
+      className="flex min-h-[260px] h-80 resize-y overflow-hidden rounded-lg border border-line bg-panel font-mono text-[12px] leading-5 text-ink focus-within:border-brand"
+      style={{ tabSize: width, fontVariantLigatures: "none" }}
+    >
+      <div aria-hidden className="pointer-events-none shrink-0 select-none overflow-hidden border-r border-line bg-panel-2/50 text-dim">
+        <div ref={gutter} className="min-w-9 whitespace-pre px-2 py-3 text-right">{numbers}</div>
+      </div>
+      <div className="relative min-w-0 flex-1 overflow-hidden">
+        <pre ref={highlight} style={metrics} aria-hidden className={cn(layer, "pointer-events-none absolute inset-0 select-none")}>{highlighted}</pre>
+        <textarea
+          value={code}
+          aria-label="Crucible implementation editor"
+          aria-description="Tab indents, Shift+Tab outdents. Press Escape to leave the editor."
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          wrap="off"
+          style={metrics}
+          className={cn(layer, "relative h-full resize-none overflow-auto bg-transparent text-transparent caret-ink outline-none selection:bg-brand/25 forced-colors:text-ink")}
+          onChange={(event) => onChange(event.target.value)}
+          onScroll={({ currentTarget }) => {
+            const { scrollLeft, scrollTop } = currentTarget;
+            if (highlight.current) highlight.current.style.transform = `translate(${-scrollLeft}px, ${-scrollTop}px)`;
+            if (gutter.current) gutter.current.style.transform = `translateY(${-scrollTop}px)`;
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              event.currentTarget.blur();
+            } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              if (!event.repeat) onRun();
+            } else if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              event.preventDefault();
+              indentSelection(event.currentTarget, width, event.shiftKey);
+              onChange(event.currentTarget.value);
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+type LabProps = {
+  spec: CrucibleLabSpec;
+  labId?: string;
+  projectPath?: string;
+  onSendToTutor?: (prompt: string) => void;
+};
+
+export function CrucibleRefereeLab(props: LabProps) {
+  const { spec, labId, projectPath } = props;
+  const draftKey = labId || `${spec.language}:${spec.title}`;
+  const key = JSON.stringify([draftKey, projectPath, spec.language, spec.starterCode, spec.harnessCode]);
+  return <LabSession key={key} {...props} draftKey={draftKey} />;
+}
+
+function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & { draftKey: string }) {
+  const [draft, setDraft] = React.useState<LabDraftState | null>(null);
+  const [saved, setSaved] = React.useState<LabDraftState | null>(null);
+  const [restored, setRestored] = React.useState<LabDraftState | null>(null);
+  const initial = React.useMemo(() => ({
+    code: spec.starterCode,
+    generation: 0,
+    failedAttempts: 0,
+    revealedHintCount: 0,
+    updatedAt: "",
+  }), [spec.starterCode]);
+  const { code, generation, failedAttempts, revealedHintCount } = draft ?? initial;
+
+  const updateDraft = React.useCallback((change: (current: LabDraftState) => Partial<LabDraftState>) => {
+    const updatedAt = new Date().toISOString();
+    setDraft((previous) => {
+      const current = previous ?? initial;
+      return { ...current, ...change(current), updatedAt };
+    });
+  }, [initial]);
+
+  const pending = React.useRef<LabDraftState | null>(null);
+  React.useEffect(() => {
+    if (!draft || saved === draft) return;
+    pending.current = draft;
+    const timer = window.setTimeout(() => {
+      if (pending.current !== draft) return;
+      saveLabDraft(draftKey, draft);
+      pending.current = null;
+      setSaved(draft);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [draft, draftKey, saved]);
+
+  React.useLayoutEffect(() => {
+    // Restore after the outgoing session has flushed, even on a same-key project switch.
+    const stored = loadLabDraft(draftKey);
+    if (stored) {
+      setRestored(stored);
+      setDraft(stored);
+      setSaved(stored);
+    }
+    const flush = () => {
+      if (pending.current) saveLabDraft(draftKey, pending.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [draftKey]);
+
+  const [venvs, setVenvs] = React.useState<{ id: string; label: string }[]>([]);
+  const [venvId, setVenvId] = React.useState("");
+  React.useEffect(() => {
+    if (spec.language !== "python" || !projectPath) return;
+    const controller = new AbortController();
+    void fetch(`/api/labs/venvs?projectPath=${encodeURIComponent(projectPath)}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted && Array.isArray(data?.venvs)) setVenvs(data.venvs);
+      })
+      .catch(() => { /* System Python remains available without discovery. */ });
+    return () => controller.abort();
+  }, [projectPath, spec.language]);
+
   const [running, setRunning] = React.useState(false);
   const [runnerDoc, setRunnerDoc] = React.useState<{ runId: string; srcDoc: string } | null>(null);
   const [results, setResults] = React.useState<RefereeCheckResult[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [stdout, setStdout] = React.useState<string | null>(null);
-  const [failedAttempts, setFailedAttempts] = React.useState(0);
-  const [revealedHintCount, setRevealedHintCount] = React.useState(0);
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
   const activeRunIdRef = React.useRef<string | null>(null);
 
   const isPython = spec.language === "python";
   const langBadge = isPython ? "python" : spec.language === "typescript" ? "ts" : "js";
-  const specKey = `${spec.title}\0${spec.language}\0${spec.starterCode}\0${spec.harnessCode}`;
-  const prevSpecKeyRef = React.useRef(specKey);
-
-  React.useEffect(() => {
-    if (prevSpecKeyRef.current === specKey) return;
-    prevSpecKeyRef.current = specKey;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    activeRunIdRef.current = null;
-    setCode(spec.starterCode);
-    setGeneration(0);
-    setRunning(false);
-    setRunnerDoc(null);
-    setResults([]);
-    setError(null);
-    setStdout(null);
-    setFailedAttempts(0);
-    setRevealedHintCount(0);
-  }, [specKey, spec.starterCode]);
-
   React.useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -218,7 +382,7 @@ export function CrucibleRefereeLab({
     const timeout = window.setTimeout(() => {
       setRunning(false);
       setError("Execution timed out after 2 seconds (possible infinite loop).");
-      setFailedAttempts((n) => n + 1);
+      updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
       setRunnerDoc(null);
     }, 2000);
 
@@ -240,13 +404,13 @@ export function CrucibleRefereeLab({
       if (data.error) {
         setError(data.error);
         setResults([]);
-        setFailedAttempts((n) => n + 1);
+        updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
       } else {
         const nextResults = Array.isArray(data.results) ? data.results : [];
         setError(null);
         setResults(nextResults);
         if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
-          setFailedAttempts((n) => n + 1);
+          updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
         }
       }
     };
@@ -256,14 +420,14 @@ export function CrucibleRefereeLab({
       window.clearTimeout(timeout);
       window.removeEventListener("message", onMessage);
     };
-  }, [runnerDoc]);
+  }, [runnerDoc, updateDraft]);
 
   const runAdversary = () => {
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     abortRef.current?.abort();
     abortRef.current = null;
     activeRunIdRef.current = runId;
-    setGeneration((g) => g + 1);
+    updateDraft((d) => ({ generation: d.generation + 1 }));
     setRunning(true);
     setError(null);
     setStdout(null);
@@ -277,6 +441,7 @@ export function CrucibleRefereeLab({
         body: JSON.stringify({
           language: "python",
           learnerCode: code,
+          ...(venvId && projectPath ? { projectPath, venvId } : {}),
           harnessCode: spec.harnessCode,
         }),
         signal: controller.signal,
@@ -294,13 +459,13 @@ export function CrucibleRefereeLab({
           if (!res.ok || data.error) {
             setError(data.error || `Python referee request failed (${res.status}).`);
             setResults([]);
-            setFailedAttempts((n) => n + 1);
+            updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
           } else {
             const nextResults = Array.isArray(data.results) ? data.results : [];
             setError(null);
             setResults(nextResults);
             if (nextResults.length === 0 || nextResults.some((r) => !r.passed)) {
-              setFailedAttempts((n) => n + 1);
+              updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
             }
           }
         })
@@ -310,7 +475,7 @@ export function CrucibleRefereeLab({
           setRunning(false);
           setError(err instanceof Error ? err.message : "Failed to reach local Python referee.");
           setResults([]);
-          setFailedAttempts((n) => n + 1);
+          updateDraft((d) => ({ failedAttempts: d.failedAttempts + 1 }));
         });
       return;
     }
@@ -386,7 +551,7 @@ export function CrucibleRefereeLab({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
             size="xs"
@@ -395,15 +560,15 @@ export function CrucibleRefereeLab({
               abortRef.current?.abort();
               abortRef.current = null;
               activeRunIdRef.current = null;
-              setCode(spec.starterCode);
-              setGeneration(0);
+              pending.current = null;
+              saveLabDraft(draftKey, null);
+              setDraft(null);
+              setSaved(null);
               setRunning(false);
               setRunnerDoc(null);
               setResults([]);
               setError(null);
               setStdout(null);
-              setFailedAttempts(0);
-              setRevealedHintCount(0);
             }}
           >
             <RotateCcw className="h-3 w-3" aria-hidden />
@@ -427,29 +592,38 @@ export function CrucibleRefereeLab({
           >
             <Play className="h-3 w-3" />
             {running ? "Testing…" : "Run Adversary"}
+            <kbd className="hidden font-mono text-[10px] sm:inline">⌘/Ctrl+Enter</kbd>
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-[1.35fr_1fr] lg:divide-x lg:divide-y-0">
-        <div className="bg-canvas p-3">
-          <Textarea
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !running) {
-                e.preventDefault();
-                runAdversary();
-              }
-            }}
-            spellCheck={false}
-            rows={14}
-            aria-label="Crucible implementation editor"
-            className="min-h-[260px] resize-y border-line bg-panel p-3 font-mono text-[12px] leading-relaxed text-ink"
+        <div className="min-w-0 bg-canvas p-3">
+          <LabEditor
+            code={code}
+            python={isPython}
+            onChange={(value) => updateDraft(() => ({ code: value }))}
+            onRun={() => { if (!running) runAdversary(); }}
           />
-          <p className="mt-1.5 text-[10.5px] text-dim">
-            Press <kbd className="rounded border border-line bg-panel px-1 py-0.5 font-mono text-[10px] text-ink">⌘/Ctrl+Enter</kbd> to run adversary checks locally.
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-dim">
+            {isPython && projectPath && venvs.length > 0 && (
+              <select
+                aria-label="Python environment"
+                className="max-w-full rounded border border-line bg-panel px-1.5 py-1 text-ink"
+                value={venvId}
+                onChange={(event) => setVenvId(event.target.value)}
+                disabled={running}
+              >
+                <option value="">System Python 3</option>
+                {venvs.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            )}
+            {code !== spec.starterCode && (
+              <span className="ml-auto">
+                {draft === restored ? "Draft restored" : draft === saved ? "Draft saved" : "Saving…"}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 bg-panel-2/25 p-3">
@@ -556,7 +730,7 @@ export function CrucibleRefereeLab({
                           type="button"
                           size="xs"
                           variant="outline"
-                          onClick={() => setRevealedHintCount((c) => c + 1)}
+                          onClick={() => updateDraft((d) => ({ revealedHintCount: d.revealedHintCount + 1 }))}
                         >
                           <Lightbulb className="h-3 w-3 text-brand" aria-hidden />
                           {revealedHintCount === 0 ? "Reveal hint" : "Next hint"}

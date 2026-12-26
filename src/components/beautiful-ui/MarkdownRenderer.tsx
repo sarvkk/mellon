@@ -4,7 +4,6 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
 import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, PenTool } from "lucide-react";
 import { toast } from "sonner";
 import { stripConceptsBlock } from "@/lib/knowledge-graph";
@@ -25,6 +24,11 @@ import { SandboxedMicroSim } from "./SandboxedMicroSim";
 import { CrucibleRefereeLab, HumanTodoLab } from "./InteractiveLabBlock";
 
 const MathMarkdownBlock = dynamic(() => import("./MathMarkdownBlock"), {
+  ssr: false,
+  loading: () => null,
+});
+
+const CodeMarkdownBlock = dynamic(() => import("./CodeMarkdownBlock"), {
   ssr: false,
   loading: () => null,
 });
@@ -207,10 +211,6 @@ function CodeBlock({
 }
 
 const PLAIN_REMARK_PLUGINS = [remarkGfm];
-// Disable `detect: true` so highlight.js never brute-forces 37+ language grammars on every block.
-const CODE_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
-  [rehypeHighlight, { detect: false, ignoreMissing: true }],
-];
 
 const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   h1: ({ children }) => (
@@ -343,10 +343,19 @@ const MemoizedMarkdownBlock = React.memo(function MemoizedMarkdownBlock({
     );
   }
 
+  if (hasCode) {
+    return (
+      <CodeMarkdownBlock
+        content={content}
+        components={MARKDOWN_COMPONENTS}
+        urlTransform={markdownUrlTransform}
+      />
+    );
+  }
+
   return (
     <ReactMarkdown
       remarkPlugins={PLAIN_REMARK_PLUGINS}
-      rehypePlugins={hasCode ? CODE_REHYPE_PLUGINS : undefined}
       components={MARKDOWN_COMPONENTS}
       urlTransform={markdownUrlTransform}
     >

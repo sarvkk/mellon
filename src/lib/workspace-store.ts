@@ -38,9 +38,22 @@ export interface WorkspaceSnapshot {
   selectedModels?: Record<string, string>;
   selectedEfforts?: Record<string, string>;
   showCalibration?: boolean;
+  /** Non-FOUC user preferences persisted in SQLite `app_state` (keybinds, lab drafts, reader checks, panel widths). */
+  preferences?: Record<string, unknown>;
   updatedAt?: string;
   revision?: string;
   draftRevision?: string;
+  expectedRevision?: string | null;
+}
+
+export interface WorkspacePatch {
+  upsertTrack?: { session: WorkspaceSession; sortOrder?: number };
+  deleteTrackId?: string;
+  upsertTurn?: { trackId: string; turn: WorkspaceTurn; seq?: number };
+  deleteTurn?: { trackId: string; turnId: string };
+  setDraft?: { trackId: string; text: string };
+  /** Merges keys under `pref:<key>` in SQLite `app_state`. Pass `null` to delete a preference key. */
+  preferences?: Record<string, unknown>;
   expectedRevision?: string | null;
 }
 
@@ -139,6 +152,12 @@ export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
         snapshot.updatedAt = parseJsonValue<string>(row.value, "");
         break;
       default:
+        if (row.key.startsWith("pref:")) {
+          const prefKey = row.key.slice("pref:".length);
+          if (prefKey) {
+            (snapshot.preferences ??= {})[prefKey] = parseJsonValue<unknown>(row.value, null);
+          }
+        }
         break;
     }
   }
@@ -352,9 +371,164 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
     if (typeof input.showCalibration === "boolean") {
       upsertState("showCalibration", input.showCalibration);
     }
+    if (input.preferences && typeof input.preferences === "object") {
+      for (const [prefKey, prefValue] of Object.entries(input.preferences)) {
+        if (!prefKey) continue;
+        if (prefValue === null || prefValue === undefined) {
+          db.run("DELETE FROM app_state WHERE key = ?", [`pref:${prefKey}`]);
+        } else {
+          upsertState(`pref:${prefKey}`, prefValue);
+        }
+      }
+    }
     upsertState("updatedAt", savedAt);
     upsertState(scope, revision);
     if (hasDrafts && hasSessions) upsertState("draftRevision", revision);
+  });
+
+  return { savedAt, revision };
+}
+
+/**
+ * Incremental workspace mutation inside a single SQLite transaction.
+ * Avoids re-serializing and diffing the entire tracks/turns history on every
+ * single-track, single-turn, draft, or preference update.
+ */
+export function patchWorkspace(
+  db: LocalDb,
+  patch: WorkspacePatch,
+): { savedAt: string; revision: string } {
+  const savedAt = new Date().toISOString();
+  const revision = randomUUID();
+  const touchesWorkspace = Boolean(
+    patch.upsertTrack || patch.deleteTrackId || patch.upsertTurn || patch.deleteTurn,
+  );
+  const scope = touchesWorkspace ? "revision" : "draftRevision";
+
+  db.transaction(() => {
+    if (patch.expectedRevision !== undefined) {
+      const saved = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [scope]);
+      if (parseJsonValue<string | null>(saved?.value, null) !== patch.expectedRevision) {
+        throw new WorkspaceConflictError();
+      }
+    }
+
+    if (patch.deleteTrackId) {
+      db.run("DELETE FROM tracks WHERE id = ?", [patch.deleteTrackId]);
+      db.run("DELETE FROM turns WHERE track_id = ?", [patch.deleteTrackId]);
+      db.run("DELETE FROM drafts WHERE track_id = ?", [patch.deleteTrackId]);
+      ftsDeleteTrack(db, patch.deleteTrackId);
+    }
+
+    if (patch.upsertTrack) {
+      const { session } = patch.upsertTrack;
+      const serialized = JSON.stringify(session);
+      const projectId = typeof session.projectId === "string" ? session.projectId : null;
+      const title =
+        typeof session.title === "string" && session.title ? session.title : "New track";
+      const agentId = typeof session.agentId === "string" ? session.agentId : null;
+      const updatedAt = typeof session.updatedAt === "string" ? session.updatedAt : savedAt;
+      const existing = db.get<{ sort_order: number }>(
+        "SELECT sort_order FROM tracks WHERE id = ?",
+        [session.id],
+      );
+      if (existing) {
+        const sortOrder = patch.upsertTrack.sortOrder ?? existing.sort_order;
+        db.run(
+          `UPDATE tracks
+              SET project_id = ?, title = ?, agent_id = ?, updated_at = ?, sort_order = ?, data = ?
+            WHERE id = ?`,
+          [projectId, title, agentId, updatedAt, sortOrder, serialized, session.id],
+        );
+      } else {
+        const maxRow = db.get<{ max_order: number | null }>(
+          "SELECT MAX(sort_order) AS max_order FROM tracks",
+        );
+        const sortOrder =
+          patch.upsertTrack.sortOrder ?? (typeof maxRow?.max_order === "number" ? maxRow.max_order + 1 : 0);
+        db.run(
+          `INSERT INTO tracks (id, project_id, title, agent_id, updated_at, sort_order, data)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [session.id, projectId, title, agentId, updatedAt, sortOrder, serialized],
+        );
+      }
+      ftsIndexTrack(db, session.id, title);
+    }
+
+    if (patch.deleteTurn) {
+      db.run("DELETE FROM turns WHERE track_id = ? AND id = ?", [
+        patch.deleteTurn.trackId,
+        patch.deleteTurn.turnId,
+      ]);
+      ftsDeleteTurn(db, patch.deleteTurn.trackId, patch.deleteTurn.turnId);
+    }
+
+    if (patch.upsertTurn) {
+      const { trackId, turn } = patch.upsertTurn;
+      const serializedTurn = JSON.stringify(turn);
+      const existing = db.get<{ seq: number }>(
+        "SELECT seq FROM turns WHERE track_id = ? AND id = ?",
+        [trackId, turn.id],
+      );
+      if (existing) {
+        const seq = patch.upsertTurn.seq ?? existing.seq;
+        db.run("UPDATE turns SET seq = ?, data = ? WHERE track_id = ? AND id = ?", [
+          seq,
+          serializedTurn,
+          trackId,
+          turn.id,
+        ]);
+      } else {
+        const maxRow = db.get<{ max_seq: number | null }>(
+          "SELECT MAX(seq) AS max_seq FROM turns WHERE track_id = ?",
+          [trackId],
+        );
+        const seq =
+          patch.upsertTurn.seq ?? (typeof maxRow?.max_seq === "number" ? maxRow.max_seq + 1 : 0);
+        db.run("INSERT INTO turns (id, track_id, seq, data) VALUES (?, ?, ?, ?)", [
+          turn.id,
+          trackId,
+          seq,
+          serializedTurn,
+        ]);
+      }
+      ftsIndexTurn(db, trackId, turn);
+    }
+
+    if (patch.setDraft) {
+      const { trackId, text } = patch.setDraft;
+      if (text.length > 0) {
+        db.run(
+          `INSERT INTO drafts (track_id, text, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(track_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
+          [trackId, text, savedAt],
+        );
+      } else {
+        db.run("DELETE FROM drafts WHERE track_id = ?", [trackId]);
+      }
+    }
+
+    const upsertState = (key: string, value: unknown) => {
+      db.run(
+        `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [key, JSON.stringify(value), savedAt],
+      );
+    };
+
+    if (patch.preferences && typeof patch.preferences === "object") {
+      for (const [prefKey, prefValue] of Object.entries(patch.preferences)) {
+        if (!prefKey) continue;
+        if (prefValue === null || prefValue === undefined) {
+          db.run("DELETE FROM app_state WHERE key = ?", [`pref:${prefKey}`]);
+        } else {
+          upsertState(`pref:${prefKey}`, prefValue);
+        }
+      }
+    }
+
+    upsertState("updatedAt", savedAt);
+    upsertState(scope, revision);
   });
 
   return { savedAt, revision };

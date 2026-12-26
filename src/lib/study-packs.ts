@@ -422,6 +422,93 @@ return results;`,
       { from: "Write-Ahead Log (WAL)", to: "Tombstone Deletion", relation: "relates_to" },
       { from: "Tombstone Deletion", to: "Bloom Filter Read Pruning", relation: "relates_to" },
     ],
+    referee: {
+      language: "python",
+      entryFn: "LSMStore",
+      hints: [
+        "Use a unique sentinel object (e.g. TOMBSTONE = object()) so None values and deletions stay distinct.",
+        "When searching sstables, iterate from newest flushed segment to oldest and stop on the first hit (including a tombstone).",
+        "During compact(), fold segments from oldest to newest into one dictionary, then drop keys whose final value is TOMBSTONE.",
+      ],
+      starterCode: `TOMBSTONE = object()
+
+
+class LSMStore:
+    def __init__(self, flush_threshold=4):
+        self.flush_threshold = flush_threshold
+        self.memtable = {}
+        # Flushed immutable SSTables, ordered oldest -> newest
+        self.sstables = []
+
+    def put(self, key, value):
+        # TODO(human): write key -> value to memtable; flush when size >= flush_threshold
+        self.memtable[key] = value
+
+    def delete(self, key):
+        # TODO(human): record a tombstone instead of merely popping from memtable
+        self.memtable.pop(key, None)
+
+    def flush(self):
+        if not self.memtable:
+            return
+        self.sstables.append(dict(self.memtable))
+        self.memtable.clear()
+
+    def get(self, key):
+        # TODO(human): check memtable, then newest -> oldest SSTables, honoring TOMBSTONE
+        return self.memtable.get(key)
+
+    def compact(self):
+        # TODO(human): merge all SSTables into a single compacted table without tombstones
+        pass
+`,
+      harnessCode: `results = []
+
+# 1. Basic put + automatic flush + newest-wins read
+store = LSMStore(flush_threshold=3)
+store.put("a", 1)
+store.put("b", 2)
+store.put("c", 3)  # triggers flush
+store.put("a", 10)  # overwrite in memtable
+flushed_ok = len(store.sstables) >= 1 and store.get("a") == 10 and store.get("b") == 2
+results.append({
+    "name": "MemTable flush + newest-wins read",
+    "passed": bool(flushed_ok),
+    "detail": f"sstables={len(store.sstables)}, a={store.get('a')}, b={store.get('b')}",
+})
+
+# 2. Tombstone deletion must shadow older SSTable values
+store.delete("b")
+tomb_mem = store.get("b") is None
+store.flush()
+tomb_disk = store.get("b") is None
+results.append({
+    "name": "Tombstone shadows older SSTable entry",
+    "passed": bool(tomb_mem and tomb_disk),
+    "detail": "Deleted key stays None before and after flush" if (tomb_mem and tomb_disk) else f"Ghost value resurrected: mem={tomb_mem}, disk={tomb_disk}",
+})
+
+# 3. Compaction merges segments and removes tombstones / overwritten versions
+for i in range(6):
+    store.put("hot", i)
+store.flush()
+before_tables = len(store.sstables)
+store.compact()
+after_tables = len(store.sstables)
+compact_ok = (
+    after_tables <= 1
+    and store.get("hot") == 5
+    and store.get("a") == 10
+    and store.get("b") is None
+    and (after_tables == 0 or "b" not in store.sstables[0])
+)
+results.append({
+    "name": "Compaction reclaims shadowed keys & tombstones",
+    "passed": bool(compact_ok),
+    "detail": f"tables {before_tables} -> {after_tables}, hot={store.get('hot')}, b={store.get('b')}",
+})
+`,
+    },
   },
   {
     version: 1,
@@ -567,6 +654,77 @@ return results;`,
     edges: [
       { from: "AIMD Fairness Convergence", to: "Bufferbloat vs Loss Signal", relation: "relates_to" },
     ],
+    referee: {
+      language: "python",
+      entryFn: "CongestionController",
+      hints: [
+        "Additive increase on each congestion-free RTT (cwnd += alpha, e.g. 1.0) probes gently for free bandwidth.",
+        "Multiplicative decrease on packet loss (cwnd = max(1.0, cwnd * beta), e.g. beta = 0.5) shrinks larger flows more in absolute packets, pulling unequal flows toward the fairness line.",
+        "Avoid multiplicative increase (cwnd *= 1.2) on ACK — two unequal flows preserve their ratio under MIMD and never converge to fairness.",
+      ],
+      starterCode: `class CongestionController:
+    def __init__(self, initial_cwnd=2.0):
+        self.cwnd = float(initial_cwnd)
+
+    def on_ack_rtt(self):
+        # TODO(human): update self.cwnd after an RTT with zero drops
+        self.cwnd *= 1.25
+
+    def on_loss(self):
+        # TODO(human): back off self.cwnd when the bottleneck drops a packet
+        self.cwnd = max(1.0, self.cwnd - 1.0)
+`,
+      harnessCode: `def simulate(flows_spec, capacity_fn, rtts=160):
+    flows = []
+    util_samples = []
+    for t in range(rtts):
+        for start_t, init_cwnd in flows_spec:
+            if t == start_t:
+                flows.append(CongestionController(init_cwnd))
+        cap = capacity_fn(t)
+        total = sum(max(0.0, f.cwnd) for f in flows)
+        if total > cap:
+            for f in flows:
+                f.on_loss()
+            util_samples.append(1.0)
+        else:
+            util_samples.append(total / cap if cap > 0 else 0.0)
+            for f in flows:
+                f.on_ack_rtt()
+    return flows, util_samples
+
+results = []
+
+# 1. Single flow utilization
+_, u1 = simulate([(0, 2.0)], lambda _t: 100.0, rtts=180)
+avg_util = sum(u1[-60:]) / len(u1[-60:])
+results.append({
+    "name": "Link efficiency > 80%",
+    "passed": bool(avg_util >= 0.80),
+    "detail": f"Steady-state utilization = {avg_util * 100:.1f}% (target >= 80%)",
+})
+
+# 2. Two flows starting at different times converge to fairness
+f2, _ = simulate([(0, 80.0), (20, 2.0)], lambda _t: 100.0, rtts=260)
+x1, x2 = max(0.001, f2[0].cwnd), max(0.001, f2[1].cwnd)
+jain = ((x1 + x2) ** 2) / (2.0 * (x1 ** 2 + x2 ** 2))
+results.append({
+    "name": "Late-joining flow fairness (Jain > 0.90)",
+    "passed": bool(jain >= 0.90),
+    "detail": f"cwnd=[{x1:.1f}, {x2:.1f}], Jain={jain:.3f}",
+})
+
+# 3. Capacity halving mid-flight (100 -> 50 at t=100)
+f3, u3 = simulate([(0, 10.0), (10, 10.0)], lambda t: 100.0 if t < 100 else 50.0, rtts=220)
+post_util = sum(u3[-40:]) / len(u3[-40:])
+no_collapse = post_util >= 0.70 and all(f.cwnd >= 5.0 for f in f3)
+results.append({
+    "name": "Survives mid-flight capacity halving",
+    "passed": bool(no_collapse),
+    "detail": f"Post-handoff util={post_util * 100:.1f}%, cwnd={[round(f.cwnd, 1) for f in f3]}",
+})
+`,
+    },
   },
   {
     version: 1,
