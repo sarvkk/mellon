@@ -145,12 +145,50 @@ export const workspaceSnapshotPayloadSchema = z.object({
   selectedModels: z.record(z.string(), z.string()).optional(),
   selectedEfforts: z.record(z.string(), z.string()).optional(),
   showCalibration: z.boolean().optional(),
+  preferences: z.record(z.string(), z.unknown()).optional(),
   updatedAt: z.string().optional(),
   revision: z.string().optional(),
   draftRevision: z.string().optional(),
   expectedRevision: z.string().nullable().optional(),
 });
 export type WorkspaceSnapshotPayload = z.infer<typeof workspaceSnapshotPayloadSchema>;
+
+export const workspacePatchRequestSchema = z
+  .object({
+    upsertTrack: z
+      .object({
+        session: workspaceSessionSchema,
+        sortOrder: z.number().int().min(0).optional(),
+      })
+      .strict()
+      .optional(),
+    deleteTrackId: z.string().min(1).optional(),
+    upsertTurn: z
+      .object({
+        trackId: z.string().min(1),
+        turn: workspaceTurnSchema,
+        seq: z.number().int().min(0).optional(),
+      })
+      .strict()
+      .optional(),
+    deleteTurn: z
+      .object({
+        trackId: z.string().min(1),
+        turnId: z.string().min(1),
+      })
+      .strict()
+      .optional(),
+    setDraft: z
+      .object({
+        trackId: z.string().min(1),
+        text: z.string(),
+      })
+      .strict()
+      .optional(),
+    preferences: z.record(z.string(), z.unknown()).optional(),
+    expectedRevision: z.string().nullable().optional(),
+  })
+  .strict();
 
 export const workspaceWriteRequestSchema = z.union([
   z.object({ workspace: workspaceSnapshotPayloadSchema }).strict(),

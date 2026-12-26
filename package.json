@@ -1,6 +1,6 @@
 {
   "name": "mellon",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "private": true,
   "description": "An active learning workbench that helps you truly understand concepts, papers, and code through productive friction.",
@@ -54,7 +54,6 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "sonner": "^2.0.1",
-    "sql.js": "^1.17.0",
     "sql.js-fts5": "1.4.0",
     "three": "^0.188.0",
     "ws": "^8.23.4",
@@ -93,7 +92,7 @@
   "packageManager": "pnpm@12.16.1",
   "main": "electron/main.cjs",
   "desktopName": "mellon.desktop",
-  "homepage": "https://mellon-site-ten.vercel.app/",
+  "homepage": "https://mellonlab.space/",
   "repository": {
     "type": "git",
     "url": "https://github.com/sarvkk/mellon.git"

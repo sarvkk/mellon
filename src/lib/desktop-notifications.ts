@@ -39,8 +39,8 @@ export async function sendDesktopNotification(title: string, body: string): Prom
   }
   if ("Notification" in window && Notification.permission === "granted") {
     try {
-      new Notification(title, {body, icon: "/brand/app-icon.png"});
-      return true;
+      const notification = new Notification(title, { body, icon: "/brand/app-icon.png" });
+      return Boolean(notification);
     } catch {
       return false;
     }

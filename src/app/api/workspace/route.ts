@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   loadWorkspaceForClient,
+  patchWorkspaceForClient,
   saveWorkspaceForClient,
   UnsupportedDbSchemaError,
 } from "@/lib/workspace-service";
 import { parseJsonText, serverError } from "@/lib/wire-server";
-import { workspaceWriteRequestSchema } from "@/lib/wire";
-import { WorkspaceConflictError, type WorkspaceSnapshot } from "@/lib/workspace-store";
+import { workspacePatchRequestSchema, workspaceWriteRequestSchema } from "@/lib/wire";
+import {
+  WorkspaceConflictError,
+  type WorkspacePatch,
+  type WorkspaceSnapshot,
+} from "@/lib/workspace-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,4 +68,36 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   return handleWrite(req);
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const rawText = await req.text();
+    if (Buffer.byteLength(rawText, "utf8") > MAX_WORKSPACE_BYTES) {
+      return NextResponse.json({ error: "Workspace patch too large." }, { status: 413 });
+    }
+    const parsed = parseJsonText(rawText, workspacePatchRequestSchema);
+    if (!parsed.ok) return parsed.response;
+    const patch = parsed.data as WorkspacePatch;
+    if (
+      !patch.upsertTrack &&
+      !patch.deleteTrackId &&
+      !patch.upsertTurn &&
+      !patch.deleteTurn &&
+      !patch.setDraft &&
+      !patch.preferences
+    ) {
+      return NextResponse.json(
+        { error: "Workspace patch must specify at least one mutation." },
+        { status: 400 },
+      );
+    }
+    const saved = await patchWorkspaceForClient(patch);
+    return NextResponse.json({ ok: true, ...saved, storage: "sqlite" });
+  } catch (err) {
+    if (err instanceof UnsupportedDbSchemaError || err instanceof WorkspaceConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    return serverError(err, "Failed to patch workspace.");
+  }
 }

@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   },
   // Keep sql.js-fts5 and @cursor/sdk external so the standalone server requires
   // the on-disk packages (wasm / native platform binaries) at runtime.
-  serverExternalPackages: ["sql.js-fts5", "sql.js", "ws", "@cursor/sdk"],
+  serverExternalPackages: ["sql.js-fts5", "ws", "@cursor/sdk"],
   // sql.js-fts5 loads its wasm binary at runtime when running on Node < 22.5
   // (e.g. Node 20 dev hosts); make sure standalone tracing ships it.
   outputFileTracingIncludes: {

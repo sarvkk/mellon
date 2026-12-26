@@ -5,6 +5,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isAllowedProjectPath } from "@/lib/project-registry";
+import { extractLocalPdfToMarkdown } from "@/lib/pdf-reader";
 import {
   detectLanguageFromPath,
   htmlToReadableMarkdown,
@@ -19,6 +20,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_URL_BYTES = 1_500_000;
 const SKIP_DIRS = new Set([
   ".git", "node_modules", ".next", "dist", "build", "release", ".turbo", "coverage", ".venv", "__pycache__",
@@ -93,7 +95,7 @@ function listProjectFiles(root: string, maxFiles = 200): string[] {
         walk(path.join(dir, entry.name), depth + 1);
       } else if (entry.isFile()) {
         const rel = path.relative(root, path.join(dir, entry.name)).replace(/\\/g, "/");
-        if (/\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|zip|tar|gz|wasm|db|sqlite|lock)$/i.test(rel)) {
+        if (/\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|zip|tar|gz|wasm|db|sqlite|lock)$/i.test(rel)) {
           continue;
         }
         results.push(rel);
@@ -135,11 +137,39 @@ export async function POST(req: NextRequest) {
       if (!stat.isFile()) {
         return NextResponse.json({ error: "Target is not a regular file." }, { status: 400 });
       }
-      if (stat.size > MAX_FILE_BYTES) {
-        return NextResponse.json({ error: "File exceeds 512 KB reader limit." }, { status: 413 });
+      const isPdf = /\.pdf$/i.test(realFile);
+      const maxBytes = isPdf ? MAX_PDF_BYTES : MAX_FILE_BYTES;
+      if (stat.size > maxBytes) {
+        return NextResponse.json(
+          { error: isPdf ? "PDF exceeds 25 MB reader limit." : "File exceeds 512 KB reader limit." },
+          { status: 413 },
+        );
+      }
+      const rel = path.relative(root, realFile).replace(/\\/g, "/");
+      if (isPdf) {
+        let extracted;
+        try {
+          extracted = await extractLocalPdfToMarkdown(realFile);
+        } catch (pdfErr) {
+          return NextResponse.json(
+            { error: pdfErr instanceof Error ? pdfErr.message : "Failed to extract PDF text." },
+            { status: 422 },
+          );
+        }
+        const doc: ReaderDocument = {
+          id: `file:${shortHash(root)}:${rel}`,
+          title: path.basename(rel),
+          sourceLabel: `${rel} (${extracted.pageCount} pages)`,
+          kind: "file",
+          language: "markdown",
+          sections: splitDocumentIntoSections(extracted.markdown, {
+            sourceLabel: rel,
+            language: "markdown",
+          }),
+        };
+        return NextResponse.json({ document: doc });
       }
       const content = fs.readFileSync(realFile, "utf8");
-      const rel = path.relative(root, realFile).replace(/\\/g, "/");
       const language = detectLanguageFromPath(rel);
       const doc: ReaderDocument = {
         id: `file:${shortHash(root)}:${rel}`,

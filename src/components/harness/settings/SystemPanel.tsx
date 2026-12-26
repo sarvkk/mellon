@@ -199,18 +199,18 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
                     <div className="flex items-center justify-between gap-4 py-2.5">
                       <span className="text-dim">Application</span>
                       <span className="font-medium text-ink">
-                        Mellon · Agentic Learning Harness
+                        Mellon™ · Agentic Learning Harness
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
                       <span className="text-dim">Website</span>
                       <a
-                        href="https://mellon-site-ten.vercel.app/"
+                        href="https://mellonlab.space/"
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 font-mono text-[11.5px] text-ink transition-colors hover:text-brand hover:underline"
                       >
-                        mellon-site-ten.vercel.app
+                        mellonlab.space
                         <ArrowUpRight className="h-3 w-3 text-dim" />
                       </a>
                     </div>
@@ -279,6 +279,29 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
                             {updaterState.status === "checking" ? "Checking…" : "Check for update"}
                           </Button>
                         ) : null}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <span className="text-dim">License &amp; brand</span>
+                      <div className="flex items-center gap-3">
+                        <a
+                          href="https://github.com/sarvkk/mellon/blob/main/LICENSE"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[11.5px] text-ink transition-colors hover:text-brand hover:underline"
+                        >
+                          MIT
+                          <ArrowUpRight className="h-3 w-3 text-dim" />
+                        </a>
+                        <a
+                          href="https://github.com/sarvkk/mellon/blob/main/TRADEMARK.md"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[11.5px] text-ink transition-colors hover:text-brand hover:underline"
+                        >
+                          Trademark
+                          <ArrowUpRight className="h-3 w-3 text-dim" />
+                        </a>
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
