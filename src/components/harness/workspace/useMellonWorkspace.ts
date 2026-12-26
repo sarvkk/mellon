@@ -18,6 +18,8 @@ import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {useDesktopNotifications} from "./useDesktopNotifications";
 import {subscribeLabSubmission} from "@/lib/interactive-labs";
+import {patchUrlNavState, readUrlNavState} from "@/lib/url-nav-state";
+import {markComposerUsable, startTrackReopenMeasure} from "@/lib/perf-metrics";
 
 export function useMellonWorkspace() {
   const [runtime] = React.useState(() => createClientRuntime(createBrowserTransport()));
@@ -99,6 +101,36 @@ export function useMellonWorkspace() {
       ui.promptTextareaRef.current?.focus();
     });
   }, [setComposerForced, ui.promptTextareaRef]);
+
+  const urlHydratedRef = React.useRef(false);
+  React.useEffect(() => {
+    markComposerUsable();
+  }, []);
+  React.useEffect(() => {
+    if (!rs.activeSessionId) return;
+    const count = (rs.turnsByTrack[rs.activeSessionId] ?? []).length;
+    return startTrackReopenMeasure(rs.activeSessionId, count);
+  }, [rs.activeSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!urlHydratedRef.current) {
+      urlHydratedRef.current = true;
+      const nav = readUrlNavState();
+      if (nav.panel === "packs") ui.setPacksOpen(true);
+      else if (nav.panel === "graph") {
+        if (nav.graphScope) ui.setGraphScope(nav.graphScope);
+        ui.setGraphOpen(true);
+      } else if (nav.panel === "review") {
+        ui.setMicroDrillOpen(true);
+      }
+      return;
+    }
+    if (ui.microDrillOpen) {
+      patchUrlNavState({panel: "review", packDifficulty: null, graphView: null, graphMastery: null, graphScope: null});
+    } else if (!ui.packsOpen && !ui.graphOpen) {
+      patchUrlNavState({panel: null, packDifficulty: null, graphView: null, graphMastery: null, graphScope: null});
+    }
+  }, [ui.packsOpen, ui.graphOpen, ui.microDrillOpen, ui.setPacksOpen, ui.setGraphOpen, ui.setGraphScope, ui.setMicroDrillOpen]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;

@@ -46,19 +46,52 @@ test("workspace accessibility", async ({ page, request }) => {
   await audit();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
-  await page.getByRole("button", { name: "Open settings" }).click();
+  const settingsTrigger = page.getByRole("button", { name: "Open settings" });
+  await settingsTrigger.click();
   await expect(page.getByLabel("Active tutoring system prompt")).toBeVisible();
   await audit();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(settingsTrigger).toBeFocused();
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  const sidebarTrigger = page.getByRole("button", { name: "Show sidebar" });
+  await expect(sidebarTrigger).toBeVisible();
   await audit();
-  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await sidebarTrigger.click();
   await expect(page.getByRole("dialog", { name: "Workspace navigation" })).toBeVisible();
   await audit();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(sidebarTrigger).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const themes = ["mellon", "slate", "true-dark", "t3-chat", "grove", "ocean", "ember", "iris"];
+  for (const theme of themes) {
+    for (const dark of [false, true]) {
+      await page.evaluate(({ id, isDark }) => {
+        document.documentElement.dataset.theme = id;
+        document.documentElement.classList.toggle("dark", isDark);
+        document.querySelector<HTMLElement>("aside button")?.focus();
+      }, { id: theme, isDark: dark });
+      await page.keyboard.press("Tab");
+      const focusRing = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const style = getComputedStyle(el);
+        return {
+          outlineStyle: style.outlineStyle,
+          outlineWidth: parseFloat(style.outlineWidth),
+          outlineColor: style.outlineColor,
+        };
+      });
+      expect(focusRing, `focus ring in ${theme} (${dark ? "dark" : "light"})`).not.toBeNull();
+      expect(focusRing!.outlineStyle, `outlineStyle in ${theme} (${dark ? "dark" : "light"})`).not.toBe("none");
+      expect(focusRing!.outlineWidth, `outlineWidth in ${theme} (${dark ? "dark" : "light"})`).toBeGreaterThanOrEqual(2);
+    }
+  }
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "mellon";
+    document.documentElement.classList.remove("dark");
+  });
   await page.keyboard.press("Alt+t");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await audit();
