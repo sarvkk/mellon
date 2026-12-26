@@ -592,7 +592,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
           >
             <Play className="h-3 w-3" />
             {running ? "Testing…" : "Run Adversary"}
-            <kbd className="hidden font-mono text-[10px] opacity-75 sm:inline">⌘/Ctrl+Enter</kbd>
+            <kbd className="hidden font-mono text-[10px] sm:inline">⌘/Ctrl+Enter</kbd>
           </Button>
         </div>
       </div>
