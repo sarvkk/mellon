@@ -133,10 +133,11 @@ gh attestation verify Mellon-<version>-<arch>.<ext> --repo sarvkk/mellon
 
 On macOS, `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` works without installing coreutils.
 
-**Settings → Updates** shows the two most recent entries from the bundled
-`CHANGELOG.md` through `GET /api/release`. The panel displays up to four
-items per section. **Settings → Tools & Info → About Mellon** shows the
-installed version and update controls.
+**Settings → Updates** shows the two most recent versioned entries from the
+bundled `CHANGELOG.md` through `GET /api/release` (skipping unversioned
+headings like `Unreleased`). The panel displays up to four items per section.
+**Settings → Tools & Info → About Mellon** shows the installed version and
+update controls.
 
 Shortly after launch, packaged builds use `electron-updater` to check the
 GitHub release feed. Settings offers **Check for update** and **Restart to

@@ -138,11 +138,13 @@ test("track export formats markdown and slugifies filenames", () => {
   assert.match(md, /It caches past K\/V projections\./);
 });
 
-test("readReleaseInfo reads package version and changelog entries", () => {
+test("readReleaseInfo reads package version and skips unversioned changelog headings", () => {
   const info = readReleaseInfo();
   assert.match(info.version, /^\d+\.\d+\.\d+/);
   assert.ok(Array.isArray(info.entries));
   assert.ok(info.entries.length >= 1);
+  assert.equal(info.entries[0].version, info.version);
+  assert.ok(info.entries.every((entry) => /^\d+\.\d+\.\d+/.test(entry.version)));
 });
 
 test("compileLearnerSystemPrompt builds structured prompt and honors custom override", () => {

@@ -20,6 +20,7 @@ export type ReleaseInfo = {
 };
 
 const ENTRY_HEADING = /^##\s+(?:\[([^\]]+)\]\(([^)]+)\)|([^\s(]+))(?:\s+\((\d{4}-\d{2}-\d{2})\))?\s*$/;
+const SEMVER_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const SECTION_HEADING = /^###\s+(.+?)\s*$/;
 const BULLET = /^\s*[*-]\s+(.+)$/;
 const MARKDOWN_LINK = /\[([^\]]+)\]\([^)]*\)/g;
@@ -43,7 +44,11 @@ function parseChangelog(source: string): ChangelogEntry[] {
     const heading = rawLine.match(ENTRY_HEADING);
     if (heading) {
       const version = (heading[1] ?? heading[3] ?? "").replace(/^v/, "").trim();
-      if (!version) continue;
+      if (!version || !SEMVER_VERSION.test(version)) {
+        entry = null;
+        section = null;
+        continue;
+      }
       entry = { version, date: heading[4] ?? null, url: heading[2] ?? null, sections: [] };
       entries.push(entry);
       section = null;

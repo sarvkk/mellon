@@ -15,3 +15,5 @@ coverage/
 next-env.d.ts
 test-results/
 playwright-report/
+Mellon-roadmap.md
+launch-video/
