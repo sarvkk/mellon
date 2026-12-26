@@ -340,7 +340,7 @@ export function CommandPalette({
                 onSelect={() => runAndClose(onOpenPacks)}
               >
                 <Package className="h-3.5 w-3.5 text-brand" />
-                <span className="flex-1">Browse or import Study &amp; Crucible Packs</span>
+                <span className="flex-1">Browse or import Study packs</span>
               </CommandItem>
             )}
             {onOpenReader && (

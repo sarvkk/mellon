@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { Check, Copy, CornerDownRight, Sparkles, X } from "lucide-react";
+import { Check, Copy, CornerDownRight, X } from "lucide-react";
 import { toast } from "sonner";
 import type { SourceLink } from "@/lib/acp/protocol";
 import { stripConceptsBlock } from "@/lib/knowledge-graph";
@@ -63,7 +63,6 @@ export const StreamingAnswer = React.memo(function StreamingAnswer({
           aria-label="Selection study actions"
           className="flex flex-wrap items-center gap-2 rounded-lg border border-brand/30 bg-panel-2/90 px-3 py-2 text-xs shadow-sm"
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
           <span className="max-w-[220px] truncate text-[11px] text-dim">
             &ldquo;{selectedText}&rdquo;
           </span>

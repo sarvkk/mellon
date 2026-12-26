@@ -1,6 +1,8 @@
 "use client";
 
+import { navigateTabs } from "@/lib/tab-navigation";
 import * as React from "react";
+import {Button} from "@/components/ui/button";
 import dynamic from "next/dynamic";
 import {ErrorBoundary} from "@/components/harness/ErrorBoundary";
 import {WorkspaceFeed} from "@/components/harness/workspace/WorkspaceFeed";
@@ -21,6 +23,30 @@ export default function MellonPage() {
   const readerOpen = Boolean(ws.shellContext.readerOpen);
   const activeMobilePane = readerOpen ? mobileReaderPane : "reader";
 
+  if (ws.loadError) {
+    return (
+      <main className="app-shell grid place-items-center bg-canvas p-6 text-ink">
+        <div className="max-w-md space-y-3">
+          <h1 className="text-lg font-semibold">Could not open workspace</h1>
+          <p role="alert" className="text-sm text-dim">{/unauthorized|session token/i.test(ws.loadError)
+            ? "Open the pairing link from the Mellon server, then try again."
+            : ws.loadError}</p>
+          <Button variant="accent" onClick={() => window.location.reload()}>Try again</Button>
+        </div>
+      </main>
+    );
+  }
+
+  const failedScope = ws.saveErrors.workspace ? "workspace" : ws.saveErrors.draft ? "draft" : null;
+  const downloadRecovery = () => {
+    const blob = new Blob([JSON.stringify(ws.runtime.recoverySnapshot())], {type: "application/json"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "mellon-recovery.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
   return (
     <ErrorBoundary>
       <div className="app-shell flex overflow-hidden bg-canvas text-ink">
@@ -28,9 +54,17 @@ export default function MellonPage() {
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
           <WorkspaceHeader ctx={ws.shellContext} />
+          {failedScope && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 bg-panel px-4 py-2 text-sm">
+              <span className="min-w-0 flex-auto break-words">{ws.saveErrors[failedScope]}</span>
+              <Button size="sm" variant="outline" onClick={downloadRecovery}>Download unsaved work</Button>
+              <Button size="sm" variant="outline" onClick={() => ws.runtime.retrySave(failedScope)}>Retry save</Button>
+            </div>
+          )}
           {ws.narrow && readerOpen && (
             <div
               role="tablist"
+              onKeyDown={navigateTabs}
               aria-label="Split-pane mobile view"
               className="flex shrink-0 items-center gap-1 border-b border-line bg-panel px-3 py-1.5"
             >
@@ -40,11 +74,12 @@ export default function MellonPage() {
                   type="button"
                   role="tab"
                   aria-selected={activeMobilePane === pane}
+                  tabIndex={activeMobilePane === pane ? 0 : -1}
                   onClick={() => setMobileReaderPane(pane)}
                   className={cn(
                     "flex-1 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
                     activeMobilePane === pane
-                      ? "bg-brand-soft font-medium text-ink"
+                      ? "bg-brand-soft text-ink"
                       : "text-dim hover:text-ink",
                   )}
                 >

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {toast} from "sonner";
+import {retryPreferences} from "@/lib/preferences-sync";
 import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
@@ -22,6 +23,23 @@ interface UseWorkspaceRuntimeParams {
 }
 
 export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
+  React.useEffect(() => {
+    const saved = () => toast.dismiss("preferences-save");
+    const failed = () => toast.error("Could not sync changes to this workspace.", {
+      id: "preferences-save",
+      duration: Infinity,
+      action: {label: "Retry", onClick: retryPreferences},
+    });
+    window.addEventListener("mellon:preferences-saved", saved);
+    window.addEventListener("mellon:preferences-failed", failed);
+    return () => {
+      window.removeEventListener("mellon:preferences-saved", saved);
+      window.removeEventListener("mellon:preferences-failed", failed);
+    };
+  }, []);
+
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [saveErrors, setSaveErrors] = React.useState<{workspace?: string | null; draft?: string | null}>({});
   const [sessions, setSessions] = useRuntimeState(runtime, "sessions");
   const [activeSessionId, setActiveSessionId] = useRuntimeState(runtime, "activeSessionId");
   const [drafts, setDrafts] = useRuntimeState(runtime, "drafts");
@@ -149,6 +167,11 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
         );
         handleUpdateKnowledgeGraphRef.current(merged);
       },
+      onLoadError: setLoadError,
+      onSaveStatus: (scope, error) => {
+        setSaveErrors(previous => (previous[scope] ?? null) === error
+          ? previous : { ...previous, [scope]: error });
+      },
       onToast: (message, kind) => {
         if (kind === "error") toast.error(message);
         else toast(message);
@@ -245,6 +268,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
   };
 
   return {
+    loadError,
+    saveErrors,
     workspace,
     runtimeState,
     agentState,

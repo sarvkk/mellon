@@ -59,7 +59,7 @@ export function AgentAvatar({
         <span
           className={cn(
             "absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-canvas",
-            state === "working" ? "animate-pulse bg-ok" : "bg-brand",
+            state === "working" ? "bg-ok" : "bg-brand",
           )}
         />
       )}

@@ -92,7 +92,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
   ctx: WorkspaceModalContext;
 }) {
   const [annotatorTarget, setAnnotatorTarget] = React.useState<ImageAnnotatorRequest | null>(null);
-  const [activeLiveLab, setActiveLiveLab] = React.useState<CrucibleLabSpec | null>(null);
+  const [activeLiveLab, setActiveLiveLab] = React.useState<(CrucibleLabSpec & { packId: string }) | null>(null);
 
   React.useEffect(() => {
     return subscribeImageAnnotatorOpen((req) => setAnnotatorTarget(req));
@@ -265,11 +265,10 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenChange={setOnboardingOpen}
           profile={learnerProfile}
           agentId={agentId}
-          agentStatuses={agentStatuses}
+          agentStatuses={ctx.statusKnown ? agentStatuses : []}
           onComplete={(nextProfile) => {
             setShowCalibration(false);
             handleLearnerProfileChange(nextProfile);
-            toast.success("Learner profile & tutoring prompt saved.");
           }}
           onOpenRuntimeSettings={() => setSettingsOpen(true)}
         />
@@ -304,6 +303,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenLiveLab={(pack) => {
             if (!pack.referee) return;
             setActiveLiveLab({
+              packId: pack.id,
               title: pack.title,
               language: pack.referee.language,
               starterCode: pack.referee.starterCode,
@@ -355,6 +355,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
             if (!open) setActiveLiveLab(null);
           }}
           spec={activeLiveLab}
+          labId={activeLiveLab.packId}
           projectPath={activeProject?.path}
           onSendToTutor={(prompt) => {
             setLearningMode("crucible");

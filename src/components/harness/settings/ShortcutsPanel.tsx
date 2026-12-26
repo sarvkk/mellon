@@ -85,7 +85,7 @@ export default function ShortcutsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                                   className={cn(
                                     "rounded border px-2 py-0.5 font-mono text-[11px] transition-colors",
                                     isRecording
-                                      ? "border-brand bg-brand-soft text-ink animate-pulse"
+                                      ? "border-brand bg-brand-soft text-ink"
                                       : effective
                                         ? "border-line bg-panel text-ink hover:border-line-strong"
                                         : "border-line bg-panel text-dim/70 hover:border-line-strong",
@@ -172,7 +172,7 @@ export default function ShortcutsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                           className={cn(
                             "flex h-8 w-full items-center justify-between rounded-md border px-2.5 font-mono text-[11.5px] transition-colors",
                             recordingTarget?.type === "custom-new"
-                              ? "border-brand bg-brand-soft text-ink animate-pulse"
+                              ? "border-brand bg-brand-soft text-ink"
                               : "border-line bg-panel text-ink hover:border-line-strong",
                           )}
                         >

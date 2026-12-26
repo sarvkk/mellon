@@ -42,7 +42,7 @@ function SpecimenPane({
           /explain
         </span>
         {modeLabel && (
-          <span className="font-mono text-[9.5px] uppercase tracking-wider opacity-55">
+          <span className="text-xs font-medium opacity-55">
             {modeLabel}
           </span>
         )}
@@ -175,14 +175,11 @@ export function ThemeSwatchDots({
   return (
     <span aria-hidden="true" className="inline-flex shrink-0 items-center -space-x-1">
       <span
-        className="size-3.5 rounded-full border"
-        style={{
-          background: lightPalette
-            ? `linear-gradient(135deg, ${darkPalette.canvas} 50%, ${lightPalette.canvas} 50%)`
-            : darkPalette.canvas,
-          borderColor: darkPalette.line,
-        }}
-      />
+        className="size-3.5 overflow-hidden rounded-full border"
+        style={{ backgroundColor: darkPalette.canvas, borderColor: darkPalette.line }}
+      >
+        {lightPalette && <span className="ml-auto block h-full w-1/2" style={{backgroundColor: lightPalette.canvas}} />}
+      </span>
       <span
         className="size-3 rounded-full border border-canvas"
         style={{ backgroundColor: darkPalette.brand }}

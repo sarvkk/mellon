@@ -296,6 +296,7 @@ export function useMellonWorkspace() {
     agentId: ui.agentId,
     agentSessions: agentState.agentSessions,
     agentStatuses: agentState.agentStatuses,
+    statusKnown: agentState.statusLoaded && !agentState.statusError,
     allWireEvents: derived.allWireEvents,
     cmdOpen: ui.cmdOpen,
     copyCommand: actions.copyCommand,
@@ -543,7 +544,7 @@ export function useMellonWorkspace() {
     textareaRef: ui.promptTextareaRef,
     modelPickerOpen: ui.modelPickerOpen,
     onModelPickerOpenChange: ui.setModelPickerOpen,
-    agentStatuses: agentState.agentStatuses,
+    agentStatuses: agentState.statusLoaded && !agentState.statusError ? agentState.agentStatuses : [],
     agentSessions: agentState.agentSessions,
     selectedModels: rs.selectedModels,
     selectedEfforts: rs.selectedEfforts,
@@ -569,6 +570,9 @@ export function useMellonWorkspace() {
   };
 
   return {
+    loadError: ws.loadError,
+    saveErrors: ws.saveErrors,
+    runtime,
     modalContext,
     shellContext,
     narrow: ui.narrow,

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Code2, Eye, RotateCcw, Sparkles } from "lucide-react";
+import { Code2, Eye, RotateCcw } from "lucide-react";
 import { buildSandboxedSimDocument } from "@/lib/interactive-labs";
 import { THEME_CHANGE_EVENT } from "@/lib/theme-presets";
 
@@ -32,7 +32,6 @@ export function SandboxedMicroSim({ codeText }: { codeText: string }) {
     <div className="my-3 overflow-hidden rounded-xl border border-brand/30 bg-panel shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/70 px-3 py-1.5">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden />
           <span className="font-mono text-[11px] font-semibold text-ink">
             Interactive Micro-Simulation
           </span>

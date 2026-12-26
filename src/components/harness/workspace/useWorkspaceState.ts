@@ -163,16 +163,31 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     };
   }, []);
 
+  const profileSave = React.useRef<(() => Promise<void>) | null>(null);
   const handleLearnerProfileChange = React.useCallback((next: LearnerProfile) => {
     const updated = {...next, updatedAt: new Date().toISOString()};
     setLearnerProfile(updated);
     saveLearnerProfile(updated);
     if (updated.defaultMode) optionsRef.current.onDefaultModeChange?.(updated.defaultMode);
-    fetch("/api/profile", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({profile: updated}),
-    }).catch(() => {});
+    const save = async () => {
+      try {
+        const response = await fetch("/api/profile", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({profile: updated}),
+        });
+        if (!response.ok) throw new Error();
+      } catch {
+        if (profileSave.current !== save) return;
+        toast.error("Could not save your learning profile.", {
+          id: "profile-save",
+          action: {label: "Retry", onClick: () => void profileSave.current?.()},
+        });
+      }
+    };
+    toast.dismiss("profile-save");
+    profileSave.current = save;
+    void save();
   }, []);
 
   const handleUpdateKnowledgeGraph = React.useCallback((next: KnowledgeGraphData) => {

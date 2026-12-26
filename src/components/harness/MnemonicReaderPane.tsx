@@ -1,5 +1,6 @@
 "use client";
 
+import { navigateTabs } from "@/lib/tab-navigation";
 import * as React from "react";
 import {
   BookOpenText,
@@ -21,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { HarnessTurn, LearningMode } from "@/lib/acp/protocol";
-import { extractConceptsFromAnswer } from "@/lib/knowledge-graph";
+import { passedReaderCheckpoint } from "@/lib/reader-checkpoint";
 import type { ReaderDocument, ReaderSection } from "@/lib/mnemonic-reader";
 
 const VERIFIED_STORAGE_KEY = "mellon-reader-verified:v1";
@@ -93,6 +94,7 @@ export function MnemonicReaderPane({
     anchor: string;
     trackId: string;
     baselineTurnCount: number;
+    prompt: string;
   } | null>(null);
 
   React.useEffect(() => {
@@ -109,42 +111,29 @@ export function MnemonicReaderPane({
     saveVerifiedMap(next);
   }, [verifiedMap]);
 
-  // Automatically verify a section only after the learner replies in a follow-up
-  // turn (idx >= 1) on the SAME track, and that reply records passing mastery/recall
-  // evidence without surfacing a gap.
+  // The first turn can create a new track. Bind it by exact prompt before
+  // accepting the immediate reply, and never scan later, unrelated turns.
   React.useEffect(() => {
     if (!pendingCheckpoint) return;
-    const currentTrackId = activeTrackId || "";
-    if (pendingCheckpoint.trackId && currentTrackId !== pendingCheckpoint.trackId) {
+    const { docId, sectionId, anchor, trackId, baselineTurnCount, prompt } = pendingCheckpoint;
+    const question = turns[baselineTurnCount];
+    if (doc?.id !== docId || (trackId && trackId !== activeTrackId) ||
+        (question && question.prompt !== prompt)) {
+      setPendingCheckpoint(null);
       return;
     }
-    if (turns.length <= pendingCheckpoint.baselineTurnCount + 1) return;
-    const followUpTurns = turns.slice(pendingCheckpoint.baselineTurnCount + 1);
-    const evaluatedTurn = followUpTurns.find((turn) => {
-      if (turn.isStreaming || !turn.answerMarkdown.trim()) return false;
-      const { extracted } = extractConceptsFromAnswer(turn.answerMarkdown);
-      const concepts = extracted?.concepts ?? [];
-      const hasGap = concepts.some((c) => c.outcome === "gap" || c.mastery === "gap");
-      if (hasGap) return false;
-      const hasPassingOutcome = concepts.some(
-        (c) =>
-          c.outcome === "recalled" ||
-          c.outcome === "transferred" ||
-          c.mastery === "practiced" ||
-          c.mastery === "mastered",
-      );
-      if (hasPassingOutcome) return true;
-      return /\b(correct|spot on|solid|survived every|well explained|nailed|accurate)\b/i.test(
-        turn.answerMarkdown,
-      );
-    });
-
-    if (!evaluatedTurn) return;
-    const { docId, sectionId, anchor } = pendingCheckpoint;
-    updateVerification(docId, sectionId, true);
-    toast.success(`Verified ${anchor} from checkpoint`);
+    if (!question) return;
+    if (!trackId && activeTrackId) {
+      setPendingCheckpoint({ ...pendingCheckpoint, trackId: activeTrackId });
+      return;
+    }
+    const reply = turns[baselineTurnCount + 1];
+    if (!reply || reply.isStreaming) return;
     setPendingCheckpoint(null);
-  }, [pendingCheckpoint, turns, activeTrackId, updateVerification]);
+    if (!reply.prompt.trim() || !passedReaderCheckpoint(reply.answerMarkdown, anchor)) return;
+    updateVerification(docId, "attempt:" + sectionId, true);
+    toast.success("Verified " + anchor);
+  }, [pendingCheckpoint, turns, activeTrackId, updateVerification, doc?.id]);
 
   React.useEffect(() => {
     if (!projectPath) {
@@ -218,15 +207,6 @@ export function MnemonicReaderPane({
   );
 
   const triggerSectionPrompt = (section: ReaderSection, mode: LearningMode) => {
-    if (doc) {
-      setPendingCheckpoint({
-        docId: doc.id,
-        sectionId: section.id,
-        anchor: section.anchor,
-        trackId: activeTrackId || "",
-        baselineTurnCount: turns.length,
-      });
-    }
     const excerpt = section.content.slice(0, 2600);
     const header =
       mode === "quiz"
@@ -234,10 +214,18 @@ export function MnemonicReaderPane({
         : mode === "feynman"
           ? `/feynman Ask me to teach back ${section.anchor} ("${section.heading}") in plain language, then probe any hand-waving or hidden assumptions in the excerpt below.`
           : `/crucible Stage a day-zero crucible around the mechanism in ${section.anchor} ("${section.heading}"). Keep the implementation hidden, publish the survival spec, and break my v0.`;
-    onLaunchCheckpoint(
-      mode,
-      `${header}\n\nSource excerpt (${section.anchor}):\n\`\`\`\n${excerpt}\n\`\`\``,
-    );
+    const prompt = `${header}\nWhen grading my next answer, prefix the corresponding concept evidence with [${section.anchor}] and record a recalled, transferred or gap outcome.\n\nSource excerpt (${section.anchor}):\n\`\`\`\n${excerpt}\n\`\`\``;
+    if (doc) {
+      setPendingCheckpoint({
+        docId: doc.id,
+        sectionId: section.id,
+        anchor: section.anchor,
+        trackId: activeTrackId || "",
+        baselineTurnCount: turns.length,
+        prompt,
+      });
+    }
+    onLaunchCheckpoint(mode, prompt);
   };
 
   const filteredFiles = React.useMemo(() => {
@@ -247,7 +235,7 @@ export function MnemonicReaderPane({
   }, [files, fileQuery]);
 
   const verifiedCount = doc
-    ? doc.sections.filter((s) => verifiedIds.has(s.id)).length
+    ? doc.sections.filter((s) => verifiedIds.has("attempt:" + s.id)).length
     : 0;
   const totalSections = doc?.sections.length ?? 0;
 
@@ -263,7 +251,7 @@ export function MnemonicReaderPane({
             <h2 className="truncate text-[12.5px] font-semibold text-ink">
               {doc ? doc.title : "Mnemonic Reader"}
             </h2>
-            <p className="truncate font-mono text-[10px] text-dim">
+            <p className="truncate text-xs text-dim">
               {doc
                 ? `${verifiedCount}/${totalSections} sections verified`
                 : "Read with anchored checkpoints"}
@@ -301,17 +289,19 @@ export function MnemonicReaderPane({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
           <div
             role="tablist"
+            onKeyDown={navigateTabs}
             aria-label="Reader source type"
-            className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11.5px]"
+            className="inline-flex rounded-lg bg-canvas p-0.5 text-xs"
           >
             <button
               type="button"
               role="tab"
               aria-selected={sourceTab === "file"}
+              tabIndex={sourceTab === "file" ? 0 : -1}
               onClick={() => setSourceTab("file")}
               className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
-                sourceTab === "file" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                "flex flex-1 items-center justify-center gap-1 rounded-md px-1 py-2 transition-colors",
+                sourceTab === "file" ? "bg-panel-2 text-ink" : "text-dim hover:text-ink",
               )}
             >
               <Code2 className="h-3.5 w-3.5" aria-hidden />
@@ -321,10 +311,11 @@ export function MnemonicReaderPane({
               type="button"
               role="tab"
               aria-selected={sourceTab === "url"}
+              tabIndex={sourceTab === "url" ? 0 : -1}
               onClick={() => setSourceTab("url")}
               className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
-                sourceTab === "url" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                "flex flex-1 items-center justify-center gap-1 rounded-md px-1 py-2 transition-colors",
+                sourceTab === "url" ? "bg-panel-2 text-ink" : "text-dim hover:text-ink",
               )}
             >
               <Globe className="h-3.5 w-3.5" aria-hidden />
@@ -334,10 +325,11 @@ export function MnemonicReaderPane({
               type="button"
               role="tab"
               aria-selected={sourceTab === "paste"}
+              tabIndex={sourceTab === "paste" ? 0 : -1}
               onClick={() => setSourceTab("paste")}
               className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors",
-                sourceTab === "paste" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                "flex flex-1 items-center justify-center gap-1 rounded-md px-1 py-2 transition-colors",
+                sourceTab === "paste" ? "bg-panel-2 text-ink" : "text-dim hover:text-ink",
               )}
             >
               <FileText className="h-3.5 w-3.5" aria-hidden />
@@ -428,7 +420,9 @@ export function MnemonicReaderPane({
       ) : (
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
           {doc.sections.map((section) => {
-            const isVerified = verifiedIds.has(section.id);
+            // Legacy verification mixed manual marks with inferred results.
+            const isRead = verifiedIds.has(section.id);
+            const isVerified = verifiedIds.has("attempt:" + section.id);
             return (
               <article
                 key={section.id}
@@ -448,24 +442,22 @@ export function MnemonicReaderPane({
                       {section.heading}
                     </h3>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => updateVerification(doc.id, section.id, !isVerified)}
-                    title={isVerified ? "Mark unverified" : "Mark section verified"}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors",
-                      isVerified
-                        ? "border-ok/45 bg-ok/15 font-medium text-ink"
-                        : "border-line bg-panel text-dim hover:text-ink",
-                    )}
-                  >
-                    {isVerified ? (
-                      <CheckCircle2 className="h-3 w-3 text-ok" aria-hidden />
-                    ) : (
-                      <Circle className="h-3 w-3" aria-hidden />
-                    )}
-                    <span>{isVerified ? "Verified" : "Verify"}</span>
-                  </button>
+                  {isVerified ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-ink">
+                      <CheckCircle2 className="size-4" aria-hidden /> Verified
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      aria-pressed={isRead}
+                      onClick={() => updateVerification(doc.id, section.id, !isRead)}
+                    >
+                      {isRead ? <CheckCircle2 aria-hidden /> : <Circle aria-hidden />}
+                      {isRead ? "Read" : "Mark read"}
+                    </Button>
+                  )}
                 </div>
 
                 {section.isCode ? (

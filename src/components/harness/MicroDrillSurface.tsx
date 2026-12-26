@@ -8,7 +8,6 @@ import {
   CornerDownLeft,
   Inbox,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -450,7 +449,7 @@ export function MicroDrillSurface({
                 {revealed ? (
                   <div className="space-y-2" role="status">
                     {attempt.trim() && (
-                      <div className="border-l-2 border-line pl-2.5 text-[12.5px] text-dim">
+                      <div className="pl-2.5 text-[12.5px] text-dim">
                         <span className="font-medium text-ink">You: </span>
                         <span className="whitespace-pre-wrap">{attempt}</span>
                       </div>
@@ -551,7 +550,6 @@ export function MicroDrillSurface({
                       }
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                     >
-                      <Sparkles className="h-3 w-3" aria-hidden />
                       <span>Deep quiz</span>
                       <Kbd className="hidden sm:inline-flex">⌘O</Kbd>
                     </button>

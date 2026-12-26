@@ -122,6 +122,8 @@ export interface ClientRuntimeHooks {
     mode: LearningMode;
     answer: string;
   }) => void;
+  onLoadError?: (message: string | null) => void;
+  onSaveStatus?: (scope: "workspace" | "draft", error: string | null) => void;
   onToast?: (message: string, kind: "info" | "error") => void;
   onWorkspaceHydrated?: (workspace: WorkspaceSnapshotPayload) => void;
 }

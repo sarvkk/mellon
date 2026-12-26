@@ -51,28 +51,38 @@ export function getCachedPreference<T>(key: string, fallback: T): T {
   return fallback;
 }
 
-function scheduleFlush(): void {
-  if (typeof window === "undefined") return;
+let flushing = false;
+
+export function retryPreferences(): void {
+  if (typeof window === "undefined" || flushing) return;
   const g = globalThis as Record<string, unknown>;
   if (g[FLUSH_TIMER_KEY]) return;
-  g[FLUSH_TIMER_KEY] = window.setTimeout(() => {
+  g[FLUSH_TIMER_KEY] = window.setTimeout(async () => {
     delete g[FLUSH_TIMER_KEY];
     const pending = getPending();
-    const entries = Object.entries(pending);
-    if (entries.length === 0) return;
-    const payload: Record<string, unknown> = {};
-    for (const [k, v] of entries) {
-      payload[k] = v;
-      delete pending[k];
+    const payload = { ...pending };
+    if (!Object.keys(payload).length) return;
+    for (const key of Object.keys(payload)) delete pending[key];
+    flushing = true;
+    try {
+      const response = await fetch("/api/workspace", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferences: payload }),
+      });
+      if (!response.ok) throw new Error("Workspace update failed");
+      window.dispatchEvent(new Event("mellon:preferences-saved"));
+    } catch {
+      // A newer edit queued during the request always wins over failed data.
+      for (const [key, value] of Object.entries(payload)) {
+        if (!(key in pending)) pending[key] = value;
+      }
+      window.dispatchEvent(new Event("mellon:preferences-failed"));
+      return;
+    } finally {
+      flushing = false;
     }
-    void fetch("/api/workspace", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ preferences: payload }),
-      keepalive: true,
-    }).catch(() => {
-      // Non-fatal: localStorage fallback still retains latest value on this origin.
-    });
+    if (Object.keys(pending).length) retryPreferences();
   }, 350);
 }
 
@@ -84,7 +94,7 @@ export function setPreference<T>(key: string, value: T | null): void {
     cache[key] = value;
   }
   getPending()[key] = value;
-  scheduleFlush();
+  retryPreferences();
 }
 
 const LAB_DRAFTS_LS_KEY = "mellon-lab-drafts:v1";

@@ -119,7 +119,6 @@ export function OnboardingModal({
   const [customTopic, setCustomTopic] = React.useState("");
   const [copiedPrompt, setCopiedPrompt] = React.useState(false);
 
-  const installedCount = agentStatuses.filter((a) => a.installed).length;
   const activeInstalled = agentStatuses.some((a) => a.id === agentId && a.installed);
   const compiledPreview = React.useMemo(() => compileLearnerSystemPrompt(draft), [draft]);
   const isCustomPrompt = Boolean(draft.customSystemPrompt?.trim());
@@ -210,7 +209,7 @@ export function OnboardingModal({
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] transition-colors",
                     active
-                      ? "border-brand/50 bg-brand-soft font-medium text-ink"
+                      ? "border-brand/50 bg-brand-soft text-ink"
                       : "border-transparent bg-transparent text-dim hover:bg-panel-2 hover:text-ink",
                   )}
                 >
@@ -226,7 +225,7 @@ export function OnboardingModal({
           {step === 0 && (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                <div className="p-2">
                   <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
                     <Target className="h-3.5 w-3.5" />
                   </div>
@@ -236,7 +235,7 @@ export function OnboardingModal({
                     invariant first so ideas actually stick.
                   </p>
                 </div>
-                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                <div className="p-2">
                   <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
                     <Terminal className="h-3.5 w-3.5" />
                   </div>
@@ -250,7 +249,7 @@ export function OnboardingModal({
                     <code className="font-mono text-ink">/crucible</code> to shape every turn.
                   </p>
                 </div>
-                <div className="rounded-lg border border-line bg-canvas/70 p-4">
+                <div className="p-2">
                   <div className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line bg-panel text-brand">
                     <GitBranch className="h-3.5 w-3.5" />
                   </div>
@@ -262,11 +261,6 @@ export function OnboardingModal({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-line bg-panel-2/45 px-4 py-3 text-[12.5px] leading-relaxed text-dim">
-                <span className="font-medium text-ink">Learning first, plumbing later:</span>{" "}
-                New tracks open straight into your topic — runtime, model, and effort controls stay
-                tucked away until you&apos;re inside a conversation (or in Settings).
-              </div>
             </div>
           )}
 
@@ -534,19 +528,11 @@ export function OnboardingModal({
               <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas/70 px-3.5 py-2.5 text-[12px]">
                 <div className="flex items-center gap-2 text-dim">
                   <Cpu className="h-3.5 w-3.5 shrink-0 text-brand" />
-                  {activeInstalled || installedCount > 0 ? (
-                    <span>
-                      Ready with{" "}
-                      <span className="font-medium text-ink">
-                        {ACP_AGENTS[agentId].shortLabel}
-                      </span>{" "}
-                      ({installedCount} runtime{installedCount === 1 ? "" : "s"} detected)
-                    </span>
-                  ) : (
-                    <span>
-                      No local ACP CLI detected yet — connect Ollama or an API key in Settings.
-                    </span>
-                  )}
+                  <span>
+                    {ACP_AGENTS[agentId].shortLabel}
+                    {agentId !== "local" && agentId !== "api" && agentStatuses.length > 0 &&
+                      (activeInstalled ? " installed" : " requires installation")}
+                  </span>
                 </div>
                 {onOpenRuntimeSettings && (
                   <button

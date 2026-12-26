@@ -183,7 +183,10 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await page.addScriptTag({ content: axe.source });
 
   // Workflow 1: Review / FSRS / FIRe Triage banner + Knowledge Graph Queue + Frontier
-  await expect(page.getByText(/1 frontier check refreshes 3 due concepts/i)).toBeVisible();
+  const reviewBanner = page.getByRole("region", {name: "Due recall review"});
+  await expect(reviewBanner.getByText("Review 1 concept", {exact: true})).toBeVisible();
+  await expect(reviewBanner.getByText("Current-Term Commit Rule", {exact: true})).toBeVisible();
+  await expect(reviewBanner.getByRole("button", {name: "Start review"})).toBeEnabled();
   await auditPage(page);
 
   await page.getByRole("button", { name: /Knowledge Graph/i }).click();
@@ -227,8 +230,8 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
 
   // Workflow 3: Study Packs + Live Sandboxed Crucible Lab
   await page.getByRole("button", { name: /Study tools/i }).click();
-  await page.getByRole("button", { name: /Study & Crucible Packs/i }).click();
-  await expect(page.getByRole("heading", { name: /Study & Crucible Packs/i })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: /Study packs/i }).click();
+  await expect(page.getByRole("heading", { name: /Study packs/i })).toBeVisible();
   await expect(page.getByText(/Blind Quarantine/i)).toBeVisible();
   await page.getByRole("button", { name: /Peek spoilers/i }).click();
   await expect(page.getByText("Quorum Intersection").first()).toBeVisible();
@@ -237,9 +240,9 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   // Switch to Rate Limiter pack and launch Live Lab (no API needed)
   await page.getByRole("button", { name: /Burst-Safe Rate Limiter/i }).click();
   await page.getByRole("button", { name: /Open live lab/i }).click();
-  await expect(page.getByText(/Target invariants/i)).toBeVisible();
-  await page.getByRole("button", { name: /Run Adversary/i }).click();
-  await expect(page.getByText(/KILLED \(2\/3\)/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Requirements/i)).toBeVisible();
+  await page.getByRole("button", { name: /Run tests/i }).click();
+  await expect(page.getByText(/2 of 3 tests passed/)).toBeVisible({ timeout: 10_000 });
   await auditPage(page);
 
   // Fix rate limiter to pass all 3 invariants in sandboxed iframe
@@ -257,8 +260,13 @@ function allowRequest(key, nowMs) {
   state.set(key, entry);
   return true;
 }`);
-  await page.getByRole("button", { name: /Run Adversary/i }).click();
-  await expect(page.getByText("SURVIVED")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: /Run tests/i }).click();
+  await expect(page.getByText("All tests passed")).toBeVisible({ timeout: 10_000 });
+  await editor.fill("// changed after testing");
+  await expect(page.getByText("All tests passed")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send to tutor" })).toBeDisabled();
+  await editor.press("Escape");
+  await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
 
@@ -273,8 +281,9 @@ function allowRequest(key, nowMs) {
   await page.getByLabel("Pasted study text").fill("# Safety\nA leader must hold all committed entries.\n\n## Commit Rule\nOnly commit current-term entries directly.");
   await page.getByRole("button", { name: "Open in reader" }).click();
   await expect(page.getByText("0/2 sections verified")).toBeVisible();
-  await page.getByRole("button", { name: "Verify" }).first().click();
-  await expect(page.getByText("1/2 sections verified")).toBeVisible();
+  await page.getByRole("button", { name: "Mark read" }).first().click();
+  await expect(page.getByRole("button", { name: "Read", exact: true })).toBeVisible();
+  await expect(page.getByText("0/2 sections verified")).toBeVisible();
   await auditPage(page);
 
   // Open AI History Audit via Command Palette in Dark mode
@@ -382,4 +391,39 @@ function allowRequest(key, nowMs) {
   await expect(page.getByLabel("Snippet to capture")).toHaveValue("Clipboard capture test");
 
   expect(pageErrors).toEqual([]);
+});
+
+test("an initial folder response cannot overwrite a typed path", async ({ page }) => {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/projects/browse", async route => {
+    await waiting;
+    await route.fulfill({ json: { currentPath: "/initial", directories: [] } });
+  });
+  await page.goto("/");
+  const started = page.waitForRequest("**/api/projects/browse");
+  await page.getByRole("button", { name: "Link local project folder" }).click();
+  await started;
+  const input = page.getByLabel("Project folder", { exact: true });
+  await input.fill("/my-project");
+  const completed = page.waitForResponse("**/api/projects/browse");
+  release();
+  await completed;
+  await expect(input).toHaveValue("/my-project");
+  await expect(page.getByRole("button", { name: "Use this folder" })).toBeEnabled();
+});
+
+test("narrow Reader supports tab navigation with arrow keys", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle split-pane mnemonic reader" }).click();
+  await page.setViewportSize({width: 390, height: 844});
+  const panes = page.getByRole("tablist", { name: "Split-pane mobile view" });
+  await panes.getByRole("tab", { name: "Reader" }).press("ArrowRight");
+  await expect(panes.getByRole("tab", { name: "Tutor" })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(panes.getByRole("tab", { name: "Reader" })).toBeFocused();
+  const sources = page.getByRole("tablist", { name: "Reader source type" });
+  await sources.getByRole("tab", {selected: true}).press("End");
+  await expect(sources.getByRole("tab", { name: "Paste" })).toBeFocused();
+  await expect(page.getByLabel("Pasted study text")).toBeVisible();
 });

@@ -238,7 +238,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
               <div className="max-h-56 overflow-y-auto p-1">
                 {filteredUploaded.length > 0 && (
                   <div className="mb-1">
-                    <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-dim">
+                    <div className="px-2 py-1 text-xs font-medium text-dim">
                       Imported fonts
                     </div>
                     {filteredUploaded.map((font) => {
@@ -285,7 +285,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
                 )}
 
                 <div>
-                  <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-dim">
+                  <div className="px-2 py-1 text-xs font-medium text-dim">
                     Installed on this machine
                   </div>
                   {loadingList && systemFonts.length === 0 ? (
@@ -349,7 +349,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
 
       <div className="rounded-lg border border-line bg-panel/70 px-3 py-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-[10.5px] font-medium uppercase tracking-wider text-dim">
+          <span className="text-xs font-medium text-dim">
             Live preview
           </span>
           {resolvedStatus === "loaded" ? (
