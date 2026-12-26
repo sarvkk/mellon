@@ -11,7 +11,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import NumberFlow from "@number-flow/react";
+import { reviewKey, notifyProgress } from "./useReviewBatch";
+import { ACTIVE_PROJECT_STORAGE_KEY } from "@/lib/projects";
+import { resumeBatch, afterGrade, blankAttempt, type ReviewProgress } from "@/lib/review-batch";
 import { toast } from "sonner";
 import { useDesktopPlatform } from "./workspace/DesktopWindowControls";
 import { Button } from "@/components/ui/button";
@@ -56,12 +58,15 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export function MicroDrillSurface({
+  projectId, onPause,
   initialTab = "drill",
   initialClip = "",
   compact = false,
   inDialog = false,
   onOpenInWorkspace,
 }: {
+  projectId?: string;
+  onPause?: () => void;
   initialTab?: "drill" | "capture";
   initialClip?: string;
   compact?: boolean;
@@ -72,9 +77,14 @@ export function MicroDrillSurface({
   const [triage, setTriage] = React.useState<TriagePlan | null>(null);
   const [totalConcepts, setTotalConcepts] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
-  const [attempt, setAttempt] = React.useState("");
-  const [confidence, setConfidence] = React.useState<1 | 2 | 3 | 4>(3);
-  const [revealed, setRevealed] = React.useState(false);
+  const [batch, setBatch] = React.useState<ReviewProgress>({remaining: [], size: 0, ...blankAttempt});
+  const {attempt, confidence, revealed} = batch;
+  const setRevealed = React.useCallback((revealed: boolean) => setBatch(prev => ({...prev, revealed})), []);
+  const setConfidence = React.useCallback((confidence: ReviewProgress["confidence"]) => setBatch(prev => ({...prev, confidence})), []);
+  const [failure, setFailure] = React.useState("");
+  const [scope, setScope] = React.useState(projectId);
+  const [finished, setFinished] = React.useState(false);
+  const requestId = React.useRef(0);
   const [grading, setGrading] = React.useState(false);
   const [lastFireNotice, setLastFireNotice] = React.useState<string | null>(null);
 
@@ -94,23 +104,39 @@ export function MicroDrillSurface({
     if (initialClip) setCaptureText(initialClip);
   }, [initialClip]);
 
-  const loadTriage = React.useCallback(async (silent = false) => {
+  const loadTriage = React.useCallback(async (silent = false, restart = false) => {
+    const current = ++requestId.current;
     if (!silent) setLoading(true);
     try {
-      const res = await fetch("/api/review/triage?max=5");
-      if (!res.ok) {
-        if (!silent) toast.error(`Failed to load review queue (HTTP ${res.status}).`);
-        return;
-      }
-      const data = (await res.json()) as { triage?: TriagePlan; totalConcepts?: number };
-      if (data.triage) setTriage(data.triage);
-      if (typeof data.totalConcepts === "number") setTotalConcepts(data.totalConcepts);
+      const id = inDialog ? projectId : localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY) || undefined;
+      const query = id ? "?" + new URLSearchParams({projectId: id}) : "";
+      const res = await fetch("/api/review/triage" + query, {cache: "no-store"});
+      if (!res.ok) throw new Error();
+      const data = await res.json() as {triage: TriagePlan; totalConcepts: number};
+      if (current !== requestId.current) return;
+      let saved: unknown;
+      try { if (!restart) saved = JSON.parse(localStorage.getItem(reviewKey(id)) ?? "null"); } catch { /* Start fresh. */ }
+      setScope(id);
+      setTriage(data.triage);
+      setBatch(resumeBatch(data.triage, saved));
+      setFinished(false);
+      setFailure("");
+      setTotalConcepts(data.totalConcepts);
     } catch {
-      if (!silent) toast.error("Failed to load review queue.");
+      if (current === requestId.current) setFailure("Could not load review questions.");
     } finally {
-      if (!silent) setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [projectId, inDialog]);
+
+  React.useEffect(() => {
+    if (!triage || loading) return;
+    try {
+      if (batch.remaining.length) localStorage.setItem(reviewKey(scope), JSON.stringify(batch));
+      else localStorage.removeItem(reviewKey(scope));
+      notifyProgress();
+    } catch { setFailure("This device could not save review progress."); }
+  }, [batch, scope, loading, triage]);
 
   const loadCaptures = React.useCallback(async () => {
     try {
@@ -135,14 +161,14 @@ export function MicroDrillSurface({
   React.useEffect(() => {
     if (!nativeWindow) return;
     const onFocus = () => {
-      void loadTriage(true);
+      if (!grading) void loadTriage(true);
       void loadCaptures();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [nativeWindow, loadTriage, loadCaptures]);
+  }, [nativeWindow, loadTriage, loadCaptures, grading]);
 
-  const currentTarget = triage?.targets[0] ?? null;
+  const currentTarget = triage?.targets.find(t => t.conceptId === batch.remaining[0]);
 
   const openWorkspace = React.useCallback(
     (prompt?: string) => {
@@ -157,7 +183,8 @@ export function MicroDrillSurface({
         desktop.focusMainWindow(prompt);
         return;
       }
-      window.location.href = prompt ? `/?prompt=${encodeURIComponent(prompt)}` : "/";
+      if (prompt) sessionStorage.setItem("mellon-prompt-handoff", prompt);
+      window.location.href = "/";
     },
     [onOpenInWorkspace],
   );
@@ -166,19 +193,21 @@ export function MicroDrillSurface({
     async (rating: FsrsRating) => {
       if (!currentTarget || grading) return;
       setGrading(true);
+      setFailure("");
+      ++requestId.current;
       try {
         const res = await fetch("/api/review/grade", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            conceptId: currentTarget.conceptId,
+            conceptId: currentTarget.conceptId, projectId: scope,
             rating,
             confidence,
             note: attempt.trim().slice(0, 300) || undefined,
           }),
         });
         if (!res.ok) {
-          toast.error("Failed to record recall grade.");
+          setFailure("Could not save your grade. Try again.");
           return;
         }
         const data = (await res.json()) as {
@@ -189,25 +218,27 @@ export function MicroDrillSurface({
         if (data.graph) {
           broadcastKnowledgeGraphUpdate(data.graph);
         }
-        if (data.triage) setTriage(data.triage);
+        if (!data.triage) throw new Error();
+        const next = afterGrade(data.triage, batch);
+        setBatch(next);
+        setTriage(data.triage);
+        setFinished(!next.remaining.length);
         const ko = data.knockedOutIds?.length ?? 0;
         if (ko > 0) {
           setLastFireNotice(
-            `FIRe cleared ${ko} overdue prerequisite${ko === 1 ? "" : "s"} automatically.`,
+            `Your grade refreshed ${ko} overdue prerequisite${ko === 1 ? "" : "s"}.`,
           );
         } else {
           setLastFireNotice(null);
         }
-        setAttempt("");
-        setRevealed(false);
-        setConfidence(3);
+
       } catch {
-        toast.error("Could not save your grade. Try again.");
+        setFailure("Could not save your grade. Try again.");
       } finally {
         setGrading(false);
       }
     },
-    [currentTarget, grading, confidence, attempt],
+    [currentTarget, grading, confidence, attempt, scope, batch],
   );
 
   React.useEffect(() => {
@@ -216,7 +247,7 @@ export function MicroDrillSurface({
     } else if (tab === "capture") {
       captureInputRef.current?.focus();
     }
-  }, [tab, revealed, currentTarget?.conceptId]);
+  }, [tab, revealed, currentTarget]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -272,7 +303,7 @@ export function MicroDrillSurface({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [nativeWindow, tab, currentTarget, loading, revealed, openWorkspace, handleGrade]);
+  }, [nativeWindow, tab, currentTarget, loading, revealed, openWorkspace, handleGrade, setConfidence, setRevealed]);
 
   const handleSaveCapture = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -354,9 +385,9 @@ export function MicroDrillSurface({
           >
             <Brain className="h-3 w-3 text-brand" aria-hidden />
             <span>Drill</span>
-            {triage && triage.targets.length > 0 && (
-              <span className="font-mono text-[10px] tabular-nums text-brand">
-                {triage.targets.length}
+            {triage && (
+              <span className="text-[10px] tabular-nums text-ink">
+                {triage.totalDue} due
               </span>
             )}
           </button>
@@ -384,11 +415,10 @@ export function MicroDrillSurface({
 
         <div className="flex items-center gap-1.5">
           {tab === "drill" && currentTarget && !loading && (
-            <span className="hidden items-center gap-1 font-mono text-[10.5px] tabular-nums text-dim sm:inline-flex">
-              <NumberFlow value={Math.round(currentTarget.retrievability * 100)} suffix="%" />
-              <span className="opacity-40">·</span>
-              <span>1/{triage?.targets.length ?? 1}</span>
-            </span>
+            <>
+              <span className="hidden text-xs tabular-nums text-dim sm:inline">{batch.size - batch.remaining.length + 1} of {batch.size}</span>
+              {onPause && <button type="button" className="rounded-md px-2 py-1 text-xs hover:bg-panel-2" onClick={onPause} disabled={grading}>Pause</button>}
+            </>
           )}
           {!inDialog && (
             <>
@@ -421,8 +451,11 @@ export function MicroDrillSurface({
         <>
           <div
             key={currentTarget?.conceptId}
-            className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere] [scrollbar-width:thin]"
+            className="flex min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere] [scrollbar-width:thin]"
           >
+            {failure && <p role="alert" className="mb-2 text-xs text-danger">{failure}
+              <button type="button" onClick={() => void loadTriage()} className="ml-2 underline">Reload queue</button>
+            </p>}
             {lastFireNotice && (
               <div className="mb-2.5 rounded-md border border-ok/35 bg-ok/10 px-2.5 py-1.5 text-[11.5px] font-medium text-ink">
                 {lastFireNotice}
@@ -430,16 +463,14 @@ export function MicroDrillSurface({
             )}
 
             {loading ? (
-              <div className="py-8 text-center text-xs text-dim">Loading frontier queue…</div>
+              <div className="py-8 text-center text-xs text-dim">Loading questions…</div>
             ) : currentTarget ? (
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-[12px] font-semibold tracking-tight text-brand">
                     {currentTarget.label}
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-dim sm:hidden">
-                    <NumberFlow value={Math.round(currentTarget.retrievability * 100)} suffix="%" />
-                  </span>
+                  <span className="text-xs text-dim sm:hidden">{batch.size - batch.remaining.length + 1} of {batch.size}</span>
                 </div>
 
                 <p className="text-[15px] font-medium leading-snug text-ink">
@@ -448,6 +479,7 @@ export function MicroDrillSurface({
 
                 {revealed ? (
                   <div className="space-y-2" role="status">
+                    <p className="text-xs text-dim">Compare your answer, then self-grade your recall. A transfer check needs a new example.</p>
                     {attempt.trim() && (
                       <div className="pl-2.5 text-[12.5px] text-dim">
                         <span className="font-medium text-ink">You: </span>
@@ -463,10 +495,11 @@ export function MicroDrillSurface({
                     </div>
                   </div>
                 ) : (
-                  <Input
+                  <label className="grid gap-1.5 text-xs text-dim">Recall attempt from memory
+                    <Input
                     ref={attemptInputRef}
                     value={attempt}
-                    onChange={(e) => setAttempt(e.target.value)}
+                    onChange={(e) => { const text = e.target.value; setBatch(prev => ({...prev, attempt: text})); }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
@@ -474,12 +507,18 @@ export function MicroDrillSurface({
                       }
                     }}
                     aria-label="Recall attempt from memory"
-                    placeholder="Quick recall note (optional) — press ↵ to reveal…"
+                    placeholder="Explain the idea or give an example"
                     className="h-9 border-line/80 bg-canvas px-3 text-[13px] text-ink placeholder:text-dim/70 focus-visible:border-brand/60"
                   />
+                  </label>
                 )}
               </div>
-            ) : (
+            ) : finished && triage?.totalDue ? (
+              <div className="space-y-3 text-sm">
+                <p>Batch complete. {triage.totalDue} still due.</p>
+                <Button variant="outline" onClick={() => void loadTriage(false, true)}>Start next batch</Button>
+              </div>
+            ) : failure ? null : (
               <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-canvas/40 px-5 py-7 text-center">
                 <CheckCircle2 className="h-6 w-6 text-ok" />
                 <p className="mt-2 text-[13.5px] font-semibold text-ink">
@@ -488,7 +527,7 @@ export function MicroDrillSurface({
                 <p className="mt-0.5 text-[11.5px] text-dim">
                   {totalConcepts === 0
                     ? "Launch a Crucible pack or study a file to seed your Knowledge Graph."
-                    : "Every concept is above its FSRS retention threshold."}
+                    : "No more questions are due right now."}
                 </p>
                 <Button
                   type="button"
@@ -594,6 +633,7 @@ export function MicroDrillSurface({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-3">
           <form onSubmit={(e) => void handleSaveCapture(e)} className="space-y-2">
+            <label className="grid gap-1 text-xs text-dim">Snippet to capture
             <Textarea
               ref={captureInputRef}
               value={captureText}
@@ -605,17 +645,20 @@ export function MicroDrillSurface({
                 }
               }}
               aria-label="Snippet to capture"
-              placeholder="Paste a confusing error, code snippet, or concept to interrogate later… (⌘↵ to save)"
+              placeholder="Paste an error, example or question"
               className="min-h-[72px] resize-none border-line bg-canvas text-[12px] text-ink"
             />
-            <div className="flex items-center gap-1.5">
+            </label>
+            <div className="flex items-end gap-1.5">
+              <label className="grid flex-1 gap-1 text-xs text-dim">Source (optional)
               <Input
                 value={captureSource}
                 onChange={(e) => setCaptureSource(e.target.value)}
                 aria-label="Source label"
-                placeholder="Source (optional, e.g. paper §3 or prod error)"
+                placeholder="Paper or section"
                 className="h-7 flex-1 border-line bg-canvas text-[11.5px] text-ink"
               />
+              </label>
               <Button
                 type="submit"
                 size="xs"

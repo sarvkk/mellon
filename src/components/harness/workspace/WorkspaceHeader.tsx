@@ -80,7 +80,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
   }, [sessions]);
 
   const contextPct = contextUsagePct(trackUsage);
-  const dueTargetCount = triagePlan?.targets.length ?? 0;
+  const dueTargetCount = triagePlan?.totalDue ?? 0;
 
   const { isDesktop } = useDesktopPlatform();
   const reserveTrafficLights = useMacTrafficLightInset();

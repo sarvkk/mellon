@@ -33,6 +33,15 @@ contextBridge.exposeInMainWorld("mellonDesktop", {
     return () => ipcRenderer.removeListener("mellon:window-fullscreen-changed", listener);
   },
   setWindowTheme: (payload) => ipcRenderer.invoke("mellon:window-set-theme", payload),
+  onCaptureClip: (handler) => {
+    const receive = async () => {
+      const text = await ipcRenderer.invoke("mellon:take-clip");
+      if (text) handler(text);
+    };
+    ipcRenderer.on("mellon:clip-ready", receive);
+    void receive();
+    return () => ipcRenderer.removeListener("mellon:clip-ready", receive);
+  },
   openMicroDrill: (payload) => ipcRenderer.invoke("mellon:open-micro-drill", payload),
   focusMainWindow: (prompt) =>
     ipcRenderer.invoke("mellon:focus-main", typeof prompt === "string" ? { prompt } : {}),

@@ -5,6 +5,7 @@ import { ArrowDown } from "lucide-react";
 import { PromptBar } from "@/components/beautiful-ui/PromptBar";
 
 export interface WorkspacePromptBarProps {
+  children?: React.ReactNode;
   bar: React.ComponentProps<typeof PromptBar>;
   showJump: boolean;
   onJumpToLatest: () => void;
@@ -12,7 +13,7 @@ export interface WorkspacePromptBarProps {
 }
 
 export const WorkspacePromptBar = React.memo(function WorkspacePromptBar({
-  bar,
+  bar, children,
   showJump,
   onJumpToLatest,
   dockRef,
@@ -39,6 +40,7 @@ export const WorkspacePromptBar = React.memo(function WorkspacePromptBar({
         className="pointer-events-auto mx-auto w-full"
         style={{ maxWidth: "var(--chat-width, 900px)" }}
       >
+        {children}
         <PromptBar {...bar} />
       </div>
     </div>

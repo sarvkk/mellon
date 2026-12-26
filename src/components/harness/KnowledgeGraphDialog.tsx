@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useReviewBatch } from "./useReviewBatch";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
 import NumberFlow from "@number-flow/react";
@@ -32,8 +33,7 @@ import {
   FSRS_RATING_OPTIONS,
   MASTERY_COLOR_VARS,
   ensureNodeFsrs,
-  getDueConcepts,
-  getGraphTriagePlan,
+  reviewQueue, evidenceLabel, getNodePrimaryPrompt,
   getNodeRetrievability,
   gradeConceptInGraph,
   slugifyConceptId,
@@ -73,6 +73,7 @@ export function KnowledgeGraphDialog({
   open,
   onOpenChange,
   graph,
+  projectId, onReview,
   initialScope = "all",
   activeTrackId,
   sessions,
@@ -83,6 +84,8 @@ export function KnowledgeGraphDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   graph: KnowledgeGraphData;
+  projectId?: string;
+  onReview: () => void;
   initialScope?: "track" | "all";
   activeTrackId: string;
   sessions: StudySessionSummary[];
@@ -124,30 +127,13 @@ export function KnowledgeGraphDialog({
     setLinkingOpen(false);
   }, [selectedId]);
 
-  const baseNodes = React.useMemo(
-    () =>
-      scope === "track" && activeTrackId
-        ? graph.nodes.filter((n) => n.trackIds.includes(activeTrackId))
-        : graph.nodes,
-    [graph.nodes, scope, activeTrackId],
+  const {scoped, due: dueConcepts, triage} = React.useMemo(
+    () => reviewQueue(graph, projectId, scope === "track" ? activeTrackId : undefined),
+    [graph, projectId, scope, activeTrackId],
   );
-
-  const dueConcepts = React.useMemo(() => {
-    const due = getDueConcepts(graph);
-    const inScope = new Set(baseNodes.map((n) => n.id));
-    return due.filter((n) => inScope.has(n.id));
-  }, [graph, baseNodes]);
-
-  const triagePlan = React.useMemo(
-    () =>
-      getGraphTriagePlan(graph, {
-        scopeNodeIds: new Set(baseNodes.map((n) => n.id)),
-        maxTargets: 5,
-      }),
-    [graph, baseNodes],
-  );
-
-  const calibration = React.useMemo(() => computeCalibrationStats(graph), [graph]);
+  const triagePlan = useReviewBatch(triage, projectId, scope === "track");
+  const baseNodes = scoped.nodes;
+  const calibration = React.useMemo(() => computeCalibrationStats(scoped), [scoped]);
 
   const dueIdSet = React.useMemo(() => new Set(dueConcepts.map((n) => n.id)), [dueConcepts]);
 
@@ -167,18 +153,13 @@ export function KnowledgeGraphDialog({
     return list;
   }, [baseNodes, masteryFilter, dueIdSet, query]);
 
-  const scopedEdges = React.useMemo(() => {
-    if (scope === "track" && activeTrackId) {
-      return graph.edges.filter((e) => e.trackIds.includes(activeTrackId));
-    }
-    return graph.edges;
-  }, [graph.edges, scope, activeTrackId]);
+  const scopedEdges = scoped.edges;
 
   const nodeById = React.useMemo(() => {
     const map = new Map<string, ConceptNode>();
-    for (const n of graph.nodes) map.set(n.id, n);
+    for (const n of baseNodes) map.set(n.id, n);
     return map;
-  }, [graph.nodes]);
+  }, [baseNodes]);
 
   const selectedNode: ConceptNode | null = React.useMemo(() => {
     if (selectedId) {
@@ -271,14 +252,14 @@ export function KnowledgeGraphDialog({
   };
 
   const quickRateNode = (id: string, rating: FsrsRating) => {
-    const result = gradeConceptInGraph(graph, { conceptId: id, rating });
+    const result = gradeConceptInGraph(graph, { conceptId: id, rating, projectId });
     if (!result.updatedNode) return;
     onUpdateGraph(result.graph);
     const meta = FSRS_RATING_OPTIONS.find((opt) => opt.rating === rating);
     const label = meta?.toastLabel ?? String(rating);
     if (result.knockedOutIds.length > 0) {
       toast.success(
-        `Rated ${result.updatedNode.label}: ${label} · FIRe refreshed ${result.knockedOutIds.length} due prerequisite${result.knockedOutIds.length === 1 ? "" : "s"}`,
+        `Self-graded ${result.updatedNode.label} as ${label}. Refreshed ${result.knockedOutIds.length} due prerequisite${result.knockedOutIds.length === 1 ? "" : "s"}.`,
       );
     } else {
       toast.success(`Rated ${result.updatedNode.label}: ${label}`);
@@ -304,7 +285,7 @@ export function KnowledgeGraphDialog({
     const exists = graph.nodes.some((n) => n.id === id);
     const nextNodes = exists
       ? graph.nodes.map((n) =>
-          n.id === id ? { ...n, summary: newSummary.trim() || n.summary, updatedAt: now } : n,
+          n.id === id ? { ...n, projectIds: projectId ? [...new Set([...n.projectIds, projectId])] : n.projectIds, summary: newSummary.trim() || n.summary, updatedAt: now } : n,
         )
       : [
           ...graph.nodes,
@@ -315,7 +296,7 @@ export function KnowledgeGraphDialog({
             mastery: "introduced" as MasteryLevel,
             manualOverride: true,
             trackIds: activeTrackId ? [activeTrackId] : [],
-            projectIds: [],
+            projectIds: projectId ? [projectId] : [],
             evidence: [],
             updatedAt: now,
           },
@@ -385,7 +366,7 @@ export function KnowledgeGraphDialog({
               <DialogTitle className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
                 <Share2 className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden />
                 <span>Knowledge Graph</span>
-                <span className="font-mono text-[11px] font-normal tabular-nums text-dim">
+                <span className="text-[11px] font-normal tabular-nums text-dim">
                   {counts.total}
                 </span>
               </DialogTitle>
@@ -401,18 +382,14 @@ export function KnowledgeGraphDialog({
                   size="xs"
                   variant="outline"
                   onClick={() => {
-                    onOpenChange(false);
-                    onStudyConcept(
-                      "quiz",
-                      `/quiz Help me review these due concepts from memory: ${JSON.stringify(
-                        dueConcepts.slice(0, 5).map((n) => n.label),
-                      )}. Ask one question at a time and test transfer to a new example.`,
-                    );
+                    if (scope === "track") {
+                      startConceptPractice("quiz", `/quiz Ask one question at a time about ${JSON.stringify(triagePlan.targets.map(t => t.label))}. Check recall before transfer.`);
+                    } else onReview();
                   }}
                   className="border-brand/40 bg-brand-soft/45 text-ink hover:bg-brand-soft"
                 >
                   <Clock3 className="h-3 w-3 text-brand" aria-hidden />
-                  Review {counts.due} due
+                  {triagePlan.paused ? "Resume review" : "Review"} ({counts.due} due)
                 </Button>
               )}
 
@@ -442,7 +419,7 @@ export function KnowledgeGraphDialog({
                         : "text-dim hover:text-ink",
                     )}
                   >
-                    All knowledge
+                    {projectId ? "This project" : "All knowledge"}
                   </button>
                 </div>
               )}
@@ -511,7 +488,7 @@ export function KnowledgeGraphDialog({
                       <span>
                         {level === "all" ? "All" : level === "due" ? "Due" : MASTERY_LABELS[level]}
                       </span>
-                      <span className="font-mono text-[10px] tabular-nums opacity-80">{count}</span>
+                      <span className="text-[10px] tabular-nums opacity-80">{count}</span>
                     </button>
                   );
                 },
@@ -538,16 +515,18 @@ export function KnowledgeGraphDialog({
                   Neighborhood
                 </button>
               )}
-              <div className="relative w-40 sm:w-44">
+              <label className="flex items-center gap-2 text-xs text-dim">Filter concepts
+              <span className="relative w-32">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-dim" aria-hidden />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   aria-label="Filter concepts"
-                  placeholder="Filter concepts…"
+                  placeholder="Search"
                   className="h-7 border-line bg-canvas pl-7 text-[11.5px] text-ink"
                 />
-              </div>
+              </span>
+              </label>
               <Button
                 type="button"
                 size="xs"
@@ -565,18 +544,22 @@ export function KnowledgeGraphDialog({
               onSubmit={handleAddConcept}
               className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas p-2"
             >
+              <label className="grid flex-1 gap-1 text-xs text-dim">Concept name
               <Input
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="Concept name (e.g. KV Cache)"
+                placeholder="KV cache"
                 className="h-7 flex-1 border-line bg-panel text-xs text-ink"
               />
+              </label>
+              <label className="grid flex-1 gap-1 text-xs text-dim">Summary (optional)
               <Input
                 value={newSummary}
                 onChange={(e) => setNewSummary(e.target.value)}
-                placeholder="One-line invariant or summary (optional)"
+                placeholder="What should you remember?"
                 className="h-7 flex-[1.5] border-line bg-panel text-xs text-ink"
               />
+              </label>
               <Button type="submit" size="xs" variant="accent">
                 Save
               </Button>
@@ -590,7 +573,7 @@ export function KnowledgeGraphDialog({
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <Share2 className="h-7 w-7 text-dim/60" strokeWidth={1.75} />
                 <p className="mt-2.5 text-[13.5px] font-medium text-ink">
-                  {graph.nodes.length === 0
+                  {baseNodes.length === 0
                     ? "Your knowledge graph is empty"
                     : "No concepts match this view"}
                 </p>
@@ -606,19 +589,19 @@ export function KnowledgeGraphDialog({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-[12px] font-semibold text-ink">
-                          Epistemic Calibration ·{" "}
-                          <span className="font-mono tabular-nums text-brand">
+                          Confidence accuracy{" "}
+                          <span className="tabular-nums text-ink">
                             <NumberFlow value={calibration.calibrationScore ?? 0} suffix="%" />
                           </span>
                         </p>
                         <p className="mt-0.5 text-[11px] text-dim">
                           {calibration.sampleCount} calibrated check{calibration.sampleCount === 1 ? "" : "s"}
                           {calibration.overconfidencePct !== null
-                            ? ` · ${calibration.overconfidencePct}% high-confidence misses`
+                            ? `, ${calibration.overconfidencePct}% high-confidence misses`
                             : ""}
                         </p>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 font-mono text-[10px] tabular-nums">
+                      <div className="flex flex-wrap gap-1.5 text-[10px] tabular-nums">
                         {calibration.buckets
                           .filter((b) => b.count > 0)
                           .map((b) => (
@@ -654,31 +637,12 @@ export function KnowledgeGraphDialog({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-[12.5px] font-semibold text-ink">
-                          Guilt-Free Triage: {triagePlan.targets.length} frontier check{triagePlan.targets.length === 1 ? "" : "s"}
-                          {triagePlan.eliminatedByFire > 0
-                            ? ` (knocks out ${triagePlan.eliminatedByFire} overdue prerequisite${triagePlan.eliminatedByFire === 1 ? "" : "s"} via FIRe)`
-                            : ""}
+                          {triagePlan.totalDue} due, {triagePlan.targets.length} {triagePlan.targets.length === 1 ? "question" : "questions"} in this batch
                         </p>
-                        <p className="mt-0.5 text-[11px] text-dim">
-                          Passing high-level concepts implicitly refreshes their prerequisites so overdue debt compresses automatically.
-                        </p>
+                        {triagePlan.eliminatedByFire > 0 && <p className="mt-1 text-xs text-dim">
+                          Passing these checks can refresh {triagePlan.eliminatedByFire} prerequisites.
+                        </p>}
                       </div>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => {
-                          onOpenChange(false);
-                          onStudyConcept(
-                            "quiz",
-                            `/quiz Run a compressed 5-minute triage on these frontier concepts: ${JSON.stringify(
-                              triagePlan.targets.map((t) => t.label),
-                            )}. Ask one question at a time and test transfer to a new example.`,
-                          );
-                        }}
-                      >
-                        Start triage
-                      </Button>
                     </div>
                   </div>
                 )}
@@ -710,10 +674,10 @@ export function KnowledgeGraphDialog({
                             <span className="truncate text-[13px] font-medium text-ink">
                               {node.label}
                             </span>
-                            <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-dim">
-                              {retr}% mem
+                            <span className="shrink-0 text-[11px] tabular-nums text-dim">
+                              {retr}% recall probability
                             </span>
-                            <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] text-dim">
+                            <span className="shrink-0 text-[11px] text-dim">
                               {reason}
                             </span>
                           </div>
@@ -770,7 +734,7 @@ export function KnowledgeGraphDialog({
                         >
                           <span className="font-medium">{item.label}</span>
                           {item.prerequisiteCount > 0 && (
-                            <span className="font-mono text-[10px] text-dim">
+                            <span className="text-[10px] text-dim">
                               {item.prerequisiteCount} prereq{item.prerequisiteCount === 1 ? "" : "s"} met
                             </span>
                           )}
@@ -848,6 +812,7 @@ export function KnowledgeGraphDialog({
                     )}
                   </div>
 
+                  <StudyEvidence node={selectedNode} />
                   {selectedNode.summary && (
                     <p className="rounded-md border border-line bg-canvas/70 px-3 py-2 text-[12px] leading-relaxed text-ink">
                       {selectedNode.summary}
@@ -861,12 +826,12 @@ export function KnowledgeGraphDialog({
                     return (
                       <div className="space-y-2 rounded-lg border border-line bg-canvas/70 p-2.5">
                         <div className="flex items-center justify-between text-xs font-medium text-dim">
-                          <span>FSRS memory</span>
-                          <span className="font-mono tabular-nums text-ink">
+                          <span>Self-grade recall</span>
+                          <span className="tabular-nums text-ink">
                             <NumberFlow value={retrPct} suffix="%" /> recall
                           </span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px] tabular-nums">
+                        <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px] tabular-nums">
                           <div className="rounded border border-line bg-panel px-1.5 py-1">
                             <div className="text-[9.5px] text-dim">Stability</div>
                             <div className="text-ink">{fsrs.stability.toFixed(1)}d</div>
@@ -953,7 +918,7 @@ export function KnowledgeGraphDialog({
                           className="flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
                         >
                           <span className="flex-1 truncate">Connections</span>
-                          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-dim/80">
+                          <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim/80">
                             <span>{selectedLinks.incoming.length + selectedLinks.outgoing.length}</span>
                             <ChevronRight
                               className={cn(
@@ -1048,7 +1013,7 @@ export function KnowledgeGraphDialog({
                                     />
                                     <span className="truncate">{node.label}</span>
                                   </span>
-                                  <span className="shrink-0 font-mono text-[10px] text-dim">
+                                  <span className="shrink-0 text-[10px] text-dim">
                                     {dir === "in"
                                       ? `${relation === "prerequisite" ? "prereq" : relation.replace("_", " ")} →`
                                       : `→ ${relation === "prerequisite" ? "unlocks" : relation.replace("_", " ")}`}
@@ -1070,7 +1035,7 @@ export function KnowledgeGraphDialog({
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
                         >
                           <span className="flex-1 truncate">Seen in</span>
-                          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-dim/80">
+                          <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim/80">
                             <span>{selectedNode.evidence.length}</span>
                             <ChevronRight
                               className={cn(
@@ -1088,6 +1053,7 @@ export function KnowledgeGraphDialog({
                               return (
                                 <button
                                   key={`${ev.trackId}-${ev.turnId}`}
+                                  disabled={!sess || ev.turnId.startsWith("review-")}
                                   type="button"
                                   onClick={() => {
                                     onOpenChange(false);
@@ -1096,14 +1062,14 @@ export function KnowledgeGraphDialog({
                                   className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-ink/[0.045]"
                                 >
                                   <span className="min-w-0">
-                                    <span className="block truncate">{sess?.title || ev.trackId}</span>
+                                    <span className="block truncate">{evidenceLabel(ev)} {sess?.title}</span>
                                     {ev.note && (
                                       <span className="mt-0.5 block truncate text-[10.5px] text-dim">
                                         {ev.note}
                                       </span>
                                     )}
                                   </span>
-                                  <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-dim">
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-dim">
                                     /{ev.mode}
                                     <ArrowUpRight className="h-3 w-3" aria-hidden />
                                   </span>
@@ -1176,5 +1142,20 @@ export function KnowledgeGraphDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function StudyEvidence({node}: {node: ConceptNode}) {
+  const latest = node.evidence.at(-1);
+  const gap = node.evidence.findLast(entry => entry.outcome === "gap");
+  return (
+    <div className="space-y-2 text-xs leading-relaxed [overflow-wrap:anywhere]">
+      <p><strong>Latest evidence</strong> {latest ? evidenceLabel(latest) : "No attempt yet"}</p>
+      {latest?.note && <p>{latest.note}</p>}
+      {gap && gap !== latest && <p><strong>Last gap</strong> {gap.note || "Missed recall"}</p>}
+      <p><strong>Next exercise</strong> {latest?.outcome === "recalled"
+        ? `Apply ${node.label} to a new example and explain where it could fail.`
+        : getNodePrimaryPrompt(node).question}</p>
+    </div>
   );
 }

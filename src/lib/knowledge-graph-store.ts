@@ -288,6 +288,7 @@ export async function gradeConceptInStore(input: {
   conceptId: string;
   rating: FsrsRating;
   verifiedTransfer?: boolean;
+  projectId?: string;
   note?: string;
   confidence?: 1 | 2 | 3 | 4;
 }): Promise<{

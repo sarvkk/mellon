@@ -4,6 +4,7 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import {PromptBar} from "@/components/beautiful-ui/PromptBar";
 import {TurnMinimap} from "@/components/harness/TurnMinimap";
+import {Continuation} from "./Continuation";
 import {EmptyStudyState} from "./EmptyStudyState";
 import {WorkspacePromptBar} from "./WorkspacePromptBar";
 import type {WorkspaceShellContext} from "./workspace-types";
@@ -101,7 +102,9 @@ export function WorkspaceFeed({
         dockRef={promptDockRef}
         showJump={!isNearBottom && turns.length > 0}
         onJumpToLatest={() => scrollToBottom("smooth")}
-      />
+      >
+        {ctx.showReturn && <Continuation ctx={ctx} />}
+      </WorkspacePromptBar>
     </div>
   );
 }

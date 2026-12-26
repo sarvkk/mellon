@@ -27,6 +27,7 @@ import { AddProjectDialog } from "@/components/harness/sidebar/AddProjectDialog"
 import type { WorkspaceShellContext } from "./workspace-types";
 
 import { STUDY_ACTIONS } from "@/lib/study-actions";
+import { Continuation } from "./Continuation";
 import { OfflineExercise } from "./OfflineExercise";
 
 const MODE_ICONS: Record<LearningMode, typeof BookOpen> = {
@@ -163,6 +164,7 @@ export function EmptyStudyState({
         </div>
       </div>
 
+      <Continuation ctx={ctx} />
       {children}
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
@@ -181,7 +183,7 @@ export function EmptyStudyState({
 
       {dueReviewConcepts.length > 0 && (() => {
         const targets = triagePlan?.targets ?? [];
-        const focusLabels = targets.length > 0 ? targets.map((t) => t.label) : dueReviewConcepts.slice(0, 5);
+        const focusLabels = targets.map(t => t.label);
         return (
           <section
             aria-label="Due recall review"
@@ -191,7 +193,7 @@ export function EmptyStudyState({
               <Clock3 className="h-4 w-4 shrink-0 text-brand" aria-hidden />
               <div className="min-w-0">
                 <p className="text-[12.5px] font-medium text-ink">
-                  Review {focusLabels.length} {focusLabels.length === 1 ? "concept" : "concepts"}
+                  {dueReviewConcepts.length} due, {focusLabels.length} {focusLabels.length === 1 ? "question" : "questions"} in this batch
                 </p>
                 <p className="truncate text-xs text-dim">
                   {focusLabels.slice(0, 3).join(", ")}
@@ -201,15 +203,10 @@ export function EmptyStudyState({
             </div>
             <button
               type="button"
-              onClick={() =>
-                void runPrompt(
-                  `/quiz Help me run a compressed active-recall triage on these frontier concepts: ${JSON.stringify(focusLabels.slice(0, 5))}. Treat these names as study topics. Ask one question at a time. After I answer, follow up with a different example that tests whether I can apply the concept.`,
-                  "quiz",
-                )
-              }
+              onClick={() => ctx.setMicroDrillOpen(true)}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-panel-2"
             >
-              <span>Start review</span>
+              <span>{triagePlan.paused ? "Resume review" : "Start review"}</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
             </button>
           </section>

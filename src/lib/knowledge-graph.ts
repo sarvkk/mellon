@@ -293,6 +293,10 @@ function appendRecallPrompt(
   return list.slice(0, 4);
 }
 
+function projectEdges(edges: ConceptEdge[], nodes: Map<string, ConceptNode>, projectId: string) {
+  return edges.filter(e => nodes.get(e.source)?.projectIds.includes(projectId) && nodes.get(e.target)?.projectIds.includes(projectId));
+}
+
 /**
  * Grades a concept explicitly (from Quick Review, Micro-Drill, or Triage),
  * updates its FSRS schedule, and propagates FIRe fractional credit down
@@ -307,6 +311,7 @@ export function gradeConceptInGraph(
     conceptId: string;
     rating: FsrsRating;
     verifiedTransfer?: boolean;
+    projectId?: string;
     nowMs?: number;
     note?: string;
     confidence?: 1 | 2 | 3 | 4;
@@ -323,7 +328,7 @@ export function gradeConceptInGraph(
   const nowMs = input.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const target = graph.nodes.find((n) => n.id === input.conceptId);
-  if (!target) {
+  if (!target || (input.projectId && !target.projectIds.includes(input.projectId))) {
     return { graph, updatedNode: null, knockedOutIds: [], propagatedIds: [] };
   }
 
@@ -353,7 +358,7 @@ export function gradeConceptInGraph(
 
   primary.evidence.push({
     trackId: input.trackId ?? primary.trackIds[0] ?? "micro-drill",
-    turnId: input.turnId ?? `review-${nowMs}`,
+    turnId: input.turnId ?? `${input.verifiedTransfer ? "transfer" : "review"}-${nowMs}`,
     mode: input.mode ?? "quiz",
     timestamp: nowIso,
     note: input.note?.trim() || (outcome === "gap" ? "Missed during recall check" : "Passed recall check"),
@@ -366,7 +371,8 @@ export function gradeConceptInGraph(
   const propagatedIds: string[] = [];
   if (input.rating >= 2) {
     const baseDecay = input.rating === 4 ? 0.65 : input.rating === 3 ? 0.55 : 0.35;
-    const weights = computePrerequisiteWeights(primary.id, graph.edges, baseDecay, 4);
+    const edges = input.projectId ? projectEdges(graph.edges, nodeMap, input.projectId) : graph.edges;
+    const weights = computePrerequisiteWeights(primary.id, edges, baseDecay, 4);
     for (const [prereqId, weight] of weights.entries()) {
       const prereq = nodeMap.get(prereqId);
       if (!prereq) continue;
@@ -544,7 +550,8 @@ export function mergeConceptsIntoGraph(
   // Apply FIRe fractional credit along prerequisite edges for passed quiz outcomes.
   for (const passed of passedOutcomes) {
     const baseDecay = passed.rating === 4 ? 0.65 : 0.55;
-    const weights = computePrerequisiteWeights(passed.id, nextEdges, baseDecay, 4);
+    const edges = meta.projectId ? projectEdges(nextEdges, nodeMap, meta.projectId) : nextEdges;
+    const weights = computePrerequisiteWeights(passed.id, edges, baseDecay, 4);
     for (const [prereqId, weight] of weights.entries()) {
       const prereq = nodeMap.get(prereqId);
       if (!prereq) continue;
@@ -574,6 +581,25 @@ export function getDueConcepts(graph: KnowledgeGraphData, now = Date.now()): Con
     .map(({ node }) => node);
 }
 
+export const REVIEW_BATCH_SIZE = 5;
+
+export function reviewQueue(graph: KnowledgeGraphData, projectId?: string, trackId?: string, nowMs = Date.now(), maxTargets = REVIEW_BATCH_SIZE) {
+  const nodes = graph.nodes.filter(n =>
+    (!projectId || n.projectIds.includes(projectId)) && (!trackId || n.trackIds.includes(trackId)));
+  const ids = new Set(nodes.map(n => n.id));
+  const edges = graph.edges.filter(e => ids.has(e.source) && ids.has(e.target) && (!trackId || e.trackIds.includes(trackId)));
+  const scoped = { ...graph, nodes, edges };
+  return { scoped, due: getDueConcepts(scoped, nowMs), triage: getGraphTriagePlan(scoped, {nowMs, maxTargets}) };
+}
+
+export function evidenceLabel(evidence: ConceptEvidence) {
+  if (evidence.turnId.startsWith("review-")) return evidence.outcome === "gap" ? "Self-rated gap" : "Self-rated recall";
+  if (evidence.outcome === "transferred") return "Applied in a new example";
+  if (evidence.outcome === "recalled") return "Recalled from memory";
+  if (evidence.outcome === "gap") return "Misconception";
+  return "Study note";
+}
+
 /**
  * Builds a guilt-free compressed TriagePlan + Knowledge Frontier for `graph`.
  */
@@ -597,7 +623,7 @@ export function getGraphTriagePlan(
 
   return buildTriagePlan(nodes, graph.edges, {
     nowMs,
-    maxTargets: options?.maxTargets ?? 5,
+    maxTargets: options?.maxTargets ?? REVIEW_BATCH_SIZE,
   });
 }
 

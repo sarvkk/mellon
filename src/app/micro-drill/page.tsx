@@ -7,7 +7,13 @@ import { MicroDrillSurface } from "@/components/harness/MicroDrillSurface";
 function MicroDrillInner() {
   const params = useSearchParams();
   const tab = params.get("tab") === "capture" ? "capture" : "drill";
-  const clip = params.get("clip") ?? "";
+  const [clip, setClip] = React.useState("");
+  React.useEffect(() => {
+    const desktop = (window as unknown as {
+      mellonDesktop?: { onCaptureClip?: (handler: (text: string) => void) => () => void }
+    }).mellonDesktop;
+    return desktop?.onCaptureClip?.(setClip);
+  }, []);
   return (
     <main data-micro-drill-window className="app-shell w-screen overflow-hidden bg-panel">
       <MicroDrillSurface initialTab={tab} initialClip={clip} compact />

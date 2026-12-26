@@ -482,6 +482,12 @@ function registerDesktopIpc() {
       saveWindowState(mainWindow);
     }
   });
+  ipcMain.handle("mellon:take-clip", (event) => {
+    if (event.sender !== microDrillWindow?.webContents) return "";
+    const clip = pendingClip;
+    pendingClip = "";
+    return clip;
+  });
   ipcMain.handle("mellon:open-micro-drill", (_event, payload) => {
     return toggleMicroDrillPopover({
       tab: payload?.tab === "capture" ? "capture" : "drill",
@@ -527,6 +533,7 @@ function centeredDrillBounds(size = { width: 620, height: 390 }) {
 }
 
 let microDrillLastUrl = null;
+let pendingClip = "";
 
 const windowPreferences = {
   contextIsolation: true,
@@ -594,6 +601,7 @@ function createMicroDrillWindow(targetUrl) {
   microDrillWindow.on("closed", () => {
     microDrillWindow = null;
     microDrillLastUrl = null;
+    pendingClip = "";
   });
   microDrillWindow.once("ready-to-show", () => {
     microDrillWindow?.show();
@@ -608,9 +616,7 @@ function toggleMicroDrillPopover(opts = {}) {
   const tab = opts.tab === "capture" ? "capture" : "drill";
   const params = new URLSearchParams();
   params.set("tab", tab);
-  if (typeof opts.clip === "string" && opts.clip.trim()) {
-    params.set("clip", opts.clip.trim().slice(0, 2000));
-  }
+  pendingClip = tab === "capture" && typeof opts.clip === "string" ? opts.clip.trim().slice(0, 2000) : "";
   const targetUrl = `${readyOrigin}/micro-drill?${params.toString()}`;
 
   if (microDrillWindow && !microDrillWindow.isDestroyed()) {
@@ -622,6 +628,8 @@ function toggleMicroDrillPopover(opts = {}) {
     if (microDrillLastUrl !== targetUrl) {
       microDrillLastUrl = targetUrl;
       microDrillWindow.loadURL(targetUrl);
+    } else if (pendingClip) {
+      microDrillWindow.webContents.send("mellon:clip-ready");
     }
     microDrillWindow.show();
     microDrillWindow.focus();
