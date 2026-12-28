@@ -35,7 +35,7 @@ Visit [mellonlab.space](https://mellonlab.space/) for the project website.
 - **Split-Pane Mnemonic Reader & AI History Audit:** Study local project files (with server-side search and pagination), uploaded local PDFs (up to 25 MB), arXiv HTML papers, web articles, or pasted notes side-by-side with section-anchored `/quiz`, `/feynman`, and `/crucible` checkpoints that save your visible section and verify on passing grounded evidence, or audit exported ChatGPT/Claude `conversations.json` locally to surface recurring blind spots.
 - **Sandboxed Interactive Labs & Menu-Bar Micro-Drills:** Renders locked-down zero-network `mellon-sim` micro-simulations, inline `// TODO(human)` fill-in blocks, and executable `mellon-lab` Crucible referees (JS/TS inside a zero-network iframe sandbox, plus Python 3 via `POST /api/labs/run` with per-project virtualenv selection) featuring progressive hint gating (`noHints` delays hints to 3 failed attempts by default) and last-two-run comparison, plus an Electron system-tray 60s Micro-Drill & clipboard Quick Capture popover (`Cmd/Ctrl+Shift+M` and `Cmd/Ctrl+Shift+C`).
 - **Rich study surface:** GitHub-Flavored Markdown, LaTeX math, syntax-highlighted code blocks, inline local images with a built-in **Image Annotator**, eight light/dark appearance presets (default **Mellon** light), and custom system or uploaded reading fonts.
-- **Desktop app & security boundaries:** Ships as an Electron desktop app (Linux AppImage/deb, macOS dmg/zip, Windows NSIS) with auto-updates, OS keychain / AES-256-GCM secret storage, loopback/origin API guards, and an optional HTTP MCP gateway.
+- **Desktop app & security boundaries:** Builds an Electron desktop app (Linux AppImage/deb, macOS dmg/zip, Windows NSIS) with auto-updates, OS keychain / AES-256-GCM secret storage, loopback/origin API guards, and an optional HTTP MCP gateway.
 
 <p align="center">
   <picture>
@@ -92,7 +92,7 @@ Five study skills live in `.agents/skills/` and load automatically for ACP agent
 
 ## Quick Start
 
-Requires **Node.js 20+**, **pnpm**, and either a local model server, an API key, or a supported ACP CLI.
+Requires **Node.js 20+** and **pnpm**. Tutor turns also require either a local model server, an API key, or a supported ACP CLI.
 
 ```bash
 pnpm install
@@ -113,7 +113,7 @@ Prebuilt installers are published on [GitHub Releases](https://github.com/sarvkk
 
 ### Startup and the first prompt
 
-Mellon opens directly in the composer with an optional replayable tour and an offline hash-table first lesson. It checks installed agents while the workspace loads and recommends models returned by a live probe. Once you select an agent and project, the first prompt can reuse the session that populated the model picker. Switching projects keeps their sessions separate. You can send a prompt while setup is still running.
+First launch opens a skippable offline hash-table prediction. No provider or credentials are required for the exercise. It checks installed agents while the workspace loads and recommends models returned by a live probe. Once you select an agent and project, the first prompt can reuse the session that populated the model picker. Switching projects keeps their sessions separate. You can send a prompt while setup is still running.
 
 See [how startup works](docs/architecture.md#startup-and-the-first-prompt) and the [cold-start measurements](PERF_LOG.md).
 
@@ -153,3 +153,11 @@ node bench/startup-acp.mjs --suite=web --runs=10  # measure cold browser startup
 Code and documentation are licensed under the MIT License — see [LICENSE](LICENSE).
 
 The Mellon name, logos, app icons, and brand artwork are not covered by the MIT License — see [TRADEMARK.md](TRADEMARK.md).
+
+## Local review and optional sharing
+
+In **Settings → Tools & Info**, choose a local reminder time. With notifications allowed, the running app checks the active project's review queue and offers Micro-Drill once per local day when concepts are due. Browser and desktop storage are separate. After revealing a recall answer, press 1–4 to focus a rating and Enter to save it. A passing lab offers a preview of a generic card. Only the pass message and Mellon link are shared when you choose Share card.
+
+**App analytics are off by default**, including after an upgrade. The optional checkbox on first launch and in Settings lets the local server send a random installation UUID, app starts and completed turns (agent category, study mode, outcome, duration bucket) via ingest.mellonlab.space to PostHog. The ID links events across sessions. No study content, project identifiers, code, credentials, local learning counts or performance traces are sent. Disable it at any time, or set `DO_NOT_TRACK=1` or `MELLON_TELEMETRY_ENABLED=false`. See [data flow and setup](docs/architecture.md#optional-app-analytics) for network metadata and limitations. Hosted agents still receive your prompts and the context you provide.
+
+For Windows, use the [latest release](https://github.com/sarvkk/mellon/releases/latest) only if a signed x64 Setup installer is available, otherwise use the source instructions above. Check its Authenticode signature and compare `Get-FileHash FILE -Algorithm SHA256` with the release checksum.

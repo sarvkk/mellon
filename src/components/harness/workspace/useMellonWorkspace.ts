@@ -48,8 +48,8 @@ export function useMellonWorkspace() {
   const actions = useWorkspaceActions({runtime, ui, ws, derived});
 
   useDesktopNotifications({
+    ready:ws.serverHydrated, project:ws.activeProject?.id, open:ui.setMicroDrillOpen,
     isStreaming: derived.isStreaming,
-    turns: derived.turns,
     pendingPermissions: rs.pendingPermissions,
   });
 
@@ -372,6 +372,7 @@ export function useMellonWorkspace() {
     handleHandoffConfirm: actions.handleHandoffConfirm,
     handleHttpProviderChange: workspace.handleHttpProviderChange,
     handleKeybindsChange: workspace.handleKeybindsChange,
+    firstRun: ws.serverHydrated && workspace.profileLoaded && !rs.sessions.length && !workspace.learnerProfile.onboardingCompleted && !resume.hasMaterial,
     handleLearnerProfileChange: workspace.handleLearnerProfileChange,
     handleRecheck: actions.handleRecheck,
     handleRevertOnly: actions.handleRevertOnly,

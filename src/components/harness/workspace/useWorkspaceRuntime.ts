@@ -7,6 +7,7 @@ import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
 import {ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { evidenceChange } from "@/lib/learning-insights";
 import { DAY, feedbackEvents, recordLearning } from "@/lib/learning-insights";
 import {EMPTY_KNOWLEDGE_GRAPH, extractConceptsFromAnswer, mergeConceptsIntoGraph, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import type {HttpProviderId} from "@/lib/llm/providers";
@@ -180,6 +181,10 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
             projectId: runtime.getState().sessions.find((session) => session.id === trackId)?.projectId,
           },
         );
+        const change = evidenceChange(knowledgeGraphRef.current, merged, turnId);
+        if (change && runtime.getState().activeSessionId === trackId) {
+          toast(change, {id:"concept-progress"});
+        }
         recordLearning(feedbackEvents(merged, turnId));
         handleUpdateKnowledgeGraphRef.current(merged);
       },

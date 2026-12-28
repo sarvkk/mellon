@@ -278,3 +278,17 @@ export function buildScarTissueCardSvg(
   ${footer.join("\n")}
 </svg>`;
 }
+
+// Deliberately takes no track, code, test output or learner input.
+export function labShare() {
+  const title = "I passed a Mellon lab";
+  const link = "https://mellonlab.space";
+  return {
+    text: title + " · " + link,
+    svg: buildScarTissueCardSvg({
+      title, subtitle: link, dateLabel: "", mode: "crucible", omittedCount:0,
+      generations:[{generation:"Lab",attempt:"Run tests",verdict:"survived",detail:"All checks passed"}],
+      concepts:[], canonSummary:"",
+    }),
+  };
+}

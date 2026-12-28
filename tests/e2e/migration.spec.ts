@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 test("browser + project migration and explicit deletion", async ({ request, page }) => {
   expect((await request.post("/api/profile", {
-    data: { profile: { onboardingCompleted: false } },
+    data: { profile: { onboardingCompleted: true } },
   })).ok()).toBeTruthy();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-legacy-"));
   try {

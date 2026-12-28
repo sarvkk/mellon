@@ -435,6 +435,10 @@ function registerDesktopIpc() {
     const body = typeof payload?.body === "string" ? payload.body.trim().slice(0, 320) : "";
     const notification = new Notification({ title, body, icon: iconPath });
     notification.on("click", () => {
+      if (payload?.drill === true) {
+        toggleMicroDrillPopover({ tab: "drill", forceShow: true });
+        return;
+      }
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();

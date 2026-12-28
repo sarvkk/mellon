@@ -1,27 +1,61 @@
 "use client";
 
 import * as React from "react";
-import type { HarnessTurn } from "@/lib/acp/protocol";
 import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
-import { sendDesktopNotification } from "@/lib/desktop-notifications";
+import { remind } from "@/lib/reminder";
+import {
+  areDesktopNotificationsEnabled,
+  sendDesktopNotification,
+} from "@/lib/desktop-notifications";
 
 interface UseDesktopNotificationsParams {
   isStreaming: boolean;
-  turns: HarnessTurn[];
+  ready: boolean;
+  project?: string;
+  open: (value: boolean) => void;
   pendingPermissions: Record<string, RuntimePermissionRequest[]>;
 }
 
 export function useDesktopNotifications({
   isStreaming,
-  turns,
+  ready,
+  project,
+  open,
   pendingPermissions,
 }: UseDesktopNotificationsParams): void {
   const wasStreamingRef = React.useRef(false);
   const streamingStartedAtRef = React.useRef(0);
   const seenPermissionsRef = React.useRef<Set<string>>(new Set());
-  const latestPromptRef = React.useRef("");
-  const lastTurn = turns[turns.length - 1];
-  if (lastTurn?.prompt) latestPromptRef.current = lastTurn.prompt;
+  React.useEffect(() => {
+    if (!ready || !navigator.locks) return;
+    let active = true;
+    const tick = () =>
+      void navigator.locks
+        .request("mellon-review", { ifAvailable: true }, (lock) => {
+          if (!lock) return;
+          return remind(
+            localStorage,
+            project,
+            () => active && areDesktopNotificationsEnabled(),
+            (count) =>
+              sendDesktopNotification(
+                count + (count === 1 ? " concept due" : " concepts due"),
+                "Open the 60-second Micro-Drill",
+                true,
+              ),
+          );
+        })
+        .catch(() => {});
+    const show = () => open(true);
+    window.addEventListener("mellon:open-review", show);
+    tick();
+    const timer = window.setInterval(tick, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("mellon:open-review", show);
+    };
+  }, [ready, project, open]);
 
   React.useEffect(() => {
     if (isStreaming && !wasStreamingRef.current) {
@@ -32,10 +66,10 @@ export function useDesktopNotifications({
       wasStreamingRef.current = false;
       if (elapsed < 350) return;
       if (!document.hidden && document.hasFocus()) return;
-      const prompt = latestPromptRef.current.trim().slice(0, 110);
+
       void sendDesktopNotification(
         "Mellon finished responding",
-        prompt ? `Ready: ${prompt}` : "Your study response is ready.",
+        "Your study response is ready.",
       );
     } else if (isStreaming) {
       wasStreamingRef.current = true;
@@ -60,10 +94,10 @@ export function useDesktopNotifications({
     }
     if (!newest) return;
     if (!document.hidden && document.hasFocus()) return;
-    const request = newest as RuntimePermissionRequest;
+
     void sendDesktopNotification(
       "Mellon needs approval",
-      request.title || "An agent requested tool permission.",
+      "An agent requested tool permission.",
     );
   }, [pendingPermissions]);
 }

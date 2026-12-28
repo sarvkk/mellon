@@ -106,7 +106,7 @@ export function EmptyStudyState({
             <Popover.Root open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
               <Popover.Trigger
                 aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.mode})`}
-                className="group inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[18px] font-semibold leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong sm:text-[22px]"
+                className="group inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[18px] font-semibold leading-snug transition-colors duration-150 motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-line-strong sm:text-[22px]"
                 style={{
                   color: "var(--mode-accent)",
                   backgroundColor: "color-mix(in srgb, var(--mode-accent) 12%, transparent)",

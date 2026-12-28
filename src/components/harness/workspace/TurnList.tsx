@@ -104,6 +104,12 @@ const TurnItem = React.memo(function TurnItem({
   const isPromptCollapsed = promptOverflows && !promptExpanded;
 
   const timestamp = formatTurnTimestamp(turn.createdAt);
+  const hasActivity = Boolean(turn.isStreaming || turn.thinkingSteps.length || turn.toolCalls.length || turn.taskPlan);
+  const toolFailed = turn.toolCalls.some(tool => tool.status === "error");
+  const planNeedsApproval = turn.taskPlan?.steps.some(step => step.requiresApproval);
+  const currentStep = turnPermissions.length ? "Waiting for approval" :
+    turn.toolCalls.findLast(tool => tool.status === "running")?.title ||
+    (turn.answerMarkdown ? "Writing answer" : turn.thinkingSteps.at(-1)?.label || "Working");
   const metaParts = [
     turn.sessionMode !== "default" ? turn.sessionMode : null,
     turnModelLabel || null,
@@ -112,7 +118,7 @@ const TurnItem = React.memo(function TurnItem({
           turn.usage.costUsd > 0 ? ` · ${formatCost(turn.usage.costUsd)}` : ""
         }`
       : null,
-    !turn.isStreaming && turn.elapsedSeconds > 0 && turn.thinkingSteps.length === 0
+    !turn.isStreaming && turn.elapsedSeconds > 0 && !hasActivity
       ? formatTurnDuration(turn.elapsedSeconds)
       : null,
     timestamp?.short ?? null,
@@ -214,13 +220,7 @@ const TurnItem = React.memo(function TurnItem({
                 </span>
               )}
             </div>
-            {turn.isStreaming ? (
-              <LoadingState
-                label="Working"
-                elapsedSeconds={turn.elapsedSeconds}
-                createdAt={turn.createdAt}
-              />
-            ) : (
+            {!turn.isStreaming && (
               <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity focus-within:opacity-100 group-hover/turn:opacity-100">
                 {turn.checkpoint && turn.learningMode === "code" && (
                   <button
@@ -257,13 +257,31 @@ const TurnItem = React.memo(function TurnItem({
             )}
           </div>
 
-          <ThinkingTrace
-            steps={turn.thinkingSteps}
-            elapsedSeconds={turn.elapsedSeconds}
-            isStreaming={turn.isStreaming}
-          />
-
-          <ToolChips tools={turn.toolCalls} isStreaming={turn.isStreaming} />
+          {hasActivity && (
+            <details className="min-w-0 space-y-2 text-sm" open={planNeedsApproval || undefined}>
+              <summary className="cursor-pointer rounded text-xs text-dim focus-visible:outline-brand">
+                <span className="inline-flex max-w-[90%] items-center gap-2 align-middle">
+                  <span className="truncate">{turn.isStreaming ? currentStep : "Agent activity"}</span>
+                  {toolFailed && <span className="shrink-0 text-danger">Tool failed</span>}
+                  {turn.taskPlan && <span className="shrink-0">Plan</span>}
+                  {turn.isStreaming ?
+                    <LoadingState label="" elapsedSeconds={turn.elapsedSeconds} createdAt={turn.createdAt} /> :
+                    <span className="shrink-0 tabular-nums">{formatTurnDuration(turn.elapsedSeconds)}</span>}
+                </span>
+              </summary>
+              <div className="space-y-3 border-l border-line pl-3">
+                <ThinkingTrace steps={turn.thinkingSteps} isStreaming={turn.isStreaming} />
+                <ToolChips tools={turn.toolCalls} isStreaming={turn.isStreaming} />
+                {turn.taskPlan && (
+                  <TaskPlan
+                    title={turn.taskPlan.title}
+                    initialSteps={turn.taskPlan.steps}
+                    onRunApprovedStep={onRunApprovedStep}
+                  />
+                )}
+              </div>
+            </details>
+          )}
 
           {turnPermissions.map((perm) => (
             <PermissionApprovalCard
@@ -272,14 +290,6 @@ const TurnItem = React.memo(function TurnItem({
               onResolve={(reqId, optionId) => onResolvePermission(turn.id, reqId, optionId)}
             />
           ))}
-
-          {turn.taskPlan && (
-            <TaskPlan
-              title={turn.taskPlan.title}
-              initialSteps={turn.taskPlan.steps}
-              onRunApprovedStep={onRunApprovedStep}
-            />
-          )}
 
           <StreamingAnswer
             markdown={turn.answerMarkdown}
@@ -295,7 +305,7 @@ const TurnItem = React.memo(function TurnItem({
 
           {turn.isStreaming && !turn.answerMarkdown && (
             <div className="space-y-2 pt-0.5" aria-live="polite">
-              <p className="text-[12.5px] text-dim">Waiting for the first token…</p>
+
               <div className="flex max-w-sm flex-col gap-1.5" aria-hidden>
                 <div className="h-2 w-4/5 animate-pulse rounded-full bg-panel-2 motion-reduce:animate-none" />
                 <div className="h-2 w-3/5 animate-pulse rounded-full bg-panel-2/70 motion-reduce:animate-none" />

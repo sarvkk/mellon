@@ -77,3 +77,17 @@ export function weeklyEvidence(graph: KnowledgeGraphData, now = Date.now()) {
 export function applicationPrompt(label: string) {
   return `/quiz Give me a new application of the concept ${JSON.stringify(label)} in a setting unlike my earlier examples. Choose a concrete situation from transport, ecology or cooking. Change a constraint so rote recall will fail. Ask for one prediction and its justification, without naming the principle or giving hints. Wait for my answer. Only record transferred evidence if I correctly adapt the principle and explain why it applies.`;
 }
+
+export function evidenceChange(before:KnowledgeGraphData, after:KnowledgeGraphData, turnId:string) {
+  for (const node of after.nodes) {
+    const latest = node.evidence.at(-1);
+    if (node.manualOverride || latest?.turnId !== turnId || latest.mode !== "quiz" || !latest.note?.trim()) continue;
+    const prior = before.nodes.find(n => n.id === node.id)?.mastery;
+    if ((prior === "introduced" && node.mastery === "practiced" && latest.outcome === "recalled") ||
+        (prior === "practiced" && node.mastery === "mastered" && latest.outcome === "transferred")) {
+      const due = node.fsrs && new Date(node.fsrs.dueAt);
+      return node.label + " · " + prior + " → " + node.mastery +
+        (due && Number.isFinite(due.getTime()) ? " · Review " + due.toLocaleString() : "");
+    }
+  }
+}

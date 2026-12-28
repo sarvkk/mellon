@@ -216,7 +216,9 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await expect(recall).toBeHidden();
   await expect(drillDialog.getByText("A quorum must agree.")).toBeInViewport();
   await expect(drillDialog.getByRole("button", { name: /Easy/i })).toBeInViewport({ ratio: 1 });
-  await drillDialog.getByRole("button", { name: /Easy/i }).click();
+  await page.keyboard.press("4");
+  await expect(drillDialog.getByRole("button", {name:/Easy/i})).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(drillDialog.getByText(/Your grade refreshed 2 overdue prerequisites/i)).toBeVisible();
 
   await drillDialog.getByRole("tab", { name: /Capture/i }).click();
@@ -263,6 +265,8 @@ function allowRequest(key, nowMs) {
 }`);
   await page.getByRole("button", { name: /Run tests/i }).click();
   await expect(page.getByText("All tests passed")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button",{name:"Share card"})).toBeVisible();
+  await expect(page.getByText("I passed a Mellon lab · https://mellonlab.space")).toBeVisible();
   await editor.fill("// changed after testing");
   await expect(page.getByText("All tests passed")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send to tutor" })).toBeDisabled();
