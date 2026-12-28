@@ -43,12 +43,14 @@ function demonstrated(e: ConceptEvidence) {
   return Boolean(e.outcome) && !e.turnId.startsWith("review-");
 }
 
-export function feedbackEvents(graph: KnowledgeGraphData, turnId: string) {
+export function feedbackEvents(graph: KnowledgeGraphData, turnId: string, before?: KnowledgeGraphData) {
   const events: (keyof Counts)[] = [];
+  const seen = new Map(before?.nodes.map(node => [node.id, node.evidence]));
   for (const node of graph.nodes) {
     const history = node.evidence.filter(demonstrated);
     const current = history.at(-1);
     if (!current || current.turnId !== turnId) continue;
+    if (seen.get(node.id)?.some(e => e.turnId === turnId && e.trackId === current.trackId)) continue;
     const previous = history.at(-2);
     if (!previous) events.push("attempts");
     if (current.outcome === "gap") continue;
@@ -76,4 +78,20 @@ export function weeklyEvidence(graph: KnowledgeGraphData, now = Date.now()) {
 
 export function applicationPrompt(label: string) {
   return `/quiz Give me a new application of the concept ${JSON.stringify(label)} in a setting unlike my earlier examples. Choose a concrete situation from transport, ecology or cooking. Change a constraint so rote recall will fail. Ask for one prediction and its justification, without naming the principle or giving hints. Wait for my answer. Only record transferred evidence if I correctly adapt the principle and explain why it applies.`;
+}
+
+export function promotions(before: KnowledgeGraphData, after: KnowledgeGraphData, turnId: string) {
+  const prior = new Map(before.nodes.map(node => [node.id, node.mastery]));
+  return after.nodes.flatMap(node => {
+    const latest = node.evidence.at(-1);
+    const from = prior.get(node.id);
+    if (!from || node.manualOverride || latest?.turnId !== turnId || latest.mode !== "quiz" ||
+        !latest.note?.trim() || !["recalled", "transferred"].includes(latest.outcome ?? "") ||
+        node.mastery === from || (node.mastery !== "practiced" && node.mastery !== "mastered")) return [];
+    const due = node.fsrs && new Date(node.fsrs.dueAt);
+    return [{
+      id: node.id, label: node.label, from, to: node.mastery,
+      review: due && Number.isFinite(due.getTime()) ? due.toLocaleString() : undefined,
+    }];
+  });
 }

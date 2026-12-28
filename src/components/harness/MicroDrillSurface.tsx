@@ -87,6 +87,7 @@ export function MicroDrillSurface({
   const [finished, setFinished] = React.useState(false);
   const requestId = React.useRef(0);
   const [grading, setGrading] = React.useState(false);
+  const [nextReview,setNextReview] = React.useState<{label:string;dueAt:string|null}>();
   const [lastFireNotice, setLastFireNotice] = React.useState<string | null>(null);
 
   const [captures, setCaptures] = React.useState<CaptureItem[]>([]);
@@ -94,6 +95,7 @@ export function MicroDrillSurface({
   const [captureSource, setCaptureSource] = React.useState("");
   const [savingCapture, setSavingCapture] = React.useState(false);
 
+  const surface = React.useRef<HTMLDivElement>(null);
   const attemptInputRef = React.useRef<HTMLInputElement>(null);
   const captureInputRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -212,6 +214,7 @@ export function MicroDrillSurface({
           return;
         }
         const data = (await res.json()) as {
+          nextReview?:typeof nextReview;
           triage?: TriagePlan;
           knockedOutIds?: string[];
           graph?: KnowledgeGraphData;
@@ -224,6 +227,7 @@ export function MicroDrillSurface({
         setBatch(next);
         setTriage(data.triage);
         if (!next.remaining.length) recordLearning(["reviews"]);
+        setNextReview(data.nextReview);
         setFinished(!next.remaining.length);
         const ko = data.knockedOutIds?.length ?? 0;
         if (ko > 0) {
@@ -253,7 +257,13 @@ export function MicroDrillSurface({
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (event.isComposing || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && (event.target.closest("select,[role=textbox]") ||
+          (event.key === "Enter" && event.target.closest("button,a")))) return;
+      const dialogs = document.querySelectorAll('[role="dialog"],dialog[open]');
+      if (dialogs.length && !dialogs[dialogs.length - 1].contains(surface.current)) return;
+      if (inDialog && event.target instanceof Node && event.target !== document.body &&
+          !surface.current?.closest('[role="dialog"]')?.contains(event.target)) return;
       const mod = event.metaKey || event.ctrlKey;
       const editable = isEditableElement(event.target);
 
@@ -284,28 +294,30 @@ export function MicroDrillSurface({
         return;
       }
 
+      if (mod || editable) return;
       if (!revealed) {
-        if ((mod && event.key === "Enter") || (event.key === "Enter" && !event.shiftKey && !editable)) {
+        if (event.key === "Enter") {
           event.preventDefault();
           setRevealed(true);
           return;
         }
-        if ((event.altKey || !editable) && ["1", "2", "3", "4"].includes(event.key)) {
+        if (["1", "2", "3", "4"].includes(event.key)) {
           event.preventDefault();
           setConfidence(Number(event.key) as 1 | 2 | 3 | 4);
           return;
         }
       } else {
-        if (!editable && ["1", "2", "3", "4"].includes(event.key)) {
+        if (["1", "2", "3", "4"].includes(event.key)) {
           event.preventDefault();
-          void handleGrade(Number(event.key) as FsrsRating);
+          const option = surface.current?.querySelector<HTMLButtonElement>(`[data-review-rating="${event.key}"]`);
+          option?.focus();
         }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [nativeWindow, tab, currentTarget, loading, revealed, openWorkspace, handleGrade, setConfidence, setRevealed]);
+  }, [inDialog, nativeWindow, tab, currentTarget, loading, revealed, openWorkspace, setConfidence, setRevealed]);
 
   const handleSaveCapture = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -355,7 +367,7 @@ export function MicroDrillSurface({
   };
 
   return (
-    <div
+    <div ref={surface}
       className={cn(
         "flex h-full flex-col bg-panel text-ink",
         !compact && "mx-auto max-w-[620px] rounded-xl border border-line",
@@ -481,7 +493,7 @@ export function MicroDrillSurface({
 
                 {revealed ? (
                   <div className="space-y-2" role="status">
-                    <p className="text-xs text-dim">Compare your answer, then self-grade your recall. A transfer check needs a new example.</p>
+                    <p className="text-xs text-dim">Press 1–4 to choose a rating, then Enter to save. A transfer check needs a new example.</p>
                     {attempt.trim() && (
                       <div className="pl-2.5 text-[12.5px] text-dim">
                         <span className="font-medium text-ink">You: </span>
@@ -517,7 +529,7 @@ export function MicroDrillSurface({
               </div>
             ) : finished && triage?.totalDue ? (
               <div className="space-y-3 text-sm">
-                <p>Batch complete. {triage.totalDue} still due.</p>
+                <p>Batch complete. {triage.totalDue} still due. {nextReview && `Next up now: ${nextReview.label}`}</p>
                 <Button variant="outline" onClick={() => void loadTriage(false, true)}>Start next batch</Button>
               </div>
             ) : failure ? null : (
@@ -529,7 +541,7 @@ export function MicroDrillSurface({
                 <p className="mt-0.5 text-[11.5px] text-dim">
                   {totalConcepts === 0
                     ? "Launch a Crucible pack or study a file to seed your Knowledge Graph."
-                    : "No more questions are due right now."}
+                    : finished && nextReview?.dueAt ? `Next: ${nextReview.label} · ${new Date(nextReview.dueAt).toLocaleString()}` : "No more questions are due right now."}
                 </p>
                 <Button
                   type="button"
@@ -612,6 +624,7 @@ export function MicroDrillSurface({
                   {FSRS_RATING_OPTIONS.map((opt) => (
                     <button
                       key={opt.rating}
+                      data-review-rating={opt.rating}
                       type="button"
                       disabled={grading}
                       onClick={() => void handleGrade(opt.rating)}

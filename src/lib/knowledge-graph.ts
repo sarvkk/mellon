@@ -421,6 +421,7 @@ export function mergeConceptsIntoGraph(
     };
     const existing = nodeMap.get(id);
     if (existing) {
+      if (existing.evidence.some(e => e.turnId === meta.turnId && e.trackId === meta.trackId)) continue;
       if (!existing.trackIds.includes(meta.trackId)) existing.trackIds.push(meta.trackId);
       if (meta.projectId && !existing.projectIds.includes(meta.projectId)) {
         existing.projectIds.push(meta.projectId);
@@ -435,9 +436,7 @@ export function mergeConceptsIntoGraph(
           existing.mastery = nextMastery;
         }
       }
-      if (!existing.evidence.some((e) => e.turnId === meta.turnId)) {
-        existing.evidence.push(evidence);
-      }
+      existing.evidence.push(evidence);
       if (outcome) {
         const rating = outcomeToFsrsRating(outcome);
         existing.fsrs = scheduleFsrsReview(existing.fsrs, rating, nowMs);
@@ -590,6 +589,18 @@ export function reviewQueue(graph: KnowledgeGraphData, projectId?: string, track
   const edges = graph.edges.filter(e => ids.has(e.source) && ids.has(e.target) && (!trackId || e.trackIds.includes(trackId)));
   const scoped = { ...graph, nodes, edges };
   return { scoped, due: getDueConcepts(scoped, nowMs), triage: getGraphTriagePlan(scoped, {nowMs, maxTargets}) };
+}
+
+export function nextReview({triage, scoped}: ReturnType<typeof reviewQueue>) {
+  if (triage.targets[0]) return {label: triage.targets[0].label, dueAt: null};
+  let next: {label: string; dueAt: string} | undefined;
+  for (const node of scoped.nodes) {
+    const dueAt = node.fsrs?.dueAt;
+    if (dueAt && Number.isFinite(Date.parse(dueAt)) && (!next || Date.parse(dueAt) < Date.parse(next.dueAt))) {
+      next = {label: node.label, dueAt};
+    }
+  }
+  return next;
 }
 
 export function evidenceLabel(evidence: ConceptEvidence) {

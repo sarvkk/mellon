@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalyticsConsent } from "./AnalyticsConsent";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { STUDY_ACTIONS } from "@/lib/study-actions";
@@ -31,6 +32,7 @@ export function OnboardingModal({ open, onOpenChange, onComplete }: {
           Type <code>/</code> to switch modes. Choose a model beside the send button.
           You can change your learning profile and tutoring instructions in Settings.
         </p>
+        <AnalyticsConsent />
         <Button variant="accent" className="justify-self-end" onClick={onComplete}>Back to studying</Button>
       </DialogContent>
     </Dialog>

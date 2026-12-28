@@ -20,6 +20,11 @@ export interface TurnEventResult {
   errorMessage?: string;
 }
 
+// Updates keep the position of the first event, including during journal replay.
+function nextOrder(turn: HarnessTurn) {
+  return turn.thinkingSteps.length + turn.toolCalls.length + Number(!!turn.taskPlan);
+}
+
 /** Pure reducer for a single server turn event. */
 export function reduceTurnEvent(
   turn: HarnessTurn,
@@ -44,7 +49,7 @@ export function reduceTurnEvent(
         };
         return { turn: { ...turn, thinkingSteps } };
       }
-      return { turn: { ...turn, thinkingSteps: [...turn.thinkingSteps, incoming] } };
+      return { turn: { ...turn, thinkingSteps: [...turn.thinkingSteps, { ...incoming, activityOrder: nextOrder(turn) }] } };
     }
     case "tool": {
       const incoming = data as ToolCallChip;
@@ -54,11 +59,12 @@ export function reduceTurnEvent(
         toolCalls[idx] = {
           ...toolCalls[idx],
           ...incoming,
+          activityOrder: toolCalls[idx].activityOrder,
           subtitle: incoming.subtitle ?? toolCalls[idx].subtitle,
         };
         return { turn: { ...turn, toolCalls } };
       }
-      return { turn: { ...turn, toolCalls: [...turn.toolCalls, incoming] } };
+      return { turn: { ...turn, toolCalls: [...turn.toolCalls, { ...incoming, activityOrder: nextOrder(turn) }] } };
     }
     case "context":
       return {
@@ -67,8 +73,12 @@ export function reduceTurnEvent(
           contextChunks: ((data as { chunks?: HarnessTurn["contextChunks"] })?.chunks ?? []),
         },
       };
-    case "plan":
-      return { turn: { ...turn, taskPlan: data as HarnessTurn["taskPlan"] } };
+    case "plan": {
+      const plan = data as HarnessTurn["taskPlan"];
+      return { turn: { ...turn, taskPlan: plan && {
+        ...plan, activityOrder: turn.taskPlan?.activityOrder ?? nextOrder(turn),
+      } } };
+    }
     case "delta":
       return {
         turn: {

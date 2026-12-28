@@ -30,11 +30,11 @@ export function LoadingState({
   }, []);
 
   return (
-    <div className="inline-flex items-center gap-2 text-xs text-dim">
+    <span className="inline-flex shrink-0 items-center gap-2 text-xs text-dim">
       <span>{label}</span>
       <span className="font-mono text-[11px] tabular-nums">
         <NumberFlow value={Number(liveElapsed.toFixed(1))} format={{ minimumFractionDigits: 1 }} />s
       </span>
-    </div>
+    </span>
   );
 }

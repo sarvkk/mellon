@@ -1,5 +1,7 @@
 "use client";
 
+import { Reminder } from "./Reminder";
+import { AnalyticsConsent } from "../AnalyticsConsent";
 import * as React from "react";
 import {ArrowUpRight, ChartColumn, Keyboard, Terminal} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -96,6 +98,8 @@ export default function SystemPanel({ ctx }: { ctx: SettingsPanelContext }) {
     <>
 
               <div className="space-y-6">
+                <AnalyticsConsent />
+                <Reminder enabled={notificationsEnabled} />
                 <section>
                   <h3 className="mb-2.5 text-[12.5px] font-medium text-ink">Diagnostics</h3>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">

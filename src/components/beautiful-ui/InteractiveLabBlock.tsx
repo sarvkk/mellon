@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareLab } from "./ShareLab";
 import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import {
@@ -497,7 +498,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
   };
 
   const passedCount = results.filter((r) => r.passed).length;
-  const allPassed = results.length > 0 && passedCount === results.length;
+  const allPassed = !error && !running && results.length > 0 && passedCount === results.length;
   const hintState = getLabHintState(spec, failedAttempts);
   const revealedHints = hintState.availableHints.slice(0, revealedHintCount);
   const hasMoreHints = revealedHintCount < hintState.availableHints.length;
@@ -697,6 +698,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             </div>
           )}
 
+          {allPassed && <ShareLab failures={failedAttempts} checks={passedCount} />}
           {!allPassed && failedAttempts > 0 && (
             <div className="rounded-lg border border-line bg-canvas/80 px-2.5 py-2">
               {!hintState.unlocked ? (

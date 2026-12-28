@@ -79,6 +79,7 @@ async function main() {
       ...process.env,
       NODE_ENV: "production",
       NEXT_TELEMETRY_DISABLED: "1",
+      MELLON_TELEMETRY_ENABLED: "false",
       HOSTNAME: "127.0.0.1",
       PORT: String(port),
       MELLON_HOME: tmpRoot,

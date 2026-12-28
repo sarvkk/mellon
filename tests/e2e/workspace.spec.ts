@@ -15,10 +15,22 @@ async function sendPrompt(page: Page, prompt: string) {
 test.beforeEach(async ({ request }) => {
   // Each test gets a clean server workspace and learner profile (isolated temp home per E2E run).
   expect((await request.post("/api/profile", {
-    data: { profile: { onboardingCompleted: false } },
+    data: { profile: { onboardingCompleted: true } },
   })).ok()).toBeTruthy();
   const res = await request.post("/api/workspace", { data: { sessions: [] } });
   expect(res.ok()).toBeTruthy();
+});
+
+test("first run starts offline and skip persists", async ({page,request}) => {
+  await request.post("/api/profile", {data:{profile:{onboardingCompleted:false}}});
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Will the lookup find B?"})).toBeVisible();
+  await expect(page.getByRole("checkbox", {name:/Share app analytics/})).not.toBeChecked();
+  const saved = page.waitForResponse(r => r.url().endsWith("/api/profile") && r.request().method() === "POST");
+  await page.getByRole("button",{name:"Skip exercise"}).click();
+  await saved;
+  await page.reload();
+  await expectComposer(page);
 });
 
 test("first launch: composer, streaming replay turn, and track creation", async ({ page }) => {
@@ -36,6 +48,10 @@ test("first launch: composer, streaming replay turn, and track creation", async 
   // Streaming turn renders thinking/tool chips, answer markdown, and a completed track title.
   await expect(page.getByText("Replay Agent Response")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Received prompt:")).toBeVisible();
+  const activity = page.locator("article details").filter({hasText:"Agent activity"});
+  await expect(activity).toHaveCount(1);
+  await activity.locator("summary").first().press("Enter");
+  await expect(activity).toHaveAttribute("open","");
   await expect(page.getByText("Explain closures in JavaScript").first()).toBeVisible();
 
   // Agent turns are persisted into the sidebar list as a real track.
@@ -452,4 +468,128 @@ test("study actions and keyboard shortcuts keep the same topic", async ({ page }
   await page.keyboard.press("Alt+m");
   await expect(modes).toHaveAccessibleName(/explain/);
   await expect(topic).toHaveValue("Ocean tides");
+});
+
+test("narrow first run can predict and retry without a provider", async ({request,page})=>{
+  await request.post("/api/profile",{data:{profile:{onboardingCompleted:false}}});
+  await page.setViewportSize({width:375,height:740});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByText("Will the lookup find B?")).toBeVisible();
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await dialog.getByText("It finds B in slot 3").click();
+  await expect(dialog.getByText("Try another case")).toBeDisabled();
+  await dialog.getByRole("textbox").fill("Mark deletions to continue the search");
+  await dialog.getByText("Try another case").click();
+  await dialog.getByText("Skip the deleted slot and check slot 4").click();
+  await expect(dialog.getByText(/You kept searching/)).toBeVisible();
+});
+
+test("a daily browser reminder opens Micro-Drill once across reloads",async ({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem("mellon:review-time","00:00");
+    Object.defineProperty(window,"Notification",{value:class {
+      static permission="granted";
+      onclick?:()=>void;
+      constructor(title:string) {
+        const calls=JSON.parse(localStorage.getItem("notice-test") || "[]");
+        localStorage.setItem("notice-test",JSON.stringify([...calls,title]));
+        setTimeout(()=>this.onclick?.(),50);
+      }
+      close(){}
+    }});
+  });
+  await page.route("**/api/review/triage*",route=>route.fulfill({json:{totalConcepts:3,triage:{totalDue:3,targets:[],frontier:[]}}}));
+  await page.goto("/");
+  await expect(page.getByRole("dialog",{name:/60-Second Active Recall/})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.reload();
+  await expectComposer(page);
+  expect(await page.evaluate(()=>localStorage.getItem("notice-test"))).toEqual('["3 concepts due"]');
+});
+
+test("returning users can choose analytics only after disclosure in settings", async ({page})=>{
+  const changes:boolean[]=[];
+  await page.route("**/api/telemetry",route=>{
+    const request=route.request();
+    if(request.method()==="POST") changes.push(request.postDataJSON().enabled);
+    return route.fulfill({json:{enabled:changes.at(-1) ?? false,disabled:false}});
+  });
+  await page.goto("/");
+  const notice=page.getByRole("status", {name:"App analytics notice"});
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button",{name:"Review",exact:true}).click();
+  await expect(page.getByRole("checkbox",{name:"Share app analytics"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expectComposer(page);
+  await page.getByRole("button",{name:"Open settings"}).click();
+  await page.getByRole("button",{name:"Tools & Info"}).click();
+  const toggle=page.getByRole("checkbox",{name:"Share app analytics"});
+  await expect(toggle).toHaveAccessibleDescription(/installation ID.*PostHog/);
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  expect(changes).toEqual([]);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(changes).toEqual([true,false]);
+});
+
+test("number keys select a quiz answer and Enter submits only after confirmation", async ({page}) => {
+  await page.goto("/");
+  await expectComposer(page);
+  await sendPrompt(page, "/quiz numbered-choice-fixture");
+  const option = page.getByRole("button", {name:"Option 1", exact:true});
+  await option.focus();
+  await page.keyboard.press("2");
+  await expect(page.getByRole("button", {name:"Option 2", exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByText("I choose option 2.", {exact:true})).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("I choose option 2.", {exact:true}).first()).toBeVisible();
+});
+
+test("Capture keeps native popover shortcuts while typing", async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "mellonDesktop", {value:{isDesktop:true,platform:"linux"}});
+    window.close = () => {document.body.dataset.closed = "yes";};
+  });
+  await page.goto("/micro-drill?tab=capture");
+  const capture = page.getByLabel("Snippet to capture");
+  await expect(capture).toBeFocused();
+  await capture.press("3");
+  await expect(capture).toHaveValue("3");
+  await capture.press("Control+1");
+  await expect(page.getByRole("tab", {name:/Drill/})).toHaveAttribute("aria-selected","true");
+  await page.keyboard.press("Control+2");
+  await expect(capture).toBeFocused();
+  await capture.press("Escape");
+  await expect(page.locator("body")).toHaveAttribute("data-closed","yes");
+});
+
+test("a busy reminder lock queues the next tab instead of skipping it", async ({page, context}) => {
+  const other = await context.newPage();
+  await other.goto("/micro-drill");
+  await other.evaluate(async () => {
+    await new Promise<void>(ready => {
+      void navigator.locks.request("mellon-review", () => new Promise<void>(release => {
+        window.addEventListener("release-lock", () => release(), {once:true});
+        ready();
+      }));
+    });
+    localStorage.setItem("mellon:review-time", "00:00");
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(window,"Notification",{value:class {
+      static permission="granted";
+      constructor(title:string) { localStorage.setItem("reminder-message", title); }
+    }});
+  });
+  await page.route("**/api/review/triage*", route => route.fulfill({json:{triage:{totalDue:2,targets:[],frontier:[]}}}));
+  await page.goto("/");
+  await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).pending?.some(lock => lock.name === "mellon-review"))).toBe(true);
+  await other.evaluate(() => window.dispatchEvent(new Event("release-lock")));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("reminder-message"))).toBe("2 concepts due");
 });

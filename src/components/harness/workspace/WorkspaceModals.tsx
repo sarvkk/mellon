@@ -1,5 +1,6 @@
 "use client";
 
+import { OfflineExercise } from "./OfflineExercise";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import { mergeConceptsIntoGraph } from "@/lib/knowledge-graph";
@@ -194,8 +195,13 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         )
       : [];
 
+  const [skipped, setSkipped] = React.useState(false);
   return (
     <>
+      {ctx.firstRun && !skipped && <OfflineExercise firstRun onClose={() => {
+        setSkipped(true);
+        handleLearnerProfileChange({...learnerProfile, onboardingCompleted:true});
+      }} />}
       {cmdOpen && (
         <CommandPalette
           open={cmdOpen}
@@ -538,6 +544,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onReplayWalkthrough={() => setOnboardingOpen(true)}
           onOpenUsage={() => setUsageOpen(true)}
           onOpenInspector={() => setInspectorOpen(true)}
+          initialSection={ctx.settingsSection}
         />
       )}
 

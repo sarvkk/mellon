@@ -7,6 +7,8 @@ import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
 import {ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { MasteryProgress } from "../MasteryProgress";
+import { promotions } from "@/lib/learning-insights";
 import { DAY, feedbackEvents, recordLearning } from "@/lib/learning-insights";
 import {EMPTY_KNOWLEDGE_GRAPH, extractConceptsFromAnswer, mergeConceptsIntoGraph, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import type {HttpProviderId} from "@/lib/llm/providers";
@@ -180,7 +182,16 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
             projectId: runtime.getState().sessions.find((session) => session.id === trackId)?.projectId,
           },
         );
-        recordLearning(feedbackEvents(merged, turnId));
+        const before = knowledgeGraphRef.current;
+        const changes = promotions(before, merged, turnId);
+        if (changes.length && runtime.getState().activeSessionId === trackId) {
+          toast(React.createElement(MasteryProgress, {changes, key: turnId}), {
+            id: "concept-progress",
+            duration: 6000,
+          });
+        }
+        recordLearning(feedbackEvents(merged, turnId, before));
+        knowledgeGraphRef.current = merged;
         handleUpdateKnowledgeGraphRef.current(merged);
       },
       onFirstTurnFailed: (trackId) => {

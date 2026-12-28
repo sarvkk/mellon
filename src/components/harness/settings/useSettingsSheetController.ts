@@ -33,6 +33,7 @@ export interface SettingsSheetProps {
   onReplayWalkthrough?: () => void;
   onOpenUsage: () => void;
   onOpenInspector: () => void;
+  initialSection?: SettingsSection;
 }
 
 export function useSettingsSheetController({
@@ -57,8 +58,9 @@ export function useSettingsSheetController({
   onReplayWalkthrough,
   onOpenUsage,
   onOpenInspector,
+  initialSection = "learner",
 }: SettingsSheetProps) {
-  const [section, setSection] = React.useState<SettingsSection>("learner");
+  const [section, setSection] = React.useState<SettingsSection>(initialSection);
 
   const themeState = useThemeManagement();
 

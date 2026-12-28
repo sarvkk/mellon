@@ -27,12 +27,12 @@ export function setDesktopNotificationsEnabled(enabled: boolean): void {
   );
 }
 
-export async function sendDesktopNotification(title: string, body: string): Promise<boolean> {
+export async function sendDesktopNotification(title: string, body: string, drill = false): Promise<boolean> {
   if (typeof window === "undefined") return false;
   if (!areDesktopNotificationsEnabled()) return false;
   if (window.mellonDesktop) {
     try {
-      return await window.mellonDesktop.notify({ title, body });
+      return await window.mellonDesktop.notify({ title, body, drill });
     } catch {
       return false;
     }
@@ -40,6 +40,11 @@ export async function sendDesktopNotification(title: string, body: string): Prom
   if ("Notification" in window && Notification.permission === "granted") {
     try {
       const notification = new Notification(title, { body, icon: "/brand/app-icon.png" });
+      if (drill) notification.onclick = () => {
+        window.focus();
+        window.dispatchEvent(new Event("mellon:open-review"));
+        notification.close();
+      };
       return Boolean(notification);
     } catch {
       return false;

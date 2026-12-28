@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, ChevronDown, ChevronUp, Copy, GitFork, Paperclip, RotateCcw, Undo2 } from "lucide-react";
+import { reviewQueue, nextReview } from "@/lib/knowledge-graph";
 import { toast } from "sonner";
 import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
@@ -11,10 +12,9 @@ import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
 import { LoadingState } from "@/components/beautiful-ui/LoadingState";
 import { PermissionApprovalCard } from "@/components/beautiful-ui/ApprovalCard";
+import { QuizChoices } from "@/components/beautiful-ui/QuizChoices";
+import { ActivityTimeline } from "@/components/beautiful-ui/ActivityTimeline";
 import { StreamingAnswer } from "@/components/beautiful-ui/StreamingAnswer";
-import { TaskPlan } from "@/components/beautiful-ui/TaskPlan";
-import { ThinkingTrace } from "@/components/beautiful-ui/ThinkingTrace";
-import { ToolChips } from "@/components/beautiful-ui/ToolChips";
 import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
 import { LabTurnContext } from "@/components/beautiful-ui/InteractiveLabBlock";
 import type { WorkspaceShellContext } from "./workspace-types";
@@ -104,6 +104,12 @@ const TurnItem = React.memo(function TurnItem({
   const isPromptCollapsed = promptOverflows && !promptExpanded;
 
   const timestamp = formatTurnTimestamp(turn.createdAt);
+  const hasActivity = Boolean(turn.isStreaming || turn.thinkingSteps.length || turn.toolCalls.length || turn.taskPlan);
+  const toolFailed = turn.toolCalls.some(tool => tool.status === "error");
+  const planNeedsApproval = turn.taskPlan?.steps.some(step => step.requiresApproval);
+  const currentStep = turnPermissions.length ? "Waiting for approval" :
+    turn.toolCalls.findLast(tool => tool.status === "running")?.title ||
+    (turn.answerMarkdown ? "Writing answer" : turn.thinkingSteps.at(-1)?.label || "Working");
   const metaParts = [
     turn.sessionMode !== "default" ? turn.sessionMode : null,
     turnModelLabel || null,
@@ -112,7 +118,7 @@ const TurnItem = React.memo(function TurnItem({
           turn.usage.costUsd > 0 ? ` · ${formatCost(turn.usage.costUsd)}` : ""
         }`
       : null,
-    !turn.isStreaming && turn.elapsedSeconds > 0 && turn.thinkingSteps.length === 0
+    !turn.isStreaming && turn.elapsedSeconds > 0 && !hasActivity
       ? formatTurnDuration(turn.elapsedSeconds)
       : null,
     timestamp?.short ?? null,
@@ -214,13 +220,7 @@ const TurnItem = React.memo(function TurnItem({
                 </span>
               )}
             </div>
-            {turn.isStreaming ? (
-              <LoadingState
-                label="Working"
-                elapsedSeconds={turn.elapsedSeconds}
-                createdAt={turn.createdAt}
-              />
-            ) : (
+            {!turn.isStreaming && (
               <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity focus-within:opacity-100 group-hover/turn:opacity-100">
                 {turn.checkpoint && turn.learningMode === "code" && (
                   <button
@@ -257,13 +257,21 @@ const TurnItem = React.memo(function TurnItem({
             )}
           </div>
 
-          <ThinkingTrace
-            steps={turn.thinkingSteps}
-            elapsedSeconds={turn.elapsedSeconds}
-            isStreaming={turn.isStreaming}
-          />
-
-          <ToolChips tools={turn.toolCalls} isStreaming={turn.isStreaming} />
+          {hasActivity && (
+            <details className="min-w-0 space-y-2 text-sm" open={planNeedsApproval || undefined}>
+              <summary className="cursor-pointer rounded text-xs text-dim focus-visible:outline-brand">
+                <span className="inline-flex w-[94%] items-center gap-2 align-middle">
+                  <span className="min-w-0 flex-1 truncate">{turn.isStreaming ? currentStep : "Agent activity"}</span>
+                  {toolFailed && <span className="shrink-0 text-danger">Tool failed</span>}
+                  {turn.taskPlan && <span className="shrink-0">Plan</span>}
+                  {turn.isStreaming ?
+                    <LoadingState label="" elapsedSeconds={turn.elapsedSeconds} createdAt={turn.createdAt} /> :
+                    <span className="shrink-0 tabular-nums">{formatTurnDuration(turn.elapsedSeconds)}</span>}
+                </span>
+              </summary>
+              <ActivityTimeline turn={turn} onRunApprovedStep={onRunApprovedStep} />
+            </details>
+          )}
 
           {turnPermissions.map((perm) => (
             <PermissionApprovalCard
@@ -272,14 +280,6 @@ const TurnItem = React.memo(function TurnItem({
               onResolve={(reqId, optionId) => onResolvePermission(turn.id, reqId, optionId)}
             />
           ))}
-
-          {turn.taskPlan && (
-            <TaskPlan
-              title={turn.taskPlan.title}
-              initialSteps={turn.taskPlan.steps}
-              onRunApprovedStep={onRunApprovedStep}
-            />
-          )}
 
           <StreamingAnswer
             markdown={turn.answerMarkdown}
@@ -295,7 +295,7 @@ const TurnItem = React.memo(function TurnItem({
 
           {turn.isStreaming && !turn.answerMarkdown && (
             <div className="space-y-2 pt-0.5" aria-live="polite">
-              <p className="text-[12.5px] text-dim">Waiting for the first token…</p>
+
               <div className="flex max-w-sm flex-col gap-1.5" aria-hidden>
                 <div className="h-2 w-4/5 animate-pulse rounded-full bg-panel-2 motion-reduce:animate-none" />
                 <div className="h-2 w-3/5 animate-pulse rounded-full bg-panel-2/70 motion-reduce:animate-none" />
@@ -327,6 +327,11 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
     turns,
     turnsVirtualizer,
   } = ctx;
+
+  const forecast = React.useMemo(() => {
+    if (isStreaming || !ctx.activeSessionId) return;
+    return nextReview(reviewQueue(ctx.knowledgeGraph, ctx.activeProject?.id, ctx.activeSessionId));
+  }, [ctx.knowledgeGraph, ctx.activeSessionId, ctx.activeProject?.id, isStreaming]);
 
   const activeModelLabel = formatModelLabel(
     agentId,
@@ -409,6 +414,14 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
                 onRunApprovedStep={handleRunApprovedStep}
                 onFollowUp={handleFollowUp}
               />
+              {turnIndex === turns.length - 1 && !isStreaming && !turn.isStreaming && turn.learningMode === "quiz" && (
+                <QuizChoices markdown={turn.answerMarkdown} onAnswer={handleRetry} />
+              )}
+              {turnIndex === turns.length - 1 && forecast && (
+                <p className="px-3 py-2 text-xs text-dim [overflow-wrap:anywhere]">
+                  Next review · <strong className="text-ink">{forecast.label}</strong> · {forecast.dueAt ? new Date(forecast.dueAt).toLocaleString() : "Due now"}
+                </p>
+              )}
             </LabTurnContext.Provider>
           </div>
         );

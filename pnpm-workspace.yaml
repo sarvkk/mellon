@@ -4,7 +4,7 @@ allowBuilds:
   "@tailwindcss/oxide": true
   esbuild: true
   unrs-resolver: true
-  # Squirrel-based Windows installer tooling; we only package Linux for now.
+  # Squirrel tooling is unused. Windows packages use NSIS.
   electron-winstaller: false
 
 overrides:

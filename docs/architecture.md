@@ -196,7 +196,7 @@ available and search falls back to LIKE.
   and URL navigation state (`src/lib/url-nav-state.ts`) allows only static
   enums (`panel`, `packDifficulty`, `graphView`, `graphMastery`, `graphScope`)
   so local paths, search queries, and prompts never appear in URLs.
-- Local telemetry stays on-device: `src/lib/perf-metrics.ts` records perceived
+- Local performance metrics stay on-device: `src/lib/perf-metrics.ts` records perceived
   startup/readiness/answer/reopen timings via the Performance API and
   `window.__mellonPerf`, and `src/lib/learning-insights.ts` stores aggregate
   UTC-day counts in `localStorage` (`mellon-learning-counts:v1`).
@@ -222,3 +222,27 @@ for conventions.
 
 The [Vite+ SPA evaluation](adr/0001-vite-plus-spa-evaluation.md) explains why
 the maintainers deferred moving the client off Next.js.
+## Optional app analytics
+
+The local Next Node server covers Electron and source installs. Consent is **off** for new and existing users unless they check the disclosed option in onboarding or Settings → Tools & Info. Skipping, completing an exercise and opening Settings do not grant consent. The local API at `/api/telemetry` reads the choice and accepts only a JSON boolean setting named `enabled` on POST. Loopback clients are trusted. Any local process with access to the user's files can change the setting.
+
+`src/lib/telemetry.ts` reads the exact versioned marker in `~/.mellon/telemetry-consent` before each event. These files belong to the OS user, independent of workspace exports and `MELLON_HOME`. The first eligible event exclusively creates `~/.mellon/telemetry-id` with a random UUID v4. Invalid IDs fail closed. Removing that file while stopped rotates the identifier. Multiple workspaces or builds under one home share it. Events are pseudonymous and linkable. Opting out removes the marker and stops new sends. It cannot recall in-flight or stored events. There is no queue, retry, historical upload or per-user profile. CI, tests, production builds, `DO_NOT_TRACK=1` and `MELLON_TELEMETRY_ENABLED=false` suppress sends.
+
+- `app_started` sends event name and ID once per server startup through Node instrumentation, only if consent already exists.
+- `turn_completed` adds agent (agy, claude, codex, opencode, copilot, grok, local, api or other), mode (explain, plan, feynman, quiz, code, crucible or other), status (done, cancelled or error) and duration (under 10 seconds, 10–59 seconds or one minute and up). The broker emits on the first terminal transition only. A restart or network failure can lose events.
+- The three-second POST to `https://ingest.mellonlab.space/v1/events` excludes prompts, answers, code, projects, paths, turn IDs, model names, tool data, raw errors, credentials, local learning counts and performance measurements. No site tracking. Network infrastructure can observe source IP, headers and arrival time. Cloudflare uses IP for a rate limit. The Worker constructs a new PostHog request with the UUID as distinct ID and sets `$process_person_profile=false` and `$geoip_disable=true`. PostHog sees ingestion time and service metadata. Provider retention and infrastructure logging policies still apply.
+
+### Operator setup (separate from the app build)
+
+1. Review the US PostHog endpoint in `worker/index.ts`, confirm project retention and access controls, and use a dedicated project ingestion key. Do not place secrets in source or client environment variables.
+2. In Cloudflare, use an active mellonlab.space zone and reserve ingest.mellonlab.space for the Worker custom domain. Check for conflicting DNS records. Review the two account-unique rate limit namespace IDs in `worker/wrangler.toml`. Limits are approximate per Cloudflare location, 120 requests per IP and 30 per install per minute. The public endpoint cannot authenticate installations. Spoofed events are possible.
+3. After separate deployment approval, from `worker/` use authenticated Wrangler 4, provision `POSTHOG_KEY` with `pnpm dlx wrangler@4 secret put POSTHOG_KEY` and run `pnpm dlx wrangler@4 deploy`. The custom domain provisions DNS and TLS. Keep request logging, body capture and observability off. Missing secrets or bindings fail closed. Verify with a separate staging zone and stub destination before enabling production traffic. Run `pnpm test` locally for stub-only schema and rate limit checks. After `pnpm build`, run `node scripts/verify-analytics.mjs` for three isolated server launches with fetch stubbed.
+4. Only JSON POSTs up to 512 bytes are accepted. The shared schema constructs both allowed shapes explicitly. The Worker does not log or forward request headers or upstream errors.
+
+## Learning surfaces and release checks
+
+The activity disclosure uses Mellon's ThinkingTrace, ToolChips, TaskPlan and live timer. Interaction reference: [beUI Agent Activity](https://github.com/starc007/ui-components/tree/main/components/agents/agent-activity) ([MIT](https://github.com/starc007/ui-components/blob/main/LICENSE)). The turn reducer assigns an ordinal when a thought, tool or plan first appears. Updates retain the ordinal. Old snapshots without ordinals display grouped activity. Onboarding uses a fixed sequence with a progress indicator inspired by [affectUI Progress Tracker](https://www.affectui.com/components/progress-tracker). Both interactions use local components and theme tokens. No paid component source was imported. Quiz feedback compares actual graph transitions. Recall ratings are self-assessments and cannot award transfer mastery.
+
+Reminders require a running workspace, Web Locks, origin storage and OS permission. Timers may be delayed by sleep or browser throttling. Tabs queue for an origin-wide lock and recheck the date before delivery. The first eligible tab with due concepts after the chosen time claims the local date. Counts come from the scoped triage API. Electron uses the existing tray drill and source builds open the dialog. Separate browser profiles, ports or devices have independent reminder settings.
+
+Windows release verification requires a Windows runner with signing secrets WIN_CERTS_PFX and WIN_CERTS_PASSWORD. The manual release workflow's windows and all choices build x64 NSIS and reject missing, empty or invalidly signed Setup executables before upload. The workflow publishes releases, so do not use it for a dry run. On a separate Windows checkout run `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm exec electron-builder --win nsis --x64 --publish never`. Verify signature with `Get-AuthenticodeSignature` on a signed build, install as a standard user, launch the offline lesson, check Micro-Drill, uninstall, and compare the published SHA-256 and provenance before advertising availability.
