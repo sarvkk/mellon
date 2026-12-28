@@ -20,7 +20,10 @@ test("workspace accessibility", async ({ page, request }) => {
       Promise.all(
         document
           .getAnimations()
-          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          // A closed activity disclosure can suspend transitions in its hidden subtree.
+          // Those animations only finish when the disclosure opens.
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity &&
+            !(a.effect as KeyframeEffect | null)?.target?.closest("details:not([open]) > div"))
           .map((a) => a.finished.catch(() => undefined)),
       ),
     );
@@ -99,6 +102,10 @@ test("workspace accessibility", async ({ page, request }) => {
   await prompt.fill("Explain closures");
   await prompt.press("Enter");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
+  await audit();
+  const activity = page.locator("article details").filter({hasText:"Agent activity"});
+  await activity.locator("summary").first().click();
+  await expect(activity).toHaveAttribute("open", "");
   await audit();
   // Leave no unfinished journal entry for the next browser workspace to recover.
   await expect.poll(async () => {
