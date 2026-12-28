@@ -24,6 +24,8 @@ Object.assign(serverEnv, {
   PORT: String(port),
   HOSTNAME: "127.0.0.1",
   NEXT_TELEMETRY_DISABLED: "1",
+  MELLON_TELEMETRY_ENABLED: "false",
+  HOME: runHome,
   OPENCODE_BIN: path.join(root, "scripts", "dev-replay-agent.mjs"),
   CLAUDE_ACP_BIN: path.join(root, "scripts", "dev-replay-agent.mjs"),
   CODEX_ACP_BIN: path.join(root, "scripts", "dev-replay-agent.mjs"),
@@ -46,6 +48,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   use: {
+    launchOptions: process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {},
     baseURL,
     storageState: {
       origins: [],

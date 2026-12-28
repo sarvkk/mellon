@@ -22,7 +22,7 @@ export interface MellonDesktopBridge {
   isDesktop: boolean;
   platform: string;
   customTitlebar?: boolean;
-  notify: (payload: { title: string; body: string }) => Promise<boolean>;
+  notify: (payload: { title: string; body: string; drill?: boolean }) => Promise<boolean>;
   getVersion: () => Promise<string>;
   updaterStatus?: () => Promise<DesktopUpdaterState>;
   checkForUpdater?: () => Promise<DesktopUpdaterState>;

@@ -165,6 +165,7 @@ export interface JsonRpcResponse {
 }
 
 export interface ThinkingStep {
+  activityOrder?: number;
   id: string;
   category: "steps" | "reasoning" | "search" | "coding";
   label: string;
@@ -173,6 +174,7 @@ export interface ThinkingStep {
 }
 
 export interface ToolCallChip {
+  activityOrder?: number;
   id: string;
   tool: string;
   title: string;
@@ -271,6 +273,7 @@ export interface HarnessTurn {
   thinkingSteps: ThinkingStep[];
   toolCalls: ToolCallChip[];
   taskPlan?: {
+    activityOrder?: number;
     title: string;
     steps: StudyPlanStep[];
   };

@@ -1,6 +1,6 @@
 import { initializeTurnJournal, listTurns } from "./acp/turn-broker";
 import { ensureStartupMaintenance, getMellonHome } from "./backup";
-import { getLocalDatabase, UnsupportedDbSchemaError } from "./local-db";
+import { getLocalDatabase, UnsupportedDbSchemaError, type LocalDb } from "./local-db";
 import {
   importLegacyProjectTracks,
   patchWorkspace,
@@ -12,6 +12,19 @@ import {
 } from "./workspace-store";
 
 const LEGACY_IMPORT_KEY = "__mellon_legacy_workspace_import_v1__";
+
+function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
+  initializeTurnJournal(getMellonHome());
+  for (const turn of listTurns()) {
+    if (turn.status === "running") continue;
+    if (remainingTrackIds?.has(turn.trackId)) continue;
+    db.run(
+      `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
+       ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
+      [turn.turnId, turn.lastSeq],
+    );
+  }
+}
 
 async function readyWorkspaceDatabase() {
   const db = await getLocalDatabase();
@@ -45,7 +58,14 @@ export async function saveWorkspaceForClient(
 ): Promise<{ savedAt: string; revision: string }> {
   ensureStartupMaintenance();
   const db = await readyWorkspaceDatabase();
-  return writeWorkspace(db, workspaceInput);
+  const saved = writeWorkspace(db, workspaceInput);
+  if (Array.isArray(workspaceInput.sessions)) {
+    acknowledgeRemovedTurns(
+      db,
+      new Set(workspaceInput.sessions.map((session) => session.id).filter(Boolean)),
+    );
+  }
+  return saved;
 }
 
 export async function patchWorkspaceForClient(
@@ -53,7 +73,14 @@ export async function patchWorkspaceForClient(
 ): Promise<{ savedAt: string; revision: string }> {
   ensureStartupMaintenance();
   const db = await readyWorkspaceDatabase();
-  return patchWorkspace(db, patch);
+  const saved = patchWorkspace(db, patch);
+  if (patch.deleteTrackId) {
+    acknowledgeRemovedTurns(
+      db,
+      new Set(readWorkspace(db).sessions.map((session) => session.id)),
+    );
+  }
+  return saved;
 }
 
 export { UnsupportedDbSchemaError };

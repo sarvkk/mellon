@@ -30,12 +30,14 @@ import {
   createTurn,
   getActiveTurnForTrack,
   getTurn,
+  initializeTurnJournal,
   listTurns,
   resetTurnBrokerForTests,
   setTurnCancelHandler,
   subscribeTurn,
   type TurnEvent,
 } from "@/lib/acp/turn-broker";
+import { listRecoverableTurns, saveWorkspaceForClient } from "@/lib/workspace-service";
 import { WorkerLanePool } from "@/lib/acp/worker-lanes";
 import {
   preprocessStreamingMarkdown,
@@ -494,6 +496,29 @@ test("a SIGKILL after publishing a delta leaves that output recoverable", { time
       assert.deepEqual(events[0].data, { text: "acknowledged delta" });
     } finally {
       processWithTurn.kill("SIGKILL");
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("clearing the workspace does not resurrect completed journal turns", async () => {
+  await withTempEnv(async (dir) => {
+    initializeTurnJournal(dir);
+    const turn = createTurn({
+      turnId: "cleared-turn",
+      trackId: "cleared-track",
+      agentId: "codex",
+      prompt: "Why does a compass point north?",
+    });
+    appendTurnEvent(turn.turnId, "delta", { text: "done" });
+    completeTurn(turn.turnId, "done");
+    await saveWorkspaceForClient({
+      sessions: [{ id: "cleared-track", title: "Why does a compass point north?" }],
+    });
+    await saveWorkspaceForClient({ sessions: [] });
+    try {
+      assert.deepEqual(await listRecoverableTurns({}), []);
+    } finally {
       resetTurnBrokerForTests();
     }
   });

@@ -33,6 +33,7 @@ export function useWorkspaceUiState() {
   const [inspectorOpen, setInspectorOpen] = React.useState(false);
   const [usageOpen, setUsageOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [settingsSection, setSettingsSection] = React.useState<"learner" | "system">("learner");
   const [snoozedOpen, setSnoozedOpen] = React.useState(false);
   const [notesOpen, setNotesOpen] = React.useState(false);
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -105,6 +106,8 @@ export function useWorkspaceUiState() {
     setUsageOpen,
     settingsOpen,
     setSettingsOpen,
+    settingsSection,
+    setSettingsSection,
     snoozedOpen,
     setSnoozedOpen,
     notesOpen,

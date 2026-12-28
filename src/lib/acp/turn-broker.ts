@@ -1,3 +1,4 @@
+import { track } from "../telemetry";
 import crypto from "node:crypto";
 import { TurnJournal } from "./turn-journal";
 import type { AcpAgentId, AcpSessionMode, LearningMode } from "./protocol";
@@ -247,6 +248,7 @@ export function completeTurn(turnId: string, status: Exclude<TurnStatus, "runnin
   if (!turn || turn.status !== "running") return false;
   turn.status = status;
   turn.finishedAtMs = Date.now();
+  track({agent: turn.agentId, mode: turn.learningMode, status: turn.cancelled ? "cancelled" : status, ms: turn.finishedAtMs - turn.createdAtMs});
   getJournal()?.close(turnId);
   const subscribers = Array.from(turn.subscribers);
   turn.subscribers.clear();

@@ -625,7 +625,7 @@ export function PromptBar({
           }
         }}
         className={cn(
-          "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors focus-within:border-line-strong",
+          "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors duration-150 ease-out focus-within:border-line-strong",
           draggingFiles && "border-brand ring-2 ring-brand/30",
         )}
       >
@@ -862,7 +862,7 @@ export function PromptBar({
                   title={`Learning mode: /${learningMode} (click to switch)`}
                   style={{ color: "var(--mode-accent)" }}
                 >
-                  /{learningMode}
+                  <span key={learningMode} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 duration-150 ease-out">/{learningMode}</span>
                 </button>
 
                 <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />

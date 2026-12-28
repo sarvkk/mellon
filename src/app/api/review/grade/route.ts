@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reviewQueue, type FsrsRating } from "@/lib/knowledge-graph";
+import { nextReview, reviewQueue, type FsrsRating } from "@/lib/knowledge-graph";
 import { gradeConceptInStore } from "@/lib/knowledge-graph-store";
 import { parseJsonText, serverError } from "@/lib/wire-server";
 import { reviewGradeRequestSchema } from "@/lib/wire";
@@ -22,13 +22,14 @@ export async function POST(req: NextRequest) {
     if (!result.updatedNode) {
       return NextResponse.json({ error: `Concept "${conceptId}" not found.` }, { status: 404 });
     }
-    const {triage} = reviewQueue(result.graph, projectId);
+    const queue = reviewQueue(result.graph, projectId);
     return NextResponse.json({
       ok: true,
       node: result.updatedNode,
       knockedOutIds: result.knockedOutIds,
       propagatedIds: result.propagatedIds,
-      triage,
+      triage: queue.triage,
+      nextReview: nextReview(queue),
       graph: result.graph,
     });
   } catch (err) {

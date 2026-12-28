@@ -14,6 +14,7 @@ on:
           - linux-mac
           - linux
           - mac
+          - windows
           - all
   # push:
   #   branches: [main]
@@ -93,6 +94,9 @@ jobs:
           case "$PLATFORMS" in
             all)
               echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"},{"os":"macos-latest","platform":"mac","builder_args":"--mac"},{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            windows)
+              echo 'targets={"include":[{"os":"windows-latest","platform":"win","builder_args":"--win"}]}' >> "$GITHUB_OUTPUT"
               ;;
             linux)
               echo 'targets={"include":[{"os":"ubuntu-latest","platform":"linux","builder_args":"--linux"}]}' >> "$GITHUB_OUTPUT"
@@ -185,11 +189,22 @@ jobs:
 
       - name: Package signed Windows installer
         if: matrix.platform == 'win'
-        run: pnpm exec electron-builder --win --publish never -c.forceCodeSigning=true
+        run: pnpm exec electron-builder --win nsis --x64 --publish never -c.forceCodeSigning=true
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           CSC_LINK: ${{ secrets.WIN_CERTS_PFX }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CERTS_PASSWORD }}
+
+      - name: Verify Windows installer before upload
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-Item "release/Mellon-Setup-$version-x64.exe" -ErrorAction Stop
+          if ($installer.Length -eq 0 -or (Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') {
+            throw 'Missing or invalid installer signature'
+          }
+          Get-FileHash $installer.FullName -Algorithm SHA256
 
       - name: Upload installers
         uses: actions/upload-artifact@v4
