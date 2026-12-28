@@ -51,14 +51,12 @@ export function disabled(env: NodeJS.ProcessEnv) {
 
 function installation() {
   const path = file("telemetry-id");
-  if (existsSync(path)) {
-    const id = readFileSync(path, "utf8");
-    return uuid.test(id) ? id : null;
-  }
-  try {
-    writeFileSync(path, randomUUID(), { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  if (!existsSync(path)) {
+    try {
+      writeFileSync(path, randomUUID(), { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
   const id = readFileSync(path, "utf8");
   return uuid.test(id) ? id : null;

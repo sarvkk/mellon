@@ -280,14 +280,21 @@ export function buildScarTissueCardSvg(
 }
 
 // Deliberately takes no track, code, test output or learner input.
-export function labShare() {
+export function labShare(failures = 0, checks = 0) {
   const title = "I passed a Mellon lab";
   const link = "https://mellonlab.space";
   return {
     text: title + " · " + link,
     svg: buildScarTissueCardSvg({
       title, subtitle: link, dateLabel: "", mode: "crucible", omittedCount:0,
-      generations:[{generation:"Lab",attempt:"Run tests",verdict:"survived",detail:"All checks passed"}],
+      generations: [
+        ...(failures > 0 ? [{
+          generation: "↻", attempt: "Revise and retry", verdict: "killed" as const,
+          detail: failures + (failures === 1 ? " failed attempt" : " failed attempts"),
+        }] : []),
+        {generation: "✓", attempt: "Run tests", verdict: "survived",
+          detail: checks ? checks + (checks === 1 ? " check passed" : " checks passed") : "All checks passed"},
+      ],
       concepts:[], canonSummary:"",
     }),
   };

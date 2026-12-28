@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, ChevronDown, ChevronUp, Copy, GitFork, Paperclip, RotateCcw, Undo2 } from "lucide-react";
+import { reviewQueue, nextReview } from "@/lib/knowledge-graph";
 import { toast } from "sonner";
 import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
@@ -11,10 +12,9 @@ import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
 import { LoadingState } from "@/components/beautiful-ui/LoadingState";
 import { PermissionApprovalCard } from "@/components/beautiful-ui/ApprovalCard";
+import { QuizChoices } from "@/components/beautiful-ui/QuizChoices";
+import { ActivityTimeline } from "@/components/beautiful-ui/ActivityTimeline";
 import { StreamingAnswer } from "@/components/beautiful-ui/StreamingAnswer";
-import { TaskPlan } from "@/components/beautiful-ui/TaskPlan";
-import { ThinkingTrace } from "@/components/beautiful-ui/ThinkingTrace";
-import { ToolChips } from "@/components/beautiful-ui/ToolChips";
 import type { RuntimePermissionRequest } from "@/lib/client-runtime/types";
 import { LabTurnContext } from "@/components/beautiful-ui/InteractiveLabBlock";
 import type { WorkspaceShellContext } from "./workspace-types";
@@ -260,8 +260,8 @@ const TurnItem = React.memo(function TurnItem({
           {hasActivity && (
             <details className="min-w-0 space-y-2 text-sm" open={planNeedsApproval || undefined}>
               <summary className="cursor-pointer rounded text-xs text-dim focus-visible:outline-brand">
-                <span className="inline-flex max-w-[90%] items-center gap-2 align-middle">
-                  <span className="truncate">{turn.isStreaming ? currentStep : "Agent activity"}</span>
+                <span className="inline-flex w-[94%] items-center gap-2 align-middle">
+                  <span className="min-w-0 flex-1 truncate">{turn.isStreaming ? currentStep : "Agent activity"}</span>
                   {toolFailed && <span className="shrink-0 text-danger">Tool failed</span>}
                   {turn.taskPlan && <span className="shrink-0">Plan</span>}
                   {turn.isStreaming ?
@@ -269,17 +269,7 @@ const TurnItem = React.memo(function TurnItem({
                     <span className="shrink-0 tabular-nums">{formatTurnDuration(turn.elapsedSeconds)}</span>}
                 </span>
               </summary>
-              <div className="space-y-3 border-l border-line pl-3">
-                <ThinkingTrace steps={turn.thinkingSteps} isStreaming={turn.isStreaming} />
-                <ToolChips tools={turn.toolCalls} isStreaming={turn.isStreaming} />
-                {turn.taskPlan && (
-                  <TaskPlan
-                    title={turn.taskPlan.title}
-                    initialSteps={turn.taskPlan.steps}
-                    onRunApprovedStep={onRunApprovedStep}
-                  />
-                )}
-              </div>
+              <ActivityTimeline turn={turn} onRunApprovedStep={onRunApprovedStep} />
             </details>
           )}
 
@@ -337,6 +327,11 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
     turns,
     turnsVirtualizer,
   } = ctx;
+
+  const forecast = React.useMemo(() => {
+    if (isStreaming || !ctx.activeSessionId) return;
+    return nextReview(reviewQueue(ctx.knowledgeGraph, ctx.activeProject?.id, ctx.activeSessionId));
+  }, [ctx.knowledgeGraph, ctx.activeSessionId, ctx.activeProject?.id, isStreaming]);
 
   const activeModelLabel = formatModelLabel(
     agentId,
@@ -419,6 +414,14 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
                 onRunApprovedStep={handleRunApprovedStep}
                 onFollowUp={handleFollowUp}
               />
+              {turnIndex === turns.length - 1 && !isStreaming && !turn.isStreaming && turn.learningMode === "quiz" && (
+                <QuizChoices markdown={turn.answerMarkdown} onAnswer={handleRetry} />
+              )}
+              {turnIndex === turns.length - 1 && forecast && (
+                <p className="px-3 py-2 text-xs text-dim [overflow-wrap:anywhere]">
+                  Next review · <strong className="text-ink">{forecast.label}</strong> · {forecast.dueAt ? new Date(forecast.dueAt).toLocaleString() : "Due now"}
+                </p>
+              )}
             </LabTurnContext.Provider>
           </div>
         );

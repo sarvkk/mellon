@@ -28,15 +28,17 @@ export function useDesktopNotifications({
   const seenPermissionsRef = React.useRef<Set<string>>(new Set());
   React.useEffect(() => {
     if (!ready || !navigator.locks) return;
-    let active = true;
-    const tick = () =>
+    const controller = new AbortController();
+    let pending = false;
+    const tick = () => {
+      if (pending || controller.signal.aborted) return;
+      pending = true;
       void navigator.locks
-        .request("mellon-review", { ifAvailable: true }, (lock) => {
-          if (!lock) return;
+        .request("mellon-review", { signal: controller.signal }, () => {
           return remind(
             localStorage,
             project,
-            () => active && areDesktopNotificationsEnabled(),
+            () => !controller.signal.aborted && areDesktopNotificationsEnabled(),
             (count) =>
               sendDesktopNotification(
                 count + (count === 1 ? " concept due" : " concepts due"),
@@ -45,13 +47,17 @@ export function useDesktopNotifications({
               ),
           );
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          pending = false;
+        });
+    };
     const show = () => open(true);
     window.addEventListener("mellon:open-review", show);
     tick();
     const timer = window.setInterval(tick, 60000);
     return () => {
-      active = false;
+      controller.abort();
       window.clearInterval(timer);
       window.removeEventListener("mellon:open-review", show);
     };

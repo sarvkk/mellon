@@ -267,7 +267,6 @@ export function MicroDrillSurface({
       const mod = event.metaKey || event.ctrlKey;
       const editable = isEditableElement(event.target);
 
-      if (editable) return;
       if (nativeWindow && event.key === "Escape") {
         event.preventDefault();
         window.close();
@@ -295,7 +294,7 @@ export function MicroDrillSurface({
         return;
       }
 
-      if (mod) return;
+      if (mod || editable) return;
       if (!revealed) {
         if (event.key === "Enter") {
           event.preventDefault();

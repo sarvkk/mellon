@@ -1,3 +1,5 @@
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import * as React from "react";
 import { reminderKey } from "@/lib/reminder";
 import { toast } from "sonner";
@@ -29,18 +31,17 @@ export function Reminder({ enabled }: { enabled: boolean }) {
   return (
     <section className="space-y-2 text-sm">
       <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={!!time}
           disabled={!enabled && !time}
-          onChange={(e) => void change(e.target.checked ? "09:00" : "")}
+          onCheckedChange={(checked) => void change(checked ? "09:00" : "")}
         />
         Remind me when concepts are due
       </label>
       {time && (
         <label>
           Daily at{" "}
-          <input
+          <Input
             className="rounded border border-line p-1"
             type="time"
             value={time}

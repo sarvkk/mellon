@@ -48,6 +48,7 @@ function sleep(ms) {
 
 function buildReplayChunks(promptText) {
   const lower = promptText.toLowerCase();
+  if (lower.includes("numbered-choice-fixture")) return ["Pick one.\n\nChoices:\n1. Left\n2. Right"];
   if (
     lower.includes("/quiz") ||
     lower.includes("active-recall & transfer drill") ||

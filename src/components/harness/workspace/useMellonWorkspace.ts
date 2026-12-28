@@ -334,6 +334,7 @@ export function useMellonWorkspace() {
   }
   if (derived.activeModel) recipient += " (" + derived.activeModel + ")";
   const modalContext = {
+    returning: ws.serverHydrated && workspace.profileLoaded && (rs.sessions.length > 0 || workspace.learnerProfile.onboardingCompleted || resume.hasMaterial),
     weeklyOpen, setWeeklyOpen, weeklyBusy: derived.isStreaming,
     weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
     recipient,
@@ -431,6 +432,7 @@ export function useMellonWorkspace() {
   };
 
   const shellContext = {
+    knowledgeGraph: workspace.knowledgeGraph,
     setWeeklyOpen,
     recipient,
     continuation: ws.serverHydrated && !ui.readerOpen ? resume.continuation : null,

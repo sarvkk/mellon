@@ -232,6 +232,7 @@ test("repeated quiz evidence cannot schedule a second repetition", () => {
     nowMs: 20000,
   });
   assert.deepEqual(replay.nodes, first.nodes);
+  assert.deepEqual(feedbackEvents(replay, "q", first), []);
 });
 
 test("lab share has a fixed public payload and Windows releases verify before upload", () => {
@@ -248,7 +249,7 @@ test("lab share has a fixed public payload and Windows releases verify before up
   );
 });
 
-import { evidenceChange } from "../src/lib/learning-insights";
+import { promotions, feedbackEvents } from "../src/lib/learning-insights";
 
 test("progress feedback requires a new quiz outcome and actual state change", () => {
   const payload = {
@@ -270,10 +271,10 @@ test("progress feedback requires a new quiz outcome and actual state change", ()
     { ...meta, turnId: "b" },
   );
   assert.match(
-    evidenceChange(introduced, practiced, "b") || "",
-    /introduced → practiced/,
+    JSON.stringify(promotions(introduced, practiced, "b")),
+    /"from":"introduced".*"to":"practiced"/,
   );
-  assert.equal(evidenceChange(practiced, practiced, "b"), undefined);
+  assert.equal(promotions(practiced, practiced, "b").length, 0);
   const mastered = mergeConceptsIntoGraph(
     practiced,
     {
@@ -285,8 +286,45 @@ test("progress feedback requires a new quiz outcome and actual state change", ()
     { ...meta, turnId: "c" },
   );
   assert.match(
-    evidenceChange(practiced, mastered, "c") || "",
-    /practiced → mastered/,
+    JSON.stringify(promotions(practiced, mastered, "c")),
+    /"from":"practiced".*"to":"mastered"/,
   );
-  assert.equal(evidenceChange(practiced, mastered, "b"), undefined);
+  assert.equal(promotions(practiced, mastered, "b").length, 0);
+});
+
+import { quizChoices } from "../src/lib/quiz-choices";
+import { reduceTurnEvent, resetTurnForReplay, trimTurnForPersistence } from "../src/lib/client-runtime/reconcile";
+import type { HarnessTurn } from "../src/lib/acp/protocol";
+
+test("explicit quiz choices only, ignoring hidden evidence and malformed lists", () => {
+  assert.deepEqual(quizChoices("Q?\nChoices:\n1. Left\n2. Right\n<mellon-concepts>{}</mellon-concepts>"), [1,2]);
+  assert.deepEqual(quizChoices("Explanation\n1. left\n2. right"), []);
+  assert.deepEqual(quizChoices("Choices:\n1. left\n3. right"), []);
+});
+
+test("activity preserves interleaving, first appearance, updates and replay", () => {
+  let turn = resetTurnForReplay({} as HarnessTurn);
+  for (const [event, data] of [
+    ["tool", {id:"a", status:"running"}], ["thinking", {id:"b", label:"first"}],
+    ["plan", {steps:[]}], ["tool", {id:"a", status:"done"}],
+    ["thinking", {id:"b", label:" second"}], ["plan", {steps:[], title:"updated"}],
+  ] as const) turn = reduceTurnEvent(turn,event,data,"codex").turn;
+  const saved = trimTurnForPersistence(turn);
+  assert.deepEqual([saved.toolCalls[0].activityOrder, saved.thinkingSteps[0].activityOrder, saved.taskPlan?.activityOrder], [0,1,2]);
+  assert.equal(saved.thinkingSteps[0].label, "first second");
+  assert.equal(saved.taskPlan?.title, "updated");
+  assert.equal(resetTurnForReplay(saved).taskPlan, undefined);
+});
+
+test("direct transfer and gap recovery receive feedback without re-counting evidence", () => {
+  const meta = {trackId:"track", mode:"quiz" as const};
+  for (const mastery of ["introduced","gap"] as const) {
+    const before = mergeConceptsIntoGraph(EMPTY_KNOWLEDGE_GRAPH, {concepts:[{label:"Lookup", mastery}],edges:[]}, {...meta,turnId:"first"});
+    const after = mergeConceptsIntoGraph(before, {concepts:[{label:"Lookup", outcome: mastery === "gap" ? "recalled" : "transferred", evidence:"reason"}],edges:[]}, {...meta,turnId:"second"});
+    const [move] = promotions(before, after, "second");
+    assert.equal(move.from, mastery);
+    assert.equal(move.to, mastery === "gap" ? "practiced" : "mastered");
+    assert.ok(move.review);
+    assert.deepEqual(feedbackEvents(after, "second", after), []);
+  }
 });

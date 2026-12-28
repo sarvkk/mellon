@@ -16,6 +16,8 @@ type Attempt =
 export function OfflineExercise({ onClose, firstRun }: { onClose: () => void; firstRun?:boolean }) {
   const [attempt, setAttempt] = React.useState<Attempt>({ step: "predict" });
   const [explanation, setExplanation] = React.useState("");
+  const steps = ["Predict", "Explain", "Apply", "Reflect"];
+  const current = {predict: 0, explain: 1, apply: 2, feedback: 3}[attempt.step];
   const heading = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => {
     if (attempt.step !== "predict") heading.current?.focus();
@@ -24,6 +26,18 @@ export function OfflineExercise({ onClose, firstRun }: { onClose: () => void; fi
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <ol aria-label="Exercise progress" className="flex gap-2 pr-6 text-xs">
+          {steps.map((label, index) => (
+            <li key={label} aria-current={index === current ? "step" : undefined}
+              className="flex-1 text-dim aria-[current=step]:font-semibold aria-[current=step]:text-ink">
+              <div className="mb-1 h-1 overflow-hidden rounded-full bg-panel-2">
+                <div className="h-full origin-left bg-brand transition-transform duration-200 ease-out motion-reduce:transition-none"
+                  style={{transform: index <= current ? "scaleX(1)" : "scaleX(0)"}} />
+              </div>
+              {label}
+            </li>
+          ))}
+        </ol>
         <DialogHeader className="pr-5">
           <DialogTitle ref={heading} tabIndex={-1} className="outline-none">
             {attempt.step === "predict" && "Will the lookup find B?"}
@@ -72,6 +86,7 @@ export function OfflineExercise({ onClose, firstRun }: { onClose: () => void; fi
               : "Stopping at slot 3 hides C too. Revisit which gaps are safe places to stop."}</p>
             <blockquote className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-panel-2 p-3 text-sm [overflow-wrap:anywhere]">{explanation}</blockquote>
             <p className="text-sm text-dim">Compare your explanation with this rule. Mark the slot as deleted so searches continue past it. A never-used slot still ends the search.</p>
+            <Button variant="outline" onClick={() => { setExplanation(""); setAttempt({step: "predict"}); }}>Try again</Button>
             <Button variant="accent" onClick={onClose}>Back to studying</Button>
           </>
         )}

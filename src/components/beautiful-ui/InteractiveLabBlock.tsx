@@ -698,7 +698,7 @@ function LabSession({ spec, projectPath, draftKey, onSendToTutor }: LabProps & {
             </div>
           )}
 
-          {allPassed && <ShareLab />}
+          {allPassed && <ShareLab failures={failedAttempts} checks={passedCount} />}
           {!allPassed && failedAttempts > 0 && (
             <div className="rounded-lg border border-line bg-canvas/80 px-2.5 py-2">
               {!hintState.unlocked ? (

@@ -10,6 +10,7 @@ import {ErrorBoundary} from "@/components/harness/ErrorBoundary";
 import {WorkspaceFeed} from "@/components/harness/workspace/WorkspaceFeed";
 import {WorkspaceHeader} from "@/components/harness/workspace/WorkspaceHeader";
 import {WorkspaceModals} from "@/components/harness/workspace/WorkspaceModals";
+import {AnalyticsNotice} from "@/components/harness/AnalyticsConsent";
 import {WorkspaceSidebar} from "@/components/harness/workspace/WorkspaceSidebar";
 import {useMellonWorkspace} from "@/components/harness/workspace/useMellonWorkspace";
 import {cn} from "@/lib/utils";
@@ -70,6 +71,7 @@ export default function MellonPage() {
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
           <WorkspaceHeader ctx={ws.shellContext} />
+          <AnalyticsNotice returning={Boolean(ws.modalContext.returning)} />
           {failedScope && (
             <div role="alert" className="flex flex-wrap items-center gap-2 bg-panel px-4 py-2 text-sm">
               <span className="min-w-0 flex-auto break-words">{ws.saveErrors[failedScope]}</span>

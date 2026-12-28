@@ -591,6 +591,18 @@ export function reviewQueue(graph: KnowledgeGraphData, projectId?: string, track
   return { scoped, due: getDueConcepts(scoped, nowMs), triage: getGraphTriagePlan(scoped, {nowMs, maxTargets}) };
 }
 
+export function nextReview({triage, scoped}: ReturnType<typeof reviewQueue>) {
+  if (triage.targets[0]) return {label: triage.targets[0].label, dueAt: null};
+  let next: {label: string; dueAt: string} | undefined;
+  for (const node of scoped.nodes) {
+    const dueAt = node.fsrs?.dueAt;
+    if (dueAt && Number.isFinite(Date.parse(dueAt)) && (!next || Date.parse(dueAt) < Date.parse(next.dueAt))) {
+      next = {label: node.label, dueAt};
+    }
+  }
+  return next;
+}
+
 export function evidenceLabel(evidence: ConceptEvidence) {
   if (evidence.turnId.startsWith("review-")) return evidence.outcome === "gap" ? "Self-rated gap" : "Self-rated recall";
   if (evidence.outcome === "transferred") return "Applied in a new example";
