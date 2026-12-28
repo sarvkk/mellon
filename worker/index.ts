@@ -39,7 +39,10 @@ export default {
         return reply(415);
       if (Number(request.headers.get("content-length")) > 512)
         return reply(413);
-      if (!env.POSTHOG_KEY) return reply(503);
+      if (!env.POSTHOG_KEY) {
+        console.error("POSTHOG_KEY is not configured");
+        return reply(503);
+      }
       if (
         !(
           await env.BY_IP.limit({
@@ -69,7 +72,8 @@ export default {
         }),
       });
       return reply(response.ok ? 204 : 502);
-    } catch {
+    } catch (error) {
+      console.error("ingest request failed", error);
       return reply(503);
     }
   },
