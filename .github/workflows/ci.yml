@@ -105,6 +105,9 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+      - name: Verify startup consent with intercepted fetch
+        run: node scripts/verify-analytics.mjs
+
       - name: Archive standalone bundle (preserving pnpm symlinks)
         run: tar -cf next-standalone-linux.tar -C .next standalone
 

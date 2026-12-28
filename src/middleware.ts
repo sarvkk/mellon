@@ -27,6 +27,10 @@ export function middleware(req: NextRequest) {
   const loopback = isLoopbackHostname(hostname);
   const configuredToken = getConfiguredSessionToken();
 
+  if (!loopback && req.nextUrl.pathname === "/api/telemetry" && req.method !== "GET") {
+    return NextResponse.json({error:"Change analytics on the local device."}, {status:403});
+  }
+
   // Pairing bootstrap: visiting /?token=<session-token> stores an httpOnly
   // cookie and redirects to the clean URL. API requests require the cookie
   // (or x-mellon-token / Authorization: Bearer header).

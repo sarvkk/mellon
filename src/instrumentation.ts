@@ -17,6 +17,7 @@ export async function register() {
     const PREWARM_KEY = "__mellon_boot_prewarm_started_v1__";
     if (!g[PREWARM_KEY] && process.env.NEXT_PHASE !== "phase-production-build") {
       g[PREWARM_KEY] = true;
+      (await import("./lib/telemetry")).track();
       setImmediate(() => {
         void (async () => {
           try {
