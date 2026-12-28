@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.7.0](https://github.com/sarvkk/mellon/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+### Features
+
+- First launch opens a skippable offline hash-table prediction before provider setup, with onboarding progress and no credentials required for the exercise.
+- Added local review reminders in **Settings → Tools & Info**: at the chosen local time, the running app checks the active project's review queue and offers a Micro-Drill once per local day when concepts are due.
+- Connected **Review** to Settings and the returning-user analytics notice, and added next-review feedback at the end of a response plus animated mastery progress.
+- Added safe Scar-Tissue lab sharing with a preview of failed attempts, passing checks, and a Mellon link; native share can include a PNG, while code, lab names, and test output stay private.
+
+### Learning Experience
+
+- Multiple-choice quizzes support number-key option focus and Enter to confirm; after revealing a recall answer, press 1–4 to focus a rating and Enter to save it.
+- **Agent activity** now consolidates reasoning, tools, and plans in order of first appearance, using the existing activity timeline disclosure.
+- Deduplicated learning evidence, fixed mastery promotions and quiz replay counts, and kept activity chronological.
+
+### Privacy
+
+- App analytics are off by default for new and existing users. Opting in via first launch or **Settings → Tools & Info** allows a random installation UUID, app starts, and completed-turn metadata (agent category, study mode, outcome, duration bucket) to be sent via `ingest.mellonlab.space` to PostHog.
+- Added server-side event allowlist validation, consent-file gating, and a Cloudflare Worker with rate limits. No prompts, answers, code, project identifiers, credentials, local learning counts, or performance traces are sent. Disable at any time, or set `DO_NOT_TRACK=1` or `MELLON_TELEMETRY_ENABLED=false`.
+- Added `scripts/verify-analytics.mjs` for isolated startup consent checks with intercepted fetch.
+
+### Reliability & Release
+
+- Fixed reminder lock queuing, Electron capture shortcuts, mode transitions, and cleared workspaces restoring completed turns.
+- Added end-to-end coverage for the collapsed and expanded activity timeline, onboarding, settings disclosure, and analytics notice.
+- The release workflow now offers a Windows-only target and verifies the x64 NSIS installer is non-empty and Authenticode-valid before upload.
+
 ## [0.6.0](https://github.com/sarvkk/mellon/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 ### Features
