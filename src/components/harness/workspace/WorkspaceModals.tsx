@@ -544,6 +544,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onReplayWalkthrough={() => setOnboardingOpen(true)}
           onOpenUsage={() => setUsageOpen(true)}
           onOpenInspector={() => setInspectorOpen(true)}
+          initialSection={ctx.settingsSection}
         />
       )}
 

@@ -335,6 +335,11 @@ export function useMellonWorkspace() {
   if (derived.activeModel) recipient += " (" + derived.activeModel + ")";
   const modalContext = {
     returning: ws.serverHydrated && workspace.profileLoaded && (rs.sessions.length > 0 || workspace.learnerProfile.onboardingCompleted || resume.hasMaterial),
+    settingsSection: ui.settingsSection,
+    openAnalyticsSettings: () => {
+      ui.setSettingsSection("system");
+      ui.setSettingsOpen(true);
+    },
     weeklyOpen, setWeeklyOpen, weeklyBusy: derived.isStreaming,
     weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
     recipient,
@@ -418,7 +423,10 @@ export function useMellonWorkspace() {
     setRevertTarget: ui.setRevertTarget,
     setSelectedEfforts: rs.setSelectedEfforts,
     setSelectedModels: rs.setSelectedModels,
-    setSettingsOpen: ui.setSettingsOpen,
+    setSettingsOpen: (open: boolean) => {
+      if (!open) ui.setSettingsSection("learner");
+      ui.setSettingsOpen(open);
+    },
     setSetupOpen: ui.setSetupOpen,
     setShowCalibration: rs.setShowCalibration,
     setSnoozedOpen: ui.setSnoozedOpen,
@@ -554,6 +562,7 @@ export function useMellonWorkspace() {
     },
     onOpenSettings: () => {
       closeMobileSidebar();
+      ui.setSettingsSection("learner");
       ui.setSettingsOpen(true);
     },
     onOpenKnowledgeGraph: () => {
@@ -628,6 +637,7 @@ export function useMellonWorkspace() {
     onCopyCommand: actions.copyCommand,
     onOpenSettings: () => {
       closeMobileSidebar();
+      ui.setSettingsSection("learner");
       ui.setSettingsOpen(true);
     },
     onSelectModelForAgent: (targetAgent, nextModel) =>

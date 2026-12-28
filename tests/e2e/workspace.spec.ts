@@ -518,8 +518,10 @@ test("returning users can choose analytics only after disclosure in settings", a
     return route.fulfill({json:{enabled:changes.at(-1) ?? false,disabled:false}});
   });
   await page.goto("/");
-  await expect(page.getByRole("status").filter({hasText:"App analytics are optional"})).toBeVisible();
-  await page.getByRole("button",{name:"Dismiss"}).click();
+  await expect(page.getByRole("status", {name:"App analytics notice"})).toBeVisible();
+  await page.getByRole("button",{name:"Review"}).click();
+  await expect(page.getByRole("checkbox",{name:"Share app analytics"})).toBeVisible();
+  await page.keyboard.press("Escape");
   await expectComposer(page);
   await page.getByRole("button",{name:"Open settings"}).click();
   await page.getByRole("button",{name:"Tools & Info"}).click();
