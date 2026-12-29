@@ -46,6 +46,21 @@ function listTrackSessionIds(db: LocalDb): string[] {
   }
 }
 
+function readTurnReceipts(db: LocalDb, turnIds: string[]): Map<string, number> {
+  const receipts = new Map<string, number>();
+  for (let i = 0; i < turnIds.length; i += RECEIPT_QUERY_CHUNK_SIZE) {
+    const chunk = turnIds.slice(i, i + RECEIPT_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    for (const { turn_id, end_seq } of db.all<{ turn_id: string; end_seq: number }>(
+      `SELECT turn_id, end_seq FROM turn_receipts WHERE turn_id IN (${placeholders})`,
+      chunk,
+    )) {
+      receipts.set(turn_id, end_seq);
+    }
+  }
+  return receipts;
+}
+
 function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
   initializeTurnJournal(getMellonHome());
   const pending: Array<[string, number]> = [];
@@ -55,8 +70,17 @@ function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
     pending.push([turn.turnId, turn.lastSeq]);
   }
   if (!pending.length) return;
+  const existing = readTurnReceipts(
+    db,
+    pending.map(([turnId]) => turnId),
+  );
+  const toWrite = pending.filter(([turnId, lastSeq]) => {
+    const endSeq = existing.get(turnId);
+    return endSeq === undefined || endSeq < lastSeq;
+  });
+  if (!toWrite.length) return;
   db.transaction(() => {
-    for (const [turnId, lastSeq] of pending) {
+    for (const [turnId, lastSeq] of toWrite) {
       db.run(
         `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
          ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
@@ -132,17 +156,7 @@ export async function listRecoverableTurns(options: { trackId?: string; activeOn
   }
   if (!turnIds.length) return turns;
   const db = await getLocalDatabase();
-  const receipts = new Map<string, number>();
-  for (let i = 0; i < turnIds.length; i += RECEIPT_QUERY_CHUNK_SIZE) {
-    const chunk = turnIds.slice(i, i + RECEIPT_QUERY_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    for (const { turn_id, end_seq } of db.all<{ turn_id: string; end_seq: number }>(
-      `SELECT turn_id, end_seq FROM turn_receipts WHERE turn_id IN (${placeholders})`,
-      chunk,
-    )) {
-      receipts.set(turn_id, end_seq);
-    }
-  }
+  const receipts = readTurnReceipts(db, turnIds);
   return turns.filter((turn) => turn.status === "running" ||
     (receipts.get(turn.turnId) ?? 0) < turn.lastSeq);
 }
