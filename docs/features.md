@@ -4,8 +4,13 @@
 
 Mellon opens with an editable prompt. Pick an example to fill it in, or
 choose **Try an offline exercise** to study without an agent. **Take a tour**
-opens optional setup for your study mode, agent, appearance, and analytics.
-You can skip setup or start the walkthrough at the end.
+opens `OnboardingModal`, an optional 4-step setup (starting study mode,
+detected default agent, light/dark/system theme mode and preset preview, and
+optional analytics consent). Press `Ctrl/Cmd + Enter` to advance, skip setup
+at any time, or choose **Take tour** at the end to start `WorkspaceTour` — a
+non-modal 3-step anchored popover pointing at the prompt box, model picker,
+and **New track** button. The tour pauses while the model picker is open and
+closes on `Esc` or **Close tour**.
 
 Returning learners can resume a track or review due questions below the
 composer. Open **Focus topics** in the sidebar to start a new track from a
@@ -61,6 +66,22 @@ You can retry a completed turn with the selected runtime and model. To try a
 different approach and keep the original conversation, fork the track from
 an earlier turn.
 
+### Editable track roadmaps
+
+For multi-step study goals, `TrackRoadmap` renders a collapsible inline
+roadmap inside the track showing progress (`done / total`), the current step,
+upcoming steps, and optional detours. Select **Edit roadmap** (disabled while
+streaming) to open `RoadmapEditor`, where you can update the goal, mark a step
+as current (earlier steps count as complete), add/remove/reorder steps, move
+steps to optional with **Skip** / **Restore**, or select **Complete current**.
+
+Edits are saved on the turn as `roadmapOverride` (`src/lib/roadmap.ts`), so
+they persist across reloads, forks, and provider switches. Subsequent tutor
+turns advance the roadmap at most one step per `"roadmap":"advance"` update
+(ignoring updates marked with a `gap` outcome). When no learner edit exists,
+Mellon moves matching legacy spaced-review lists out of core steps into
+optional study.
+
 If saving a workspace, draft, or preference change fails, Mellon shows a
 recovery banner with **Copy unsaved work**, **Download unsaved work**, and
 **Retry save**.
@@ -102,6 +123,14 @@ Calibration** (`GET /api/calibration`), tracking your Brier-derived calibration
 score, overconfidence rate across confidence buckets (`Guess`, `Shaky`, `Solid`,
 `Bet money`), and ranked high-confidence misses so drills target illusions of
 competence first.
+
+### Evidence-based assessment recovery
+
+When loading the study graph, `recoverAssessments`
+(`src/lib/recover-assessments.ts`) repairs unassessed evidence entries in place
+from saved turn history when a matching hidden `"outcome"` concept block exists
+on an inherited or first turn. It never creates new nodes, restores deleted
+work, or awards historical mastery from retrospective tutor assertions.
 
 ## Real-Repo Flight Simulator
 
@@ -192,6 +221,19 @@ popover window (`/micro-drill`) backed by pre-baked SQLite recall prompts:
 - **`Cmd/Ctrl+Shift+M`** (global in Electron, or in-app): opens a 60-second
   active-recall drill with confidence calibration before reveal, FSRS rating,
   and FIRe feedback.
+  - **Code / Prose editor mode:** `MicroDrillSurface` auto-selects **Code**
+    mode for implementation prompts (`isImplementationPrompt` in
+    `src/lib/drill-mode.ts`) and **Prose** mode otherwise; switch anytime with
+    the **Answer format** toggle. Code mode uses a monospace editor with
+    spellcheck and autocorrect disabled, `Tab` / `Shift+Tab` 2-space
+    indent/outdent (preserving selected lines), `Ctrl+M` to focus the active
+    **Answer format** toggle, and `Cmd/Ctrl+Enter` to reveal. Prose mode
+    reveals on `Enter` and inserts a newline on `Shift+Enter`.
+  - **Hint toggle:** prompts with a hint show an expandable **Hint** /
+    **Hide hint** toggle above the editor.
+  - **Workspace handoff:** click **Open in `/code`** / **Deep quiz** (or press
+    `Cmd/Ctrl+O`) to continue in `/code` for implementation prompts or `/quiz`
+    for other recall prompts.
 - **`Cmd/Ctrl+Shift+C`**: captures clipboard text via Electron IPC
   (`mellon:take-clip`, never placed in URLs) into the SQLite Quick Capture
   inbox (`/api/captures`) so confusing errors or snippets can be studied later.

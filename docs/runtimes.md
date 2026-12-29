@@ -6,10 +6,14 @@ subagent and background-shell lifecycle events.
 
 ## ACP Runtimes
 
-Mellon reuses each track's ACP session across turns. The picker uses live
-options from a matching agent and project when available. Otherwise, it
-requests `/api/acp/models` for that directory. The first prompt can reuse
-the session that supplied the model, mode, and reasoning effort options.
+Mellon reuses each track's ACP session across turns. The persistent pool
+(`src/lib/acp/acp-runtime.ts`) multiplexes runtimes by `[agentId, lane, cwd]`,
+so tracks sharing the same agent, lane, and directory share one warm process
+via per-track `sessionId` mappings. Cap total pooled processes with
+`MELLON_ACP_POOL_MAX` (default `6`). The picker uses live options from a
+matching agent and project when available. Otherwise, it requests
+`/api/acp/models` for that directory. The first prompt can reuse the session
+that supplied the model, mode, and reasoning effort options.
 
 On Windows, you can specify a command such as `codex-acp.exe` or a quoted
 directory on `PATH`. For commands without an extension, Mellon checks
@@ -27,6 +31,45 @@ extensions in `PATHEXT` order.
 On Linux, use `npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp`.
 Mellon finds the adapter in `~/.local/bin`. Add that directory to your shell's
 `PATH` if you also want to run `codex-acp` from a terminal.
+
+### Study vs. Code Lanes
+
+`runtimeLane()` (`src/lib/acp/study-lane.ts`) isolates non-code tutoring turns
+into a `study` lane rooted at `~/.mellon/study-cwd` when no project,
+`accept-edits` mode, or tutor notes are active and `cwd` is unset or matches
+`process.cwd()`, `ACP_DEFAULT_CWD`, or the study directory. All other turns use
+the `code` lane. Set `MELLON_ACP_DISABLE_STUDY_LANE=1` to disable lane
+separation.
+
+- In the `study` lane, Codex runs under an isolated `CODEX_HOME`/`HOME`
+  (`~/.mellon/agent-homes/codex-study`, symlinking `auth.json`) with a
+  read-only sandbox, `approval_policy = "never"`, shell/web/plugin/agent
+  features disabled, and a sanitized `study-models.json` catalog whenever
+  models require `code_mode_only` or `apply_patch_tool_type` (read from
+  `models_cache.json` or `codex debug models --bundled`).
+- In the `study` lane, Antigravity passes
+  `--include-default-customizations=false --disable-telemetry`.
+
+### Direct Codex `app-server` Runtime
+
+`getCodexRuntime()` (`src/lib/acp/codex-module.ts`) prefers
+`PersistentCodexAppServerRuntime` (`src/lib/acp/codex-app-server-runtime.ts`),
+speaking directly to `codex app-server` over stdio JSON-RPC. If the binary is
+missing or the startup handshake fails, it falls back once to the `codex-acp`
+adapter (`PersistentAcpRuntime`); accepted turns are never replayed.
+
+Thread IDs are stored in SQLite `app_state` (`codexThread:<lane,cwd,trackId>`)
+so turns resume via `thread/resume` (falling back to `thread/start`).
+
+### Speed Picker (`speed` / `service_tier`)
+
+`speedConfigFor()` and `resolveSpeedForSession()` (`src/lib/acp/protocol.ts`)
+expose the composer speed picker whenever a session returns more than one
+option for `id: "speed"`, `id: "service_tier"`, or `category: "speed"`.
+Selection resolves in order: an explicit valid saved choice, the session's
+`currentValue`, `"default"`, then the first option — never defaulting to
+`"fast"`. In the direct Codex runtime, unset or `"off"` values map to
+`"default"`, overridable with `MELLON_CODEX_SERVICE_TIER`.
 
 ### Custom Agent Registry and Command Overrides
 
@@ -98,6 +141,42 @@ The browser can check whether a key is set through `/api/secrets`. The server
 adds the key to outgoing requests and sends environment keys only to the
 corresponding provider's official hosts. Local provider URLs must resolve
 to loopback addresses.
+
+### Anthropic Prompt Caching & Project Context
+
+For official `api.anthropic.com` endpoints only,
+`src/lib/llm/providers/anthropic.ts` adds `cache_control: { type: "ephemeral" }`
+to the system prompt block (when non-empty) and the last non-empty history
+message. Streaming usage parsing tracks `cache_read_input_tokens` and
+`cache_creation_input_tokens`, includes both in the reported `inputTokens`
+total (matching the inclusive `api` convention), passes `cachedReadTokens` to
+`onUsage`, and records both cache counts in wire events.
+
+`buildProjectContextPrompt()` (`src/lib/projects-server.ts`) caches up to 64
+rendered project prompts keyed by resolved path, `learningMode`, and
+`maxTotalChars`, invalidating on file list, `mtimeMs`, or `sizeBytes` changes.
+Instructions come first, followed by skills prioritized for the active mode
+(`explain` → `socratic-tutor`, `quiz` → `active-recall-drill`, `feynman` →
+`feynman-teachback`, `plan` → `first-principles-study`, `crucible` →
+`crucible`; UI/copywriting skills `react-ui-stack`, `design-taste-frontend`,
+and `taste-copywriting` sort last outside `code` mode), then `README.md`.
+
+### Local Usage & Quota Caching
+
+`GET /api/acp/usage` (`src/lib/acp/usage-store.ts`) caches collected local
+usage and provider quotas for 60 seconds (`USAGE_CACHE_TTL_MS`), fetching a
+90-day superset that is sliced for shorter ranges. Cache entries are scoped to
+the user home, `CODEX_HOME`, `MELLON_HOME`, and a hash of `OPENROUTER_API_KEY`,
+with in-flight request deduplication and truncation guards (OpenCode 2,000
+rows, Copilot 4,000 newest events).
+
+- OpenCode and Copilot SQLite reads use `node:sqlite` (`DatabaseSync`
+  read-only) when available, falling back to `sqlite3` or `python3`, with
+  OpenCode table probing (`session_v2` / `session`) cached by file stats.
+- Codex and Claude JSONL logs are scanned asynchronously with a 200-entry LRU
+  summary cache keyed by `mtimeMs` and `size`.
+- Clicking **Refresh** in the Usage dialog sends `?refresh=1`, bypassing and
+  clearing the usage cache, in-flight request, and OpenCode table cache.
 
 ### Built-in Tools for HTTP Providers
 
