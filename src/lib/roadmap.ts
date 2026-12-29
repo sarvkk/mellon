@@ -1,35 +1,64 @@
-import { z } from "zod";
 import type { HarnessTurn } from "./acp/protocol";
 import { CONCEPTS_BLOCK_RE } from "./answer-markdown";
 
-const title = z
-  .string()
-  .trim()
-  .min(1)
-  .max(96)
-  .regex(/^[^\r\n]+$/);
-export const roadmapSchema = z
-  .object({
-    goal: z.string().trim().min(1).max(240),
-    done: z.array(title).max(16),
-    current: title.nullable(),
-    next: z.array(title).max(15),
-    optional: z.array(title).max(6).default([]),
-  })
-  .refine((plan) => {
-    if (!plan.current && (!plan.done.length || plan.next.length)) return false;
-    const core = [
-      ...plan.done,
-      ...(plan.current ? [plan.current] : []),
-      ...plan.next,
-    ];
-    const all = [...core, ...plan.optional];
-    return (
-      core.length <= 16 &&
-      new Set(all.map((s) => s.toLowerCase())).size === all.length
-    );
-  });
-export type Roadmap = z.infer<typeof roadmapSchema>;
+export interface Roadmap {
+  goal: string;
+  done: string[];
+  current: string | null;
+  next: string[];
+  optional: string[];
+}
+
+function parseTitle(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= 96 && /^[^\r\n]+$/.test(trimmed)
+    ? trimmed
+    : null;
+}
+
+function parseTitleList(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    const parsed = parseTitle(item);
+    if (!parsed) return null;
+    out.push(parsed);
+  }
+  return out;
+}
+
+export function parseRoadmap(input: unknown): Roadmap | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
+  const o = input as Record<string, unknown>;
+  if (typeof o.goal !== "string") return null;
+  const goal = o.goal.trim();
+  if (goal.length < 1 || goal.length > 240) return null;
+  const done = parseTitleList(o.done, 16);
+  const current = o.current === null ? null : parseTitle(o.current);
+  const next = parseTitleList(o.next, 15);
+  const optional = o.optional === undefined ? [] : parseTitleList(o.optional, 6);
+  if (!done || (o.current !== null && !current) || !next || !optional) return null;
+  if (!current && (!done.length || next.length)) return null;
+  const core = [...done, ...(current ? [current] : []), ...next];
+  const all = [...core, ...optional];
+  if (core.length > 16 || new Set(all.map((s) => s.toLowerCase())).size !== all.length) {
+    return null;
+  }
+  return { goal, done, current, next, optional };
+}
+
+export const roadmapSchema = {
+  safeParse(input: unknown): { success: true; data: Roadmap } | { success: false } {
+    const data = parseRoadmap(input);
+    return data ? { success: true, data } : { success: false };
+  },
+  parse(input: unknown): Roadmap {
+    const data = parseRoadmap(input);
+    if (!data) throw new Error("Invalid roadmap");
+    return data;
+  },
+};
 
 export const ROADMAP_POLICY = [
   'Only for a multi-step study goal, never an isolated exercise or check, initialize a roadmap in the same hidden mellon-concepts JSON on the first substantive answer, or reconstruct it from track history if absent. Add "roadmap":{"goal":"original objective","done":[],"current":"first step","next":["second step","third step"],"optional":[]}. Use short unique titles, typically 3–6 core steps.',
@@ -37,16 +66,13 @@ export const ROADMAP_POLICY = [
   "For progress questions, summarize completed, current and remaining steps from this track. Never turn memory reviews into roadmap tasks. Tie the next lesson back to the goal.",
 ].join(" ");
 
-const updateSchema = z.object({
-  roadmap: z.union([roadmapSchema, z.literal("advance")]),
-});
-type Update = z.infer<typeof updateSchema>["roadmap"];
+type Update = Roadmap | "advance";
 const updates = new WeakMap<HarnessTurn, Update | null>();
 
 function readUpdate(turn: HarnessTurn) {
   if (turn.roadmapOverride) {
-    const override = roadmapSchema.safeParse(turn.roadmapOverride);
-    if (override.success) return override.data;
+    const override = parseRoadmap(turn.roadmapOverride);
+    if (override) return override;
   }
   if (updates.has(turn)) return updates.get(turn);
   let update: Update | null = null;
@@ -54,6 +80,7 @@ function readUpdate(turn: HarnessTurn) {
     for (const match of turn.answerMarkdown.matchAll(CONCEPTS_BLOCK_RE)) {
       try {
         const data = JSON.parse(match[1]);
+        if (!data || typeof data !== "object" || Array.isArray(data)) continue;
         if (
           data.outcome === "gap" ||
           (Array.isArray(data.concepts) &&
@@ -66,8 +93,9 @@ function readUpdate(turn: HarnessTurn) {
             ))
         )
           continue;
-        const parsed = updateSchema.safeParse(data);
-        if (parsed.success) update = parsed.data.roadmap;
+        const candidate =
+          data.roadmap === "advance" ? "advance" : parseRoadmap(data.roadmap);
+        if (candidate) update = candidate;
       } catch {
         // An interrupted metadata block must leave the previous plan intact.
       }

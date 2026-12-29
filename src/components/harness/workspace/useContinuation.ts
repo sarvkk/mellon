@@ -1,29 +1,52 @@
 "use client";
 
 import * as React from "react";
-import { z } from "zod";
 import { toast } from "sonner";
 import type { ReaderDocument } from "@/lib/mnemonic-reader";
 import type { CrucibleLabSpec } from "@/lib/interactive-labs";
 import type { MellonStudyPack } from "@/lib/study-packs";
 import type { TrackContext } from "@/lib/track-context";
 
-const reader = z.object({
-  id: z.string(), title: z.string(), sourceLabel: z.string(),
-  kind: z.enum(["file", "url", "paste"]), language: z.string().optional(),
-  sections: z.array(z.object({
-    id: z.string(), anchor: z.string(), heading: z.string(), content: z.string(), isCode: z.boolean(),
-    lineStart: z.number().optional(), lineEnd: z.number().optional(),
-  })),
-});
-const bookmark = z.object({
-  trackId: z.string(), at: z.number(),
-  task: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("reader"), doc: reader, sectionId: z.string() }),
-    z.object({ kind: z.literal("lab"), packId: z.string(), title: z.string() }),
-  ]),
-});
-type Bookmark = z.infer<typeof bookmark>;
+type Bookmark = {
+  trackId: string;
+  at: number;
+  task:
+    | { kind: "reader"; doc: ReaderDocument; sectionId: string }
+    | { kind: "lab"; packId: string; title: string };
+};
+
+const isRec = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isOptNum = (v: unknown): v is number | undefined =>
+  v === undefined || (typeof v === "number" && Number.isFinite(v));
+
+function parseReaderDoc(v: unknown): ReaderDocument | undefined {
+  if (!isRec(v) || typeof v.id !== "string" || typeof v.title !== "string" || typeof v.sourceLabel !== "string") return undefined;
+  if (v.kind !== "file" && v.kind !== "url" && v.kind !== "paste") return undefined;
+  if (v.language !== undefined && typeof v.language !== "string") return undefined;
+  if (!Array.isArray(v.sections)) return undefined;
+  const sections: ReaderDocument["sections"] = [];
+  for (const s of v.sections) {
+    if (!isRec(s) || typeof s.id !== "string" || typeof s.anchor !== "string" || typeof s.heading !== "string" ||
+        typeof s.content !== "string" || typeof s.isCode !== "boolean" || !isOptNum(s.lineStart) || !isOptNum(s.lineEnd)) return undefined;
+    sections.push({ id: s.id, anchor: s.anchor, heading: s.heading, content: s.content, isCode: s.isCode,
+      ...(s.lineStart !== undefined ? { lineStart: s.lineStart } : {}), ...(s.lineEnd !== undefined ? { lineEnd: s.lineEnd } : {}) });
+  }
+  return { id: v.id, title: v.title, sourceLabel: v.sourceLabel, kind: v.kind,
+    ...(v.language !== undefined ? { language: v.language } : {}), sections };
+}
+
+function parseBookmark(v: unknown): Bookmark | undefined {
+  if (!isRec(v) || typeof v.trackId !== "string" || typeof v.at !== "number" || !Number.isFinite(v.at) || !isRec(v.task)) return undefined;
+  if (v.task.kind === "reader" && typeof v.task.sectionId === "string") {
+    const doc = parseReaderDoc(v.task.doc);
+    return doc ? { trackId: v.trackId, at: v.at, task: { kind: "reader", doc, sectionId: v.task.sectionId } } : undefined;
+  }
+  if (v.task.kind === "lab" && typeof v.task.packId === "string" && typeof v.task.title === "string") {
+    return { trackId: v.trackId, at: v.at, task: { kind: "lab", packId: v.task.packId, title: v.task.title } };
+  }
+  return undefined;
+}
 
 export function useContinuation(scope: string, activeId: string, tracks: TrackContext[],
   select: (track: TrackContext) => void, openReader: () => void) {
@@ -35,10 +58,10 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
   const [error, setError] = React.useState("");
   React.useEffect(() => {
     try {
-      const parsed = bookmark.safeParse(JSON.parse(localStorage.getItem(key) ?? "null"));
-      setSaved({ key, item: parsed.data, dismissed: localStorage.getItem(key + ":hidden") ?? undefined });
+      const item = parseBookmark(JSON.parse(localStorage.getItem(key) ?? "null"));
+      setSaved({ key, item, dismissed: localStorage.getItem(key + ":hidden") ?? undefined });
     } catch { setSaved({key}); }
-    try { setLastReading(bookmark.safeParse(JSON.parse(localStorage.getItem(key + ":reader") ?? "null")).data); }
+    try { setLastReading(parseBookmark(JSON.parse(localStorage.getItem(key + ":reader") ?? "null"))); }
     catch { setLastReading(undefined); }
     setReaderStart(undefined);
     setError("");

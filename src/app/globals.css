@@ -412,6 +412,32 @@ pre code {
   scroll-behavior: auto !important;
 }
 
+@keyframes mastery-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mastery-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.mastery-fill {
+  animation: mastery-fill 180ms ease-out;
+}
+
+.mastery-drain {
+  animation: mastery-drain 180ms ease-out;
+}
+
 @keyframes annotator-save-glow {
   0%,
   100% {

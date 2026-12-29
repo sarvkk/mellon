@@ -1,20 +1,30 @@
-import { z } from "zod";
 import { REVIEW_BATCH_SIZE, type TriagePlan } from "./knowledge-graph";
 
-const progressSchema = z.object({
-  remaining: z.array(z.string()).max(REVIEW_BATCH_SIZE),
-  size: z.number().int().min(1).max(REVIEW_BATCH_SIZE),
-  attempt: z.string(),
-  mode: z.enum(["code", "prose"]).optional(),
-  confidence: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-  revealed: z.boolean(),
-});
+export interface ReviewProgress {
+  remaining: string[];
+  size: number;
+  attempt: string;
+  mode?: "code" | "prose";
+  confidence: 1 | 2 | 3 | 4;
+  revealed: boolean;
+}
 
-export type ReviewProgress = z.infer<typeof progressSchema>;
+function parseReviewProgress(value: unknown): ReviewProgress | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const o = value as Record<string, unknown>;
+  if (!Array.isArray(o.remaining) || o.remaining.length > REVIEW_BATCH_SIZE || !o.remaining.every((id) => typeof id === "string")) return undefined;
+  if (typeof o.size !== "number" || !Number.isSafeInteger(o.size) || o.size < 1 || o.size > REVIEW_BATCH_SIZE) return undefined;
+  if (typeof o.attempt !== "string") return undefined;
+  if (o.mode !== undefined && o.mode !== "code" && o.mode !== "prose") return undefined;
+  if (o.confidence !== 1 && o.confidence !== 2 && o.confidence !== 3 && o.confidence !== 4) return undefined;
+  if (typeof o.revealed !== "boolean") return undefined;
+  return { remaining: o.remaining, size: o.size, attempt: o.attempt, ...(Object.hasOwn(o, "mode") ? { mode: o.mode } : {}), confidence: o.confidence, revealed: o.revealed };
+}
+
 export const blankAttempt = { attempt: "", mode: undefined, confidence: 3 as const, revealed: false };
 
 export function resumeBatch(plan: TriagePlan, saved: unknown): ReviewProgress {
-  const previous = progressSchema.safeParse(saved).data;
+  const previous = parseReviewProgress(saved);
   const ids = plan.targets.map(t => t.conceptId);
   const remaining = previous?.remaining.filter(id => ids.includes(id));
   if (previous && remaining?.length) {
