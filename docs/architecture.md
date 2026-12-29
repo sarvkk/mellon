@@ -73,7 +73,7 @@
     │   ├── harness/                 # Onboarding, pickers, knowledge graph, notes, settings panels, inspector
     │   └── ui/                      # shadcn/ui components on @base-ui/react
     ├── lib/
-    │   ├── acp/                     # protocol, binaries, runtime pool, grok-sdk-runtime, registry, v2-events, resources, wsl, usage
+    │   ├── acp/                     # protocol, binaries, runtime pool, study-lane, codex-app-server-runtime, grok-sdk-runtime, registry, v2-events, resources, wsl, usage
     │   ├── llm/                     # providers.ts (browser-safe) + server-only tools.ts
     │   ├── auth.ts                  # Session token/cookie/header extraction + loopback checks
     │   ├── local-db.ts              # SQLite driver (node:sqlite or sql.js-fts5) + schema migrations
@@ -108,6 +108,7 @@
     │   ├── url-nav-state.ts         # Allowlisted enum-only URL navigation state
     │   ├── perf-metrics.ts          # Local Performance API marks & `window.__mellonPerf` snapshot
     │   ├── python-referee.ts        # Local Python 3 referee runner for `mellon-lab` Python challenges
+    │   ├── roadmap.ts / recover-assessments.ts / drill-mode.ts # Track roadmaps, in-place assessment recovery, micro-drill editor mode
     │   └── interactive-labs.ts      # TODO(human) parser, hint gating, sandboxed micro-sim & referee iframe builders
     └── types/sql.js-fts5.d.ts       # Type shim for the FTS5-enabled wasm build
 ```
@@ -153,6 +154,43 @@ Both `writeWorkspace` and the legacy importer update the index in the same
 transaction as the workspace data. Only changed tracks and turns need new
 index entries. If Mellon can't create the FTS5 table, the workspace stays
 available and search falls back to LIKE.
+
+### Persistence, search, and recovery details
+
+- **Live-only `rawWireEvents`:** wire frames stay in memory for the active
+  `AcpInspectorDrawer` session. `trimTurnForPersistence`
+  (`src/lib/client-runtime/reconcile.ts`) writes `rawWireEvents: []` and
+  `readWorkspace` (`src/lib/workspace-store.ts`) clears `rawWireEvents` on
+  hydration.
+- **Metadata-only workspace saves:** `ClientRuntime`
+  (`src/lib/client-runtime/runtime.ts`) sends only `activeSessionId`,
+  `selectedModels`, `selectedEfforts`, and `showCalibration` when tracks and
+  turns are unchanged (and no migration drafts are pending), skipping full
+  `tracks`/`turns` SQLite diffing. Draft edits route through the draft save
+  path without triggering full-workspace saves.
+- **FTS5 streaming deferral & outbox:** `writeWorkspace` skips re-indexing
+  when derived turn search fields (`title`, `body`) are unchanged (up to
+  256 KiB per turn). While `turn.isStreaming === true`, updates defer into the
+  durable `ftsPendingTurns` outbox in `app_state` and are flushed atomically
+  by `searchWorkspaceFts` and `ensureWorkspaceSearchIndex` (and cleared on
+  terminal write or track deletion). `syncSearchDocuments` caches note and
+  concept fingerprints per connection using `PRAGMA data_version` (`WeakMap`).
+- **Knowledge graph caching & transactions:** `src/lib/knowledge-graph-store.ts`
+  caches graph reads in a `WeakMap<LocalDb, GraphCacheEntry>` keyed by
+  `PRAGMA data_version`, revision metadata, and `knowledge-graph.json`/`.bak`
+  file stats. Writes diff concept, edge, and recall prompt rows instead of
+  rewriting unchanged rows. `gradeConceptInStore` and Flight Simulator's
+  `seedAndGradeConceptInStore` each run in a single transaction.
+  `loadStudyGraph` caches metadata via `PRAGMA data_version`,
+  `turnsWriteEpoch` (incremented on `turns` writes/execs/rollbacks),
+  `graphRevision`, and `unassessedEvidenceDigest` so unrelated grades skip
+  full recovery scans. `src/lib/local-db.ts` skips no-op `sql.js` persists on
+  read-only transactions.
+- **Head/tail turn journal recovery:** `TurnJournal.recover()`
+  (`src/lib/acp/turn-journal.ts`) reads only file headers and tails in growing
+  chunks (`4 KiB` / `64 KiB`, capped at `1 MiB`) rather than loading whole
+  journal files, preserving uncommitted-file cleanup, tail truncation, and
+  synthetic interrupted errors.
 
 ## Security Boundaries
 
