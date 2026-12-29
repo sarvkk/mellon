@@ -28,13 +28,9 @@ const {
 // Hydrate PATH early on macOS so Finder-launched apps discover Homebrew and user ACP CLIs.
 hydrateMacProcessPath();
 
-// GNOME's native Wayland compositor chooses window positions. Use XWayland
-// for coordinate-based placement unless the launcher explicitly chose a backend.
-if (process.platform === "linux" && process.env.WAYLAND_DISPLAY && process.env.DISPLAY &&
-    process.env.XDG_CURRENT_DESKTOP?.split(":").includes("GNOME") &&
-    !process.argv.some((arg) => arg.startsWith("--ozone-platform="))) {
-  app.commandLine.appendSwitch("ozone-platform", "x11");
-}
+// Electron selects its display backend before this file runs. A late Ozone
+// switch can put the GPU process on X11 while the window uses Wayland.
+// Set any explicit backend on the executable command line (see launch.cjs).
 
 const isDev = process.env.ELECTRON_DEV === "1";
 const PREFERRED_PORT = Number(process.env.MELLON_PORT) || 3933;

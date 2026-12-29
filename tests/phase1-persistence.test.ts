@@ -120,7 +120,7 @@ test("backupFile and pre-update backups snapshot stores once per app version cha
     const first = maybeBackupBeforeAppUpdate({ appVersion: "1.0.0", homeDir: tmp });
     assert.equal(first.created, false);
 
-    fs.writeFileSync(path.join(tmp, "mellon.db"), "SQLite format 3\0", "utf8");
+    (await openLocalDatabase({ dbPath: path.join(tmp, "mellon.db") })).close();
     const second = maybeBackupBeforeAppUpdate({ appVersion: "1.1.0", homeDir: tmp });
     assert.equal(second.created, true);
     assert.ok(second.backupDir && fs.existsSync(path.join(second.backupDir, "mellon.db")));
@@ -454,7 +454,20 @@ test("a failed SQLite migration preserves the prior schema and a restore snapsho
     const snapshots = fs.readdirSync(path.join(dir, "backups"));
     const backup = snapshots.find((name) => name.includes("pre-migrate-db-v2"));
     assert.ok(backup);
-    assert.deepEqual(fs.readFileSync(path.join(dir, "backups", backup)), before);
+    // A native snapshot can change the physical page layout.
+    const snapshot = path.join(dir, "backups", backup);
+    const sqlite = process.getBuiltinModule?.("node:sqlite");
+    if (sqlite) {
+      const saved = new sqlite.DatabaseSync(snapshot, { readOnly: true });
+      try {
+        assert.equal(saved.prepare("PRAGMA user_version").get()?.user_version, 2);
+        assert.equal(saved.prepare("SELECT id FROM tracks").get()?.id, "before-failed-migration");
+      } finally {
+        saved.close();
+      }
+    } else {
+      assert.deepEqual(fs.readFileSync(snapshot), before);
+    }
   });
 });
 

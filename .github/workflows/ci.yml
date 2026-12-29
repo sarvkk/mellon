@@ -73,6 +73,14 @@ jobs:
       - name: Typecheck, lint, knip, unit tests (parallel)
         run: pnpm check
 
+      # Node 20 exercises sql.js. Desktop builds use native SQLite.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Test native SQLite persistence
+        run: pnpm test
+
   build:
     name: Production build (Linux)
     needs: [changes]

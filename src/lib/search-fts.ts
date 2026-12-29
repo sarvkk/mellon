@@ -1,3 +1,4 @@
+import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import type { LocalDb } from "./local-db";
 
 export type SearchHitKind = "track" | "turn" | "note" | "concept";
@@ -132,7 +133,7 @@ export function ftsDeleteTrack(db: LocalDb, trackId: string): void {
 export function ftsIndexTurn(db: LocalDb, trackId: string, turn: FtsTurnLike): void {
   ftsDeleteTurn(db, trackId, turn.id);
   const prompt = asText(turn.prompt);
-  const answer = asText(turn.answerMarkdown);
+  const answer = visibleAnswerMarkdown(asText(turn.answerMarkdown ?? turn.answer));
   insertRow(
     db,
     "turn",
@@ -152,7 +153,7 @@ const indexedDatabases = new WeakSet<LocalDb>();
 /** Backfills indexes introduced after tracks and turns were already persisted. */
 export function ensureWorkspaceSearchIndex(db: LocalDb): void {
   if (indexedDatabases.has(db) || !isFtsAvailable(db)) return;
-  const ready = db.get("SELECT value FROM app_state WHERE key = 'workspaceSearchVersion' AND value = '1'");
+  const ready = db.get("SELECT value FROM app_state WHERE key = 'workspaceSearchVersion' AND value = '2'");
   if (!ready) {
     db.transaction(() => {
       db.run("DELETE FROM search_fts WHERE kind IN ('track', 'turn')");
@@ -166,7 +167,7 @@ export function ensureWorkspaceSearchIndex(db: LocalDb): void {
         ftsIndexTurn(db, row.track_id, { ...turn, id: row.id });
       }
       db.run(
-        `INSERT INTO app_state (key, value, updated_at) VALUES ('workspaceSearchVersion', '1', ?)
+        `INSERT INTO app_state (key, value, updated_at) VALUES ('workspaceSearchVersion', '2', ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         [new Date().toISOString()],
       );
@@ -205,6 +206,7 @@ function makeSnippet(text: string, needle: string, maxLength = 180): string {
 
 function searchWorkspaceLike(db: LocalDb, rawQuery: string, limit: number): SearchHit[] {
   const pattern = `%${escapeLike(rawQuery)}%`;
+  const needle = rawQuery.toLowerCase();
   const hits: SearchHit[] = [];
 
   const tracks = db.all<{ id: string; title: string; data: string }>(
@@ -233,37 +235,45 @@ function searchWorkspaceLike(db: LocalDb, rawQuery: string, limit: number): Sear
     });
   }
 
-  const turns = db.all<{ track_id: string; id: string; data: string }>(
-    `SELECT track_id, id, data FROM turns
-      WHERE data LIKE ? ESCAPE '\\'
-      ORDER BY created_at DESC LIMIT ?`,
-    [pattern, limit],
-  );
+  if (hits.length >= limit) return hits;
+
   const titleByTrack = new Map<string, string>();
   const trackRows = db.all<{ id: string; title: string }>("SELECT id, title FROM tracks");
   for (const row of trackRows) titleByTrack.set(row.id, row.title);
-  for (const turnRow of turns) {
-    let prompt = "";
-    let answer = "";
-    try {
-      const parsed = JSON.parse(turnRow.data) as Record<string, unknown>;
-      if (typeof parsed.prompt === "string") prompt = parsed.prompt;
-      if (typeof parsed.answerMarkdown === "string") answer = parsed.answerMarkdown;
-      else if (typeof parsed.answer === "string") answer = parsed.answer;
-    } catch {
-      // ignore malformed rows
+  for (let offset = 0; hits.length < limit; offset += limit) {
+    const turns = db.all<{ track_id: string; id: string; data: string }>(
+      `SELECT track_id, id, data FROM turns
+        WHERE data LIKE ? ESCAPE '\\'
+        ORDER BY created_at DESC, track_id, id LIMIT ? OFFSET ?`,
+      [pattern, limit, offset],
+    );
+    for (const turnRow of turns) {
+      let prompt = "";
+      let answer = "";
+      try {
+        const parsed = JSON.parse(turnRow.data) as Record<string, unknown>;
+        if (typeof parsed.prompt === "string") prompt = parsed.prompt;
+        if (typeof parsed.answerMarkdown === "string") answer = parsed.answerMarkdown;
+        else if (typeof parsed.answer === "string") answer = parsed.answer;
+      } catch {
+        // ignore malformed rows
+      }
+      const visibleText = `${prompt} ${visibleAnswerMarkdown(answer)}`;
+      if (!visibleText.toLowerCase().includes(needle)) continue;
+      hits.push({
+        kind: "turn",
+        id: turnRow.id,
+        trackId: turnRow.track_id,
+        turnId: turnRow.id,
+        title: titleByTrack.get(turnRow.track_id) || prompt.slice(0, 80) || "Untitled track",
+        snippet: makeSnippet(visibleText, rawQuery),
+      });
+      if (hits.length >= limit) break;
     }
-    hits.push({
-      kind: "turn",
-      id: turnRow.id,
-      trackId: turnRow.track_id,
-      turnId: turnRow.id,
-      title: titleByTrack.get(turnRow.track_id) || prompt.slice(0, 80) || "Untitled track",
-      snippet: makeSnippet(`${prompt} ${answer}`, rawQuery),
-    });
+    if (turns.length < limit) break;
   }
 
-  return hits.slice(0, limit);
+  return hits;
 }
 
 /**

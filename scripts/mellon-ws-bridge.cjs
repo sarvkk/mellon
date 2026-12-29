@@ -18,6 +18,15 @@ if (!g.__mellon_ws_bridge_installed__) {
   const originalCreateServer = http.createServer;
   http.createServer = function patchedCreateServer(...args) {
     const server = originalCreateServer.apply(this, args);
+    // HTTP shutdown waits for upgraded sockets. Electron keeps its window
+    // open until Next exits, so drain RPC connections before SQLite shutdown.
+    const rpcSockets = new Set();
+    const close = server.close;
+    server.close = function closeWithRpc(...closeArgs) {
+      const result = close.apply(this, closeArgs);
+      for (const socket of rpcSockets) socket.destroy();
+      return result;
+    };
     const originalEmit = server.emit.bind(server);
     server.emit = function patchedEmit(event, ...eventArgs) {
       if (event === "upgrade") {
@@ -27,6 +36,8 @@ if (!g.__mellon_ws_bridge_installed__) {
           if (url.pathname === "/api/ws") {
             const handler = g.__mellon_ws_upgrade_handler__;
             if (typeof handler === "function") {
+              rpcSockets.add(socket);
+              socket.once("close", () => rpcSockets.delete(socket));
               handler(req, socket, eventArgs[2], url);
             } else {
               try {

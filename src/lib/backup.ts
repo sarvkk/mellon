@@ -1,3 +1,4 @@
+import { hasSQLiteSidecars, workspaceSnapshot } from "./sqlite-files";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,7 +29,7 @@ function pruneBackups(dir: string, baseName: string): void {
       .sort((a, b) => b.mtime - a.mtime);
     for (const stale of mine.slice(MAX_BACKUPS_PER_FILE)) {
       try {
-        fs.unlinkSync(stale.full);
+        if (!hasSQLiteSidecars(stale.full)) fs.unlinkSync(stale.full);
       } catch {
         // ignore
       }
@@ -46,6 +47,7 @@ export function backupFile(
   filePath: string,
   label = "backup",
   homeDir?: string,
+  snapshot?: Uint8Array,
 ): string | null {
   const resolved = path.resolve(filePath);
   if (!fs.existsSync(resolved)) return null;
@@ -58,9 +60,11 @@ export function backupFile(
   if (fs.existsSync(target)) {
     target = path.join(dir, `${base}.${safeLabel}.${stamp}-${Math.random().toString(36).slice(2, 8)}.bak`);
   }
-  fs.copyFileSync(resolved, target, fs.constants.COPYFILE_EXCL);
+  if (snapshot) fs.writeFileSync(target, snapshot, { flag: "wx", mode: 0o600, flush: true });
+  else fs.copyFileSync(resolved, target, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(target, 0o600);
-  pruneBackups(dir, base);
+  // Frequent startup snapshots must never evict migration or recovery backups.
+  pruneBackups(dir, `${base}.${safeLabel}`);
   return target;
 }
 
@@ -126,8 +130,6 @@ export function maybeBackupBeforeAppUpdate(options?: {
 
   const stores = options?.stores ?? [
     path.join(home, "mellon.db"),
-    path.join(home, "mellon.db-wal"),
-    path.join(home, "mellon.db-shm"),
     path.join(home, "projects.json"),
     path.join(home, "profile.json"),
     path.join(home, "knowledge-graph.json"),
@@ -146,13 +148,18 @@ export function maybeBackupBeforeAppUpdate(options?: {
     attempted += 1;
     try {
       fs.mkdirSync(backupDir, { recursive: true });
-      fs.copyFileSync(store, path.join(backupDir, path.basename(store)));
+      const target = path.join(backupDir, path.basename(store));
+      if (path.basename(store) === "mellon.db") {
+        fs.writeFileSync(target, workspaceSnapshot(store), { mode: 0o600, flush: true });
+      } else {
+        fs.copyFileSync(store, target);
+      }
       copied += 1;
     } catch {
       // keep backing up the rest
     }
   }
-  if (attempted === 0 || copied > 0) {
+  if (attempted === copied) {
     try {
       fs.mkdirSync(home, { recursive: true });
       fs.writeFileSync(markerPath, `${nextVersion}\n`, "utf8");
