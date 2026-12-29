@@ -13,6 +13,20 @@ interface OpenJournalHandle {
 }
 
 const PERIODIC_FSYNC_MS = 2000;
+const HEADER_INITIAL_CHUNK_BYTES = 4 * 1024;
+const TAIL_INITIAL_CHUNK_BYTES = 64 * 1024;
+const MAX_SCAN_CHUNK_BYTES = 1024 * 1024;
+
+function readRange(fd: number, start: number, length: number): Buffer {
+  const buf = Buffer.allocUnsafe(length);
+  let filled = 0;
+  while (filled < length) {
+    const read = fs.readSync(fd, buf, filled, length - filled, start + filled);
+    if (read === 0) break;
+    filled += read;
+  }
+  return filled === length ? buf : buf.subarray(0, filled);
+}
 
 export class TurnJournal {
   private readonly dir: string;
@@ -105,21 +119,139 @@ export class TurnJournal {
     this.openHandles.clear();
   }
 
-  private read(file: string, repairTail = false): { header: JournalHeader; events: TurnEvent[] } | null {
+  private read(file: string): { header: JournalHeader; events: TurnEvent[] } | null {
     const bytes = fs.readFileSync(file);
     const end = bytes.lastIndexOf(10) + 1;
-    if (end === 0) {
-      // An uncommitted header has never been used to start a provider.
-      if (repairTail) fs.unlinkSync(file);
-      return null;
-    }
-    if (repairTail && end < bytes.length) fs.truncateSync(file, end);
+    if (end === 0) return null;
     const [first, ...rest] = bytes.toString("utf8", 0, end - 1).split("\n");
     const header = JSON.parse(first) as JournalHeader;
     if (header.version !== 1 || this.file(header.turnId) !== file) {
       throw new Error(`Cannot read turn journal ${path.basename(file)}.`);
     }
     return { header, events: rest.map((line) => JSON.parse(line) as TurnEvent) };
+  }
+
+  private readHeadTail(file: string, repairTail = false): { header: JournalHeader; last?: TurnEvent } | null {
+    let unlinkUncommitted = false;
+    const fd = fs.openSync(file, repairTail ? "r+" : "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      if (size === 0) {
+        unlinkUncommitted = true;
+        return null;
+      }
+
+      // Scan forward from byte 0 in growing chunks for the first 0x0a (headerEnd).
+      let offset = 0;
+      let headerChunkSize = HEADER_INITIAL_CHUNK_BYTES;
+      const headerChunks: Buffer[] = [];
+      let headerEnd = -1;
+      while (offset < size) {
+        const chunk = readRange(fd, offset, Math.min(headerChunkSize, size - offset));
+        if (chunk.length === 0) break;
+        const nl = chunk.indexOf(0x0a);
+        if (nl !== -1) {
+          headerChunks.push(chunk.subarray(0, nl));
+          headerEnd = offset + nl + 1;
+          break;
+        }
+        headerChunks.push(chunk);
+        offset += chunk.length;
+        headerChunkSize = Math.min(headerChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+      }
+
+      if (headerEnd === -1) {
+        // Scanning to EOF found zero 0x0a bytes: uncommitted header.
+        unlinkUncommitted = true;
+        return null;
+      }
+
+      const firstNewline = headerEnd - 1;
+      const header = JSON.parse(Buffer.concat(headerChunks).toString("utf8")) as JournalHeader;
+      if (header.version !== 1 || this.file(header.turnId) !== file) {
+        throw new Error(`Cannot read turn journal ${path.basename(file)}.`);
+      }
+
+      if (size === headerEnd) {
+        return { header, last: undefined };
+      }
+
+      // Scan backward from EOF (starting at 64KB, clamped at headerEnd) for lastNewline.
+      // Never unlink based on a single chunk missing 0x0a.
+      let cursor = size;
+      let tailChunkSize = TAIL_INITIAL_CHUNK_BYTES;
+      let lastNewline = -1;
+      let lastChunk: Buffer | null = null;
+      let lastChunkStart = 0;
+      while (cursor > headerEnd) {
+        const start = Math.max(headerEnd, cursor - tailChunkSize);
+        const chunk = readRange(fd, start, cursor - start);
+        if (chunk.length === 0) {
+          cursor = start;
+          continue;
+        }
+        const nl = chunk.lastIndexOf(0x0a);
+        if (nl !== -1) {
+          lastNewline = start + nl;
+          lastChunk = chunk;
+          lastChunkStart = start;
+          break;
+        }
+        cursor = start;
+        tailChunkSize = Math.min(tailChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+      }
+
+      if (lastNewline === -1) {
+        lastNewline = firstNewline;
+      }
+
+      if (repairTail && lastNewline + 1 < size) {
+        fs.ftruncateSync(fd, lastNewline + 1);
+      }
+
+      if (lastNewline + 1 === headerEnd) {
+        return { header, last: undefined };
+      }
+
+      // Scan backward from lastNewline to the preceding 0x0a (clamped at headerEnd).
+      const tailParts: Buffer[] = [];
+      let prevCursor = lastNewline;
+      if (lastChunk !== null) {
+        const localLast = lastNewline - lastChunkStart;
+        if (localLast > 0) {
+          const prevLocal = lastChunk.lastIndexOf(0x0a, localLast - 1);
+          if (prevLocal !== -1) {
+            const lineBuf = lastChunk.subarray(prevLocal + 1, localLast);
+            return { header, last: JSON.parse(lineBuf.toString("utf8")) as TurnEvent };
+          }
+          tailParts.push(lastChunk.subarray(0, localLast));
+        }
+        prevCursor = lastChunkStart;
+      }
+
+      let prevChunkSize = TAIL_INITIAL_CHUNK_BYTES;
+      while (prevCursor > headerEnd) {
+        const start = Math.max(headerEnd, prevCursor - prevChunkSize);
+        const chunk = readRange(fd, start, prevCursor - start);
+        if (chunk.length === 0) break;
+        const prevLocal = chunk.lastIndexOf(0x0a);
+        if (prevLocal !== -1) {
+          tailParts.push(chunk.subarray(prevLocal + 1));
+          break;
+        }
+        tailParts.push(chunk);
+        prevCursor = start;
+        prevChunkSize = Math.min(prevChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+      }
+
+      tailParts.reverse();
+      return { header, last: JSON.parse(Buffer.concat(tailParts).toString("utf8")) as TurnEvent };
+    } finally {
+      fs.closeSync(fd);
+      if (unlinkUncommitted && repairTail) {
+        fs.unlinkSync(file);
+      }
+    }
   }
 
   readEvents(turnId: string): TurnEvent[] {
@@ -130,16 +262,16 @@ export class TurnJournal {
     const turns: TurnSummary[] = [];
     for (const name of fs.readdirSync(this.dir)) {
       if (!/^[a-f0-9]{64}\.ndjson$/.test(name)) continue;
-      let saved: { header: JournalHeader; events: TurnEvent[] } | null = null;
+      let saved: { header: JournalHeader; last?: TurnEvent } | null = null;
       try {
-        saved = this.read(path.join(this.dir, name), true);
+        saved = this.readHeadTail(path.join(this.dir, name), true);
       } catch {
         // Skip corrupt journal files so one bad file cannot block turn recovery.
         continue;
       }
       if (!saved) continue;
-      const { header: { version: _version, ...header }, events } = saved;
-      let last = events.at(-1);
+      const { header: { version: _version, ...header } } = saved;
+      let last = saved.last;
       if (last?.event !== "done" && last?.event !== "error") {
         last = {
           seq: (last?.seq ?? 0) + 1,
