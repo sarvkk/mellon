@@ -16,6 +16,8 @@ import {PROJECTS_STORAGE_KEY, ACTIVE_PROJECT_STORAGE_KEY, type ProjectSummary} f
 import {toast} from "sonner";
 import type {LearningMode} from "@/lib/acp/protocol";
 
+const FOCUS_REFRESH_COOLDOWN_MS = 3_000;
+
 export interface UseWorkspaceStateOptions {
   onDefaultModeChange?: (mode: LearningMode) => void;
   onHttpProviderModelChange?: (id: HttpProviderId, model: string) => void;
@@ -30,6 +32,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const [knowledgeGraph, setKnowledgeGraph] = React.useState<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
   const knowledgeGraphRef = React.useRef<KnowledgeGraphData>(EMPTY_KNOWLEDGE_GRAPH);
   knowledgeGraphRef.current = knowledgeGraph;
+  const lastConfirmedServerRevisionRef = React.useRef<string | null>(null);
   const [httpProviders, setHttpProviders] = React.useState<Record<HttpProviderId, HttpProviderConfig>>(DEFAULT_HTTP_PROVIDERS);
   const [keybinds, setKeybinds] = React.useState<KeybindConfig>(DEFAULT_KEYBIND_CONFIG);
   const [projects, setProjects] = React.useState<ProjectSummary[]>([]);
@@ -124,26 +127,40 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         if (!cancelled) setProfileLoaded(true);
       });
 
+    let inFlightGraphRefresh = false;
+    let lastGraphRefreshAt = 0;
+
     const refreshGraphFromServer = () => {
+      if (inFlightGraphRefresh) return;
+      inFlightGraphRefresh = true;
+      lastGraphRefreshAt = Date.now();
       fetch("/api/knowledge-graph")
         .then((r) => (r.ok ? r.json() : null))
         .then((data: {graph?: KnowledgeGraphData} | null) => {
           if (cancelled) return;
           if (data?.graph && Array.isArray(data.graph.nodes)) {
+            const serverRevision = data.graph.revision;
+            if (serverRevision && serverRevision === lastConfirmedServerRevisionRef.current) {
+              return;
+            }
             const hasServerAuthority = Boolean(
               data.graph.nodes.length > 0 ||
-                data.graph.revision ||
+                serverRevision ||
                 data.graph.updatedAt ||
                 (data.graph.tombstones && Object.keys(data.graph.tombstones).length > 0),
             );
             if (hasServerAuthority || knowledgeGraphRef.current.nodes.length === 0) {
+              if (serverRevision) lastConfirmedServerRevisionRef.current = serverRevision;
               knowledgeGraphRef.current = data.graph;
               setKnowledgeGraph(data.graph);
               saveKnowledgeGraph(data.graph);
             }
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlightGraphRefresh = false;
+        });
     };
 
     refreshGraphFromServer();
@@ -153,7 +170,11 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
       knowledgeGraphRef.current = synced;
       setKnowledgeGraph(synced);
     });
-    const onFocus = () => refreshGraphFromServer();
+    const onFocus = () => {
+      if (document.hidden) return;
+      if (Date.now() - lastGraphRefreshAt < FOCUS_REFRESH_COOLDOWN_MS) return;
+      refreshGraphFromServer();
+    };
     window.addEventListener("focus", onFocus);
 
     return () => {
@@ -199,7 +220,6 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
 
     knowledgeGraphRef.current = next;
     setKnowledgeGraph(next);
-    broadcastKnowledgeGraphUpdate(next);
     fetch("/api/knowledge-graph", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
@@ -211,6 +231,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: {graph?: KnowledgeGraphData} | null) => {
         if (data?.graph && Array.isArray(data.graph.nodes)) {
+          if (data.graph.revision) lastConfirmedServerRevisionRef.current = data.graph.revision;
           knowledgeGraphRef.current = data.graph;
           setKnowledgeGraph(data.graph);
           broadcastKnowledgeGraphUpdate(data.graph);
