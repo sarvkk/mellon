@@ -101,7 +101,6 @@ export async function DELETE(req: NextRequest) {
     try {
       const db = await getLocalDatabase();
       ftsDeleteNote(db, resolvedTarget);
-      db.persist();
     } catch {
       // Search index cleanup is best-effort.
     }

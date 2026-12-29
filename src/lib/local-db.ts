@@ -34,6 +34,8 @@ export interface LocalDb {
   readonly kind: "node:sqlite" | "sql.js";
   readonly dbPath: string;
   readonly schemaVersion: number;
+  readonly writeEpoch: number;
+  readonly turnsWriteEpoch: number;
   readonly inTransaction: boolean;
   exec(sql: string): void;
   run(sql: string, params?: SqlParam[]): void;
@@ -371,6 +373,9 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
   let durableBytes: Uint8Array | null = existingBytes;
 
   let transactionDepth = 0;
+  let txDirty = false;
+  let writeEpoch = 0;
+  let turnsWriteEpoch = 0;
   const persist = () => {
     if (inMemory || driver.kind !== "sql.js") return;
     const bytes = driver.exportBytes?.();
@@ -386,7 +391,11 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       });
       durableBytes = new Uint8Array(bytes);
     } catch (err) {
-      if (durableBytes) driver.restoreBytes?.(durableBytes);
+      if (durableBytes && driver.restoreBytes) {
+        driver.restoreBytes(durableBytes);
+        writeEpoch += 1;
+        turnsWriteEpoch += 1;
+      }
       throw err;
     }
   };
@@ -395,16 +404,32 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     kind: driver.kind,
     dbPath,
     schemaVersion: DB_SCHEMA_VERSION,
+    get writeEpoch() {
+      return writeEpoch;
+    },
+    get turnsWriteEpoch() {
+      return turnsWriteEpoch;
+    },
     get inTransaction() {
       return transactionDepth > 0;
     },
     exec(sql) {
-      if (transactionDepth === 0) db.transaction(() => driver.exec(sql));
-      else driver.exec(sql);
+      if (transactionDepth === 0) db.transaction(() => db.exec(sql));
+      else {
+        txDirty = true;
+        writeEpoch += 1;
+        turnsWriteEpoch += 1;
+        driver.exec(sql);
+      }
     },
     run(sql, params = []) {
-      if (transactionDepth === 0) db.transaction(() => driver.run(sql, params));
-      else driver.run(sql, params);
+      if (transactionDepth === 0) db.transaction(() => db.run(sql, params));
+      else {
+        txDirty = true;
+        writeEpoch += 1;
+        if (/\bturns\b/i.test(sql)) turnsWriteEpoch += 1;
+        driver.run(sql, params);
+      }
     },
     all<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
       return driver.all<T>(sql, params);
@@ -420,10 +445,13 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
         const result = fn();
         driver.exec("COMMIT");
         transactionDepth -= 1;
-        persist();
+        const shouldPersist = txDirty;
+        txDirty = false;
+        if (shouldPersist) persist();
         return result;
       } catch (err) {
         transactionDepth = Math.max(0, transactionDepth - 1);
+        if (transactionDepth === 0) txDirty = false;
         try {
           driver.exec("ROLLBACK");
         } catch {
@@ -472,7 +500,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
         for (let version = foundVersion + 1; version <= DB_SCHEMA_VERSION; version += 1) {
           for (const statement of DB_MIGRATIONS[version] ?? []) {
             try {
-              driver.exec(statement);
+              db.exec(statement);
             } catch (err) {
               // FTS5 is optional: if the runtime's SQLite build lacks it, keep
               // the rest of the schema usable and let search fall back to LIKE.
@@ -481,7 +509,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
             }
           }
         }
-        driver.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
+        db.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
       });
     }
   } catch (err) {

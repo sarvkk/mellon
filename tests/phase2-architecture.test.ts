@@ -650,3 +650,151 @@ test("save retry retains the server revision and unsaved text", async () => {
   assert.equal(transport.saved.at(-1)?.expectedRevision, "existing");
   runtime.dispose();
 });
+
+test("draft edits do not trigger full workspace saves", async () => {
+  const transport = new FakeTransport();
+  transport.workspace = {
+    sessions: [{ id: "t1", title: "T1" }],
+    drafts: [],
+    draftsByTrack: { t1: "initial" },
+    composerDraft: "",
+    revision: "rev-1",
+    draftRevision: "drev-1",
+  };
+  transport.hasData = true;
+  const runtime = createClientRuntime(transport);
+  await runtime.hydrate();
+
+  runtime.setDrafts([{ id: "d1", text: "scratch", agentId: "claude", updatedAt: "now" }]);
+  runtime.setDraftsByTrack({ t1: "typing..." });
+  await settle(460);
+
+  assert.equal(runtime.getState().drafts.length, 1);
+  assert.equal(runtime.getState().draftsByTrack.t1, "typing...");
+  assert.equal(transport.saved.length, 0);
+  runtime.dispose();
+});
+
+test("saveDraftsNow skips unchanged drafts, clears pending timer on revert, and retries after failures", async () => {
+  const transport = new FakeTransport();
+  transport.workspace = {
+    sessions: [
+      { id: "t1", title: "T1" },
+      { id: "t2", title: "T2" },
+    ],
+    drafts: [],
+    draftsByTrack: { t1: "saved-a", t2: "saved-b" },
+    composerDraft: "",
+    revision: "rev-1",
+    draftRevision: "drev-1",
+  };
+  transport.hasData = true;
+  const runtime = createClientRuntime(transport);
+  await runtime.hydrate();
+
+  // Matching hydrated payload (with different key insertion order) is skipped.
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t2: "saved-b", t1: "saved-a" },
+    composerDraft: "",
+  });
+  await settle(300);
+  assert.equal(transport.saved.length, 0);
+
+  // Typing B then reverting to saved A clears the pending timer and updates recovery/beacon payload.
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t1: "temp-b", t2: "saved-b" },
+    composerDraft: "",
+  });
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t1: "saved-a", t2: "saved-b" },
+    composerDraft: "",
+  });
+  assert.equal(runtime.recoverySnapshot().draftsByTrack?.t1, "saved-a");
+  await settle(300);
+  assert.equal(transport.saved.length, 0);
+
+  // Beacon remains ungated even when payload matches lastSavedDraftSig.
+  runtime.flushDraftsBeacon();
+  assert.equal(transport.beacons.length, 1);
+  assert.equal(transport.beacons[0].draftsByTrack?.t1, "saved-a");
+
+  // Failed draft save does not advance lastSavedDraftSig, so retrySave("draft") retries.
+  const save = transport.saveWorkspace.bind(transport);
+  let attempts = 0;
+  transport.saveWorkspace = async (payload) => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("Disk busy");
+    return save(payload);
+  };
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t1: "unsaved-c", t2: "saved-b" },
+    composerDraft: "",
+  });
+  await settle(300);
+  assert.equal(attempts, 1);
+  assert.equal(transport.saved.length, 0);
+
+  runtime.retrySave("draft");
+  await settle(300);
+  assert.equal(attempts, 2);
+  assert.equal(transport.saved.length, 1);
+  assert.equal(transport.saved[0].draftsByTrack?.t1, "unsaved-c");
+
+  // Reverting to the last-saved state while another draft save is in flight is not dropped.
+  let releaseInFlight!: () => void;
+  const inFlightStarted = new Promise<void>((resolve) => {
+    transport.saveWorkspace = async (payload) => {
+      if (payload.draftsByTrack?.t1 === "in-flight-d") {
+        resolve();
+        await new Promise<void>((done) => {
+          releaseInFlight = done;
+        });
+      }
+      return save(payload);
+    };
+  });
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t1: "in-flight-d", t2: "saved-b" },
+    composerDraft: "",
+  });
+  await inFlightStarted;
+  runtime.saveDraftsNow({
+    drafts: [],
+    draftsByTrack: { t1: "unsaved-c", t2: "saved-b" },
+    composerDraft: "",
+  });
+  releaseInFlight();
+  await settle(320);
+  assert.equal(transport.saved.at(-1)?.draftsByTrack?.t1, "unsaved-c");
+
+  // Failed migration does not advance lastSavedDraftSig, so retrySave("draft") still saves drafts.
+  const migrateTransport = new FakeTransport();
+  migrateTransport.hasData = false;
+  let migrateAttempts = 0;
+  migrateTransport.saveWorkspace = async (payload) => {
+    migrateAttempts += 1;
+    if (migrateAttempts === 1) throw new Error("Migration failed");
+    migrateTransport.saved.push(payload);
+    return { savedAt: "now", revision: "rev-migrated" };
+  };
+  const migrateRuntime = createClientRuntime(migrateTransport);
+  migrateRuntime.setSessions([{ id: "local-1", title: "Local", agentId: "claude", updatedAt: "now" }]);
+  migrateRuntime.setDraftsByTrack({ "local-1": "migrated draft" });
+  await migrateRuntime.hydrate();
+  assert.equal(migrateAttempts, 1);
+  assert.equal(migrateTransport.saved.length, 0);
+
+  migrateRuntime.retrySave("draft");
+  await settle(300);
+  assert.equal(migrateAttempts, 2);
+  assert.equal(migrateTransport.saved.length, 1);
+  assert.equal(migrateTransport.saved[0].draftsByTrack?.["local-1"], "migrated draft");
+
+  runtime.dispose();
+  migrateRuntime.dispose();
+});

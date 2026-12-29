@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { makeTurn } from "./make-turn";
 import { withTempEnv } from "./temp-env";
 import test from "node:test";
@@ -19,7 +21,7 @@ import {
   listStudyPacksFromStore,
   saveStudyPackToStore,
 } from "@/lib/study-packs-store";
-import { closeLocalDatabase } from "@/lib/local-db";
+import { closeLocalDatabase, getLocalDatabase } from "@/lib/local-db";
 import type { HarnessTurn } from "@/lib/acp/protocol";
 
 function crucibleTurn(overrides: Partial<HarnessTurn>): HarnessTurn {
@@ -101,7 +103,28 @@ test("study packs store persists custom packs in SQLite alongside built-ins", as
       id: "custom-consensus-lab",
       title: "Custom Consensus Lab",
     };
-    await saveStudyPackToStore(custom);
+    const db = await getLocalDatabase();
+    const origPersist = db.persist;
+    const origRename = fs.renameSync;
+    let explicitPersistCalls = 0;
+    let atomicDbWrites = 0;
+    db.persist = () => {
+      explicitPersistCalls += 1;
+      origPersist();
+    };
+    fs.renameSync = (oldPath, newPath) => {
+      if (path.resolve(String(newPath)) === db.dbPath) atomicDbWrites += 1;
+      return origRename(oldPath, newPath);
+    };
+
+    try {
+      await saveStudyPackToStore(custom);
+    } finally {
+      fs.renameSync = origRename;
+      db.persist = origPersist;
+    }
+    assert.equal(explicitPersistCalls, 0);
+    if (db.kind === "sql.js") assert.equal(atomicDbWrites, 1);
     closeLocalDatabase();
 
     const listed = await listStudyPacksFromStore();

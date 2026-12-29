@@ -146,13 +146,122 @@ test("hidden git-ref checkpoints snapshot and revert working tree edits without 
   }
 });
 
-test("checkpoint creation is a no-op outside git repositories", async () => {
+test("checkpoint creation is a no-op outside git repositories and in bare repos", async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-nogit-"));
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-bare-"));
   try {
     assert.equal(await createWorkspaceCheckpoint(tmp, { label: "nope" }), null);
     assert.deepEqual(await listWorkspaceCheckpoints(tmp), []);
+
+    const bareGit = gitFor(bare);
+    bareGit("init", "--bare");
+    assert.deepEqual(await listWorkspaceCheckpoints(bare), []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+test("listWorkspaceCheckpoints parses multiline, JSON, plain-text, and empty messages in one for-each-ref call", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-cp-parse-"));
+  const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-git-shim-"));
+  const origPath = process.env.PATH;
+  const runGit = gitFor(tmp);
+  try {
+    runGit("init");
+    fs.writeFileSync(path.join(tmp, "a.txt"), "hello\n", "utf8");
+    runGit("add", "-A");
+    runGit("commit", "-m", "init");
+    const tree = runGit("write-tree");
+
+    const addRef = (id: string, isoDate: string, message: string) => {
+      const commit = execFileSync("git", ["commit-tree", tree, "-m", message], {
+        cwd: tmp,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+          GIT_AUTHOR_DATE: isoDate,
+          GIT_COMMITTER_DATE: isoDate,
+        },
+      }).trim();
+      runGit("update-ref", `refs/mellon/checkpoints/${id}`, commit);
+      return commit;
+    };
+
+    const multilineMeta = {
+      label: "Before\trefactor\nwith 100% detail\n\nline 4",
+      trackId: "track-json",
+      turnId: "turn-json",
+      createdAt: "2026-01-01T00:00:04.000Z",
+    };
+    const c1 = addRef("cp-empty", "2026-01-01T00:00:01Z", "");
+    const c2 = addRef("cp-plain", "2026-01-01T00:00:02Z", "plain text\nsecond line");
+    const c3 = addRef("cp-json", "2026-01-01T00:00:03Z", JSON.stringify(multilineMeta, null, 2));
+    const c4 = addRef(
+      "cp-compact",
+      "2026-01-01T00:00:04Z",
+      JSON.stringify({ label: "Latest", trackId: "t2", turnId: "u2", createdAt: "2026-01-01T00:00:05.000Z" }),
+    );
+
+    const logFile = path.join(shimDir, "git.log");
+    const useShim = process.platform !== "win32";
+    if (useShim) {
+      const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+      fs.writeFileSync(
+        path.join(shimDir, "git"),
+        `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${logFile}"\nexec "${realGit}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      fs.writeFileSync(logFile, "", "utf8");
+      process.env.PATH = `${shimDir}:${origPath ?? ""}`;
+    }
+
+    const all = await listWorkspaceCheckpoints(tmp, 0);
+    assert.equal(all.length, 4);
+    assert.deepEqual(all.map((cp) => cp.id), ["cp-compact", "cp-json", "cp-plain", "cp-empty"]);
+    assert.equal(all[0].commit, c4);
+    assert.equal(all[0].label, "Latest");
+    assert.equal(all[1].commit, c3);
+    assert.equal(all[1].label, multilineMeta.label);
+    assert.equal(all[1].trackId, "track-json");
+    assert.equal(all[1].turnId, "turn-json");
+    assert.equal(all[1].createdAt, multilineMeta.createdAt);
+    assert.equal(all[2].commit, c2);
+    assert.equal(all[2].label, undefined);
+    assert.equal(all[3].commit, c1);
+    assert.equal(all[3].label, undefined);
+
+    if (useShim) {
+      const calls = fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean);
+      assert.deepEqual(calls.map((c) => c.split(" ")[0]), ["rev-parse", "for-each-ref"]);
+      assert.match(calls[1], /--count=25\b/);
+      fs.writeFileSync(logFile, "", "utf8");
+    }
+
+    const limited = await listWorkspaceCheckpoints(tmp, 2, { skipRepoCheck: true });
+    assert.deepEqual(limited.map((cp) => cp.id), ["cp-compact", "cp-json"]);
+
+    const fractional = await listWorkspaceCheckpoints(tmp, 2.9, { skipRepoCheck: true });
+    assert.equal(fractional.length, 2);
+
+    const nanLimit = await listWorkspaceCheckpoints(tmp, Number.NaN, { skipRepoCheck: true });
+    assert.equal(nanLimit.length, 4);
+
+    if (useShim) {
+      const calls = fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean);
+      assert.deepEqual(calls.map((c) => c.split(" ")[0]), ["for-each-ref", "for-each-ref", "for-each-ref"]);
+      assert.match(calls[0], /--count=2\b/);
+      assert.match(calls[1], /--count=2\b/);
+      assert.match(calls[2], /--count=25\b/);
+    }
+  } finally {
+    process.env.PATH = origPath;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(shimDir, { recursive: true, force: true });
   }
 });
 

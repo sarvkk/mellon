@@ -522,6 +522,161 @@ test("desktop updater: state descriptions cover lifecycle", () => {
   );
 });
 
+test("writeWorkspace skips unchanged FTS5 re-indexing only when safe", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    let ftsDeletes = 0;
+    let ftsInserts = 0;
+    const origRun = db.run.bind(db);
+    db.run = (sql, params) => {
+      if (sql.includes("DELETE FROM search_fts")) ftsDeletes += 1;
+      if (sql.includes("INSERT INTO search_fts")) ftsInserts += 1;
+      return origRun(sql, params);
+    };
+    const resetCounts = () => {
+      ftsDeletes = 0;
+      ftsInserts = 0;
+    };
+
+    const baseTrack = { id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:00Z" };
+    const baseTurn = {
+      id: "u1",
+      prompt: "Define idempotency",
+      answerMarkdown: "Same effect when applied multiple times.",
+      bookmarked: false,
+    };
+    writeWorkspace(db, { sessions: [baseTrack], turnsByTrack: { t1: [baseTurn] } });
+    ensureWorkspaceSearchIndex(db);
+
+    // v2: metadata-only track + turn updates skip DELETE/INSERT on search_fts.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ ...baseTrack, updatedAt: "2026-01-01T00:00:01Z" }],
+      turnsByTrack: { t1: [{ ...baseTurn, bookmarked: true }] },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+
+    // v2: text change still re-indexes.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ ...baseTrack, updatedAt: "2026-01-01T00:00:02Z" }],
+      turnsByTrack: {
+        t1: [{ ...baseTurn, bookmarked: true, answerMarkdown: "Repeating gives identical state." }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "identical")[0]?.turnId, "u1");
+    assert.equal(searchWorkspaceFts(db, "multiple").length, 0);
+
+    // v1: metadata-only update still re-indexes so stale rows self-heal.
+    origRun(
+      `INSERT INTO app_state (key, value, updated_at) VALUES ('workspaceSearchVersion', '1', '2026-01-01')
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    );
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ ...baseTrack, updatedAt: "2026-01-01T00:00:03Z" }],
+      turnsByTrack: {
+        t1: [{ ...baseTurn, bookmarked: false, answerMarkdown: "Repeating gives identical state." }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 2, ftsInserts: 2 });
+
+    // Restore v2 for fail-open and duplicate-ID checks.
+    origRun(
+      `UPDATE app_state SET value = '2' WHERE key = 'workspaceSearchVersion'`,
+    );
+
+    // Corrupt JSON and non-object "null" prior.data fail open and re-index.
+    for (const badPrior of ["{corrupt-json", "null"]) {
+      origRun("UPDATE turns SET data = ? WHERE track_id = 't1' AND id = 'u1'", [badPrior]);
+      resetCounts();
+      writeWorkspace(db, {
+        sessions: [{ ...baseTrack, updatedAt: "2026-01-01T00:00:03Z" }],
+        turnsByTrack: {
+          t1: [{ ...baseTurn, answerMarkdown: "Recovered indexed text." }],
+        },
+      });
+      assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+      assert.equal(searchWorkspaceFts(db, "recovered")[0]?.turnId, "u1");
+    }
+
+    // Oversized prior.data (> 256 KB) skips JSON.parse and fails open.
+    origRun("UPDATE turns SET data = ? WHERE track_id = 't1' AND id = 'u1'", [
+      JSON.stringify({ ...baseTurn, answerMarkdown: "Recovered indexed text.", raw: "x".repeat(270_000) }),
+    ]);
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ ...baseTrack, updatedAt: "2026-01-01T00:00:03Z" }],
+      turnsByTrack: {
+        t1: [{ ...baseTurn, answerMarkdown: "Recovered indexed text." }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+
+    // Duplicate IDs [A, B] in one payload leave search_fts matching B (not stale A).
+    writeWorkspace(db, {
+      sessions: [
+        { id: "t1", title: "TempTrackA", updatedAt: "2026-01-01T00:00:04Z" },
+        { id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:05Z" },
+      ],
+      turnsByTrack: {
+        t1: [
+          { id: "u1", prompt: "First", answerMarkdown: "DuplicateTokenOne" },
+          { id: "u1", prompt: "Define idempotency", answerMarkdown: "Recovered indexed text." },
+        ],
+      },
+    });
+    assert.equal(searchWorkspaceFts(db, "TempTrackA").length, 0);
+    assert.ok(searchWorkspaceFts(db, "Alpha").some((hit) => hit.kind === "track" && hit.trackId === "t1"));
+    assert.equal(searchWorkspaceFts(db, "DuplicateTokenOne").length, 0);
+    assert.equal(searchWorkspaceFts(db, "recovered")[0]?.turnId, "u1");
+
+    // answerMarkdown: "" takes precedence over legacy answer fallback (matching ftsIndexTurn).
+    writeWorkspace(db, {
+      sessions: [{ id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:06Z" }],
+      turnsByTrack: {
+        t1: [{ id: "u1", prompt: "Fallback check", answerMarkdown: "", answer: "LegacyAnswerToken" }],
+      },
+    });
+    assert.equal(searchWorkspaceFts(db, "LegacyAnswerToken").length, 0);
+
+    // Changing only ignored legacy `answer` while answerMarkdown stays "" skips re-index.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:06Z" }],
+      turnsByTrack: {
+        t1: [{ id: "u1", prompt: "Fallback check", answerMarkdown: "", answer: "DifferentLegacyToken" }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+
+    // Removing answerMarkdown exposes legacy `answer` and re-indexes it.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:06Z" }],
+      turnsByTrack: {
+        t1: [{ id: "u1", prompt: "Fallback check", answer: "DifferentLegacyToken" }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "DifferentLegacyToken")[0]?.turnId, "u1");
+
+    // Setting answerMarkdown back to "" clears the fallback token from search_fts.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [{ id: "t1", title: "Alpha", updatedAt: "2026-01-01T00:00:06Z" }],
+      turnsByTrack: {
+        t1: [{ id: "u1", prompt: "Fallback check", answerMarkdown: "", answer: "DifferentLegacyToken" }],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "DifferentLegacyToken").length, 0);
+  } finally {
+    db.close();
+  }
+});
+
 test("document sync reuses the connection cache and invalidates it on delete", async () => {
   const db = await openLocalDatabase({ inMemory: true });
   try {

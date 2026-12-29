@@ -306,7 +306,7 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
         turn.cancelled = true;
         abortController.abort();
       });
-      const projectContext = cwd ? buildProjectContextPrompt(cwd) : undefined;
+      const projectContext = cwd ? buildProjectContextPrompt(cwd, learningMode) : undefined;
       await runHttpProviderPrompt({
         providerId: agentId,
         config: providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId],
