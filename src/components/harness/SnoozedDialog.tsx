@@ -116,7 +116,7 @@ export function SnoozedDialog({
                           <span>·</span>
                           <span>{wakeAt}</span>
                           <span>·</span>
-                          <span>{ACP_AGENTS[s.agentId].shortLabel}</span>
+                          <span>{ACP_AGENTS[s.agentId]?.shortLabel ?? s.agentId}</span>
                         </p>
                       </div>
                     </div>

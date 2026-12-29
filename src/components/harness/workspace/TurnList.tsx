@@ -201,7 +201,7 @@ const TurnItem = React.memo(function TurnItem({
             <div className="flex min-w-0 flex-1 items-center gap-x-2">
               <h2 className="shrink-0 text-[13px] font-medium text-ink">
                 <span className="sr-only">Response {turnIndex + 1} from </span>
-                {ACP_AGENTS[turn.agentId].shortLabel}
+                {ACP_AGENTS[turn.agentId]?.shortLabel ?? turn.agentId}
               </h2>
               <span
                 className="shrink-0 font-mono text-[11px] font-medium"
@@ -339,7 +339,7 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
     activeModel,
     modelConfigFor(agentSessions?.[agentId])?.options,
   );
-  const retryTitle = `Retry with ${ACP_AGENTS[agentId].shortLabel}${
+  const retryTitle = `Retry with ${ACP_AGENTS[agentId]?.shortLabel ?? agentId}${
     activeModelLabel ? ` · ${activeModelLabel}` : ""
   }`;
 

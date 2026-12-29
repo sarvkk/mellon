@@ -1,5 +1,6 @@
 import {
   ACP_AGENTS,
+  normalizeAcpAgentId,
   type AcpAgentId,
   type HarnessTurn,
   type ThinkingStep,
@@ -115,7 +116,7 @@ export function reduceTurnEvent(
           ),
           answerMarkdown:
             error?.interrupted ? `${answer ? `${answer}\n\n` : ""}> ${message}`
-              : answer || `Could not run ${ACP_AGENTS[agentForTurn].shortLabel}: ${message}`,
+              : answer || `Could not run ${ACP_AGENTS[agentForTurn]?.shortLabel ?? agentForTurn}: ${message}`,
         },
         errorMessage: message,
       };
@@ -183,7 +184,7 @@ export function normalizeWorkspaceSnapshot(
         ...(s as unknown as RuntimeSession),
         id: String(s.id),
         title: typeof s.title === "string" && s.title ? s.title : "New track",
-        agentId: (typeof s.agentId === "string" ? s.agentId : "opencode") as AcpAgentId,
+        agentId: normalizeAcpAgentId(s.agentId),
         updatedAt: typeof s.updatedAt === "string" ? s.updatedAt : "Just now",
       }))
     : [];
@@ -192,7 +193,10 @@ export function normalizeWorkspaceSnapshot(
   if (ws.turnsByTrack && typeof ws.turnsByTrack === "object") {
     for (const [trackId, list] of Object.entries(ws.turnsByTrack)) {
       if (!Array.isArray(list)) continue;
-      turnsByTrack[trackId] = list as unknown as HarnessTurn[];
+      turnsByTrack[trackId] = (list as Array<Record<string, unknown>>).map((t) => ({
+        ...(t as unknown as HarnessTurn),
+        agentId: normalizeAcpAgentId(t?.agentId),
+      }));
     }
   }
 
@@ -215,9 +219,15 @@ export function normalizeWorkspaceSnapshot(
       : "";
 
   const drafts: RuntimeDraft[] = Array.isArray(ws.drafts)
-    ? (ws.drafts as RuntimeDraft[]).filter(
-        (d) => d && typeof d.text === "string" && d.text.trim(),
-      )
+    ? (ws.drafts as Array<Record<string, unknown>>)
+        .filter((d) => d && typeof d.text === "string" && d.text.trim())
+        .map((d) => ({
+          ...(d as unknown as RuntimeDraft),
+          id: typeof d.id === "string" && d.id ? d.id : String(d.id ?? ""),
+          text: d.text as string,
+          agentId: normalizeAcpAgentId(d.agentId),
+          updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : "Just now",
+        }))
     : [];
 
   return {
