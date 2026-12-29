@@ -27,7 +27,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ isGitRepo: false, checkpoints: [] });
     }
     const limit = Math.min(100, Math.max(1, Number(parsed.data.limit) || 25));
-    const checkpoints = await listWorkspaceCheckpoints(projectPath, limit);
+    const checkpoints = await listWorkspaceCheckpoints(projectPath, limit, {
+      skipRepoCheck: true,
+    });
     return NextResponse.json({ isGitRepo: true, checkpoints });
   } catch (err) {
     return serverError(err, "Failed to list checkpoints.");
