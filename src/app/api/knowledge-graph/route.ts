@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { KnowledgeGraphData } from "@/lib/knowledge-graph";
 import {
-  loadKnowledgeGraphFromStore,
+  loadStudyGraph,
   saveKnowledgeGraphToStore,
 } from "@/lib/knowledge-graph-store";
 import { SCHEMA_VERSIONS, schemaErrorResponseMessage } from "@/lib/store-schema";
@@ -15,7 +15,7 @@ const MAX_GRAPH_BYTES = 5 * 1024 * 1024;
 
 export async function GET() {
   try {
-    const graph = await loadKnowledgeGraphFromStore();
+    const graph = await loadStudyGraph();
     return NextResponse.json({ graph });
   } catch (err) {
     const schemaMessage = schemaErrorResponseMessage(err);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {activeTrack, trackTitle} from "@/lib/track-context";
+import {activeTrack, trackContext, trackTitle} from "@/lib/track-context";
 import {reviewQueue, gradeConceptInGraph, evidenceLabel, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import {afterGrade, resumeBatch} from "@/lib/review-batch";
 
@@ -53,4 +53,16 @@ test("resumed batches do not refill, repeat a miss, or apply an old answer to a 
   assert.ok(!next.remaining.includes(batch.remaining[0]));
   for (let i = 0; i < 4; i++) next = afterGrade(plan, next);
   assert.equal(next.remaining.length, 0);
+});
+
+test("continuation uses visible questions even when concept metadata exceeds the preview window", () => {
+  const track = {id: "t", title: "Name", updatedAt: old, agentId: "codex" as const};
+  const context = (answerMarkdown: string) => trackContext(track, [
+    {answerMarkdown} as Parameters<typeof trackContext>[1][number],
+  ]);
+  const metadata = `<mellon-concepts>{"concepts":[{"summary":"${"x".repeat(4100)}","prompt":"Hidden recall?"}]}`;
+  assert.equal(context(`What comes next?
+${metadata}</mellon-concepts>`).question, "What comes next?");
+  assert.equal(context(`Done.
+${metadata}`).action, "Continue track");
 });

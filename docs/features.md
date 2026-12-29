@@ -2,12 +2,15 @@
 
 ## First launch, tour, and learner profile
 
-Mellon opens directly in the composer instead of blocking on an onboarding
-wizard. If you want an overview of the six study modes, choose **Take a tour**
-from the empty state (replayable anytime). When you want to try Mellon without
-a connected model or internet connection, choose **Try an offline exercise** to
-work through the built-in hash-table deletion lesson (prediction, explanation,
-and transfer case).
+Mellon opens with an editable prompt. Pick an example to fill it in, or
+choose **Try an offline exercise** to study without an agent. **Take a tour**
+opens optional setup for your study mode, agent, appearance, and analytics.
+You can skip setup or start the walkthrough at the end.
+
+Returning learners can resume a track or review due questions below the
+composer. Open **Focus topics** in the sidebar to start a new track from a
+saved interest. Use the paperclip to attach files or link a project folder.
+Study packs and project tools are available under **Tools**.
 
 If an agent needs sign-in or a model probe fails, Mellon keeps your typed topic
 intact while you recheck the connection or pick another model. The model picker

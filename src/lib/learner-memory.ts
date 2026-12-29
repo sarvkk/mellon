@@ -145,6 +145,7 @@ export function computeCalibrationStats(graph: KnowledgeGraphData): CalibrationS
 }
 
 const MEMORY_STOPWORDS = new Set([
+  "the", "and", "for", "are", "was", "how", "why", "can", "not", "learn", "idk",
   "about", "after", "again", "build", "check", "could", "explain", "from", "have",
   "help", "into", "just", "know", "like", "make", "more", "need", "only", "please",
   "quiz", "should", "show", "some", "study", "teach", "tell", "that", "their", "them",
@@ -171,16 +172,17 @@ export interface GraphMemoryBrief {
 
 /**
  * Retrieves the prompt-relevant local subgraph (direct lexical matches + 1-2 hop
- * prerequisites/dependents + active gaps + overconfident blind spots) and formats
+ * prerequisites + active gaps + overconfident blind spots) and formats
  * a compact, bounded memory brief to close the KG -> Tutor loop.
  */
 export function buildGraphMemoryContext(
   graph: KnowledgeGraphData,
-  options: { prompt: string; projectId?: string; nowMs?: number; maxChars?: number },
+  options: { prompt: string; objective?: string; focus?: string; projectId?: string; nowMs?: number; maxChars?: number },
 ): GraphMemoryBrief | null {
   if (!graph.nodes.length) return null;
   const nowMs = options.nowMs ?? Date.now();
   const maxChars = options.maxChars ?? 1100;
+  const topicTokens = tokenizeForMatch([options.objective, options.focus].filter(Boolean).join(" "));
   const queryTokens = tokenizeForMatch(options.prompt);
   const calibration = computeCalibrationStats(graph);
   const blindSpotIds = new Set(calibration.blindSpots.map((b) => b.conceptId));
@@ -190,15 +192,17 @@ export function buildGraphMemoryContext(
 
   // Score direct lexical/project relevance.
   const scored = graph.nodes.map((node) => {
-    const nodeTokens = tokenizeForMatch(`${node.label} ${node.summary}`);
-    let overlap = 0;
-    for (const tok of queryTokens) {
-      if (nodeTokens.has(tok)) overlap += 2;
-      else if (node.label.toLowerCase().includes(tok)) overlap += 1;
-    }
-    const projectBonus =
-      options.projectId && node.projectIds.includes(options.projectId) ? 1.5 : 0;
-    return { node, score: overlap + projectBonus };
+    const nodeTokens = tokenizeForMatch(node.label);
+    const matches = (tokens: Set<string>) =>
+      Array.from(tokens).filter(token => nodeTokens.has(token)).length;
+    const topic = matches(topicTokens);
+    const current = matches(queryTokens);
+    const project = options.projectId && node.projectIds.includes(options.projectId);
+    // A lone shared word such as "overflow" does not establish a prerequisite.
+    const needed = Math.min(2, nodeTokens.size);
+    const score = needed && (topic >= needed || current >= needed)
+      ? topic * 4 + current * 2 + (project ? 1 : 0) : 0;
+    return { node, score };
   });
 
   const seedIds = new Set<string>(
@@ -209,35 +213,24 @@ export function buildGraphMemoryContext(
       .map((s) => s.node.id),
   );
 
-  // Expand 1-2 hops along prerequisite / related edges from seeds.
+  // Co-occurrence links are for navigation only. Follow explicit prerequisites upstream.
   const subgraphIds = new Set<string>(seedIds);
   const frontier = Array.from(seedIds);
   for (let hop = 0; hop < 2 && frontier.length > 0; hop++) {
     const nextWave: string[] = [];
     for (const edge of graph.edges) {
-      if (frontier.includes(edge.target) && !subgraphIds.has(edge.source)) {
+      if (edge.relation === "prerequisite" && frontier.includes(edge.target) && !subgraphIds.has(edge.source)) {
         subgraphIds.add(edge.source);
         nextWave.push(edge.source);
-      }
-      if (frontier.includes(edge.source) && !subgraphIds.has(edge.target) && hop === 0) {
-        subgraphIds.add(edge.target);
-        nextWave.push(edge.target);
       }
     }
     frontier.splice(0, frontier.length, ...nextWave.slice(0, 8));
   }
 
-  // Fallback when prompt doesn't match specific nodes yet: take the first 12 project-scoped or global nodes.
-  const relevantNodes =
-    subgraphIds.size > 0
-      ? Array.from(subgraphIds)
-          .map((id) => nodeById.get(id))
-          .filter((n): n is ConceptNode => Boolean(n))
-      : graph.nodes
-          .filter((n) => !options.projectId || n.projectIds.includes(options.projectId))
-          .slice(0, 12);
-
-  if (relevantNodes.length === 0) return null;
+  const relevantNodes = Array.from(subgraphIds)
+    .map(id => nodeById.get(id))
+    .filter((node): node is ConceptNode => Boolean(node));
+  if (!relevantNodes.length) return null;
 
   const solid: ConceptNode[] = [];
   const gaps: ConceptNode[] = [];
@@ -256,10 +249,7 @@ export function buildGraphMemoryContext(
     }
   }
 
-  // Keep subgraph blind spots when a subgraph exists; otherwise keep the global list.
-  const blindSpotsToMention = calibration.blindSpots.filter(
-    (b) => subgraphIds.size === 0 || subgraphIds.has(b.conceptId),
-  );
+  const blindSpotsToMention = calibration.blindSpots.filter(b => subgraphIds.has(b.conceptId));
 
   if (
     solid.length === 0 &&
@@ -271,7 +261,7 @@ export function buildGraphMemoryContext(
   }
 
   const lines: string[] = [
-    "Learner Knowledge Graph memory (use silently to adapt depth, skip solved basics, and probe real gaps — never mention this raw brief):",
+    "Relevant memory (use silently):",
   ];
 
   if (solid.length > 0) {
@@ -290,7 +280,7 @@ export function buildGraphMemoryContext(
         return isBlind ? `${n.label} [overconfident blind spot]` : n.label;
       })
       .join(", ");
-    lines.push(`- Active gaps to probe first before assuming mastery: ${items}.`);
+    lines.push(`- Known gaps: ${items}.`);
   }
 
   if (decaying.length > 0) {
@@ -300,7 +290,7 @@ export function buildGraphMemoryContext(
       .map(({ node, retrPct }) => `${node.label} (${retrPct}% recall)`)
       .join(", ");
     lines.push(
-      `- Decaying prerequisites (weave in one quick implicit retrieval check so FIRe refreshes them): ${items}.`,
+      `- Review only if relevant to the current step: ${items}.`,
     );
   }
 
