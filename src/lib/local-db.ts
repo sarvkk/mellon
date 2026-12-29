@@ -34,6 +34,7 @@ export interface LocalDb {
   readonly kind: "node:sqlite" | "sql.js";
   readonly dbPath: string;
   readonly schemaVersion: number;
+  readonly writeEpoch: number;
   readonly inTransaction: boolean;
   exec(sql: string): void;
   run(sql: string, params?: SqlParam[]): void;
@@ -372,6 +373,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
 
   let transactionDepth = 0;
   let txDirty = false;
+  let writeEpoch = 0;
   const persist = () => {
     if (inMemory || driver.kind !== "sql.js") return;
     const bytes = driver.exportBytes?.();
@@ -387,7 +389,10 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       });
       durableBytes = new Uint8Array(bytes);
     } catch (err) {
-      if (durableBytes) driver.restoreBytes?.(durableBytes);
+      if (durableBytes && driver.restoreBytes) {
+        driver.restoreBytes(durableBytes);
+        writeEpoch += 1;
+      }
       throw err;
     }
   };
@@ -396,6 +401,9 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     kind: driver.kind,
     dbPath,
     schemaVersion: DB_SCHEMA_VERSION,
+    get writeEpoch() {
+      return writeEpoch;
+    },
     get inTransaction() {
       return transactionDepth > 0;
     },
@@ -403,6 +411,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       if (transactionDepth === 0) db.transaction(() => db.exec(sql));
       else {
         txDirty = true;
+        writeEpoch += 1;
         driver.exec(sql);
       }
     },
@@ -410,6 +419,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       if (transactionDepth === 0) db.transaction(() => db.run(sql, params));
       else {
         txDirty = true;
+        writeEpoch += 1;
         driver.run(sql, params);
       }
     },
