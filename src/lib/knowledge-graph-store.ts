@@ -1,5 +1,6 @@
 import { recoverAssessments } from "./recover-assessments";
 import type { HarnessTurn } from "./acp/protocol";
+import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ensureStartupMaintenance, getMellonHome } from "./backup";
@@ -16,36 +17,96 @@ import {
   type FsrsRating,
   type KnowledgeGraphData,
 } from "./knowledge-graph";
-import { getLocalDatabase } from "./local-db";
+import { getLocalDatabase, type LocalDb } from "./local-db";
 import { SCHEMA_VERSIONS, loadVersionedJson } from "./store-schema";
+
+const GRAPH_META_KEYS = [
+  "knowledge_graph_updated_at",
+  "knowledge_graph_revision",
+  "knowledge_graph_tombstones",
+] as const;
+
+interface FileStatSignature {
+  exists: boolean;
+  mtimeMs: number;
+  size: number;
+  ino: number;
+}
+
+interface GraphCacheEntry {
+  jsonPath: string;
+  dataVersion: number | null;
+  revision: string | undefined;
+  jsonStat: FileStatSignature;
+  bakStat: FileStatSignature;
+  graph: KnowledgeGraphData;
+}
+
+const graphCache = new WeakMap<LocalDb, GraphCacheEntry>();
 
 function graphJsonPath(): string {
   return path.join(getMellonHome(), "knowledge-graph.json");
 }
 
-function readMetaString(
-  db: Awaited<ReturnType<typeof getLocalDatabase>>,
-  key: string,
-): string | undefined {
-  const row = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [key]);
-  if (!row?.value) return undefined;
+function statSignature(filePath: string): FileStatSignature {
   try {
-    const parsed = JSON.parse(row.value) as unknown;
-    return typeof parsed === "string" ? parsed : row.value;
+    const st = fs.statSync(filePath);
+    return { exists: true, mtimeMs: st.mtimeMs, size: st.size, ino: st.ino };
   } catch {
-    return row.value;
+    return { exists: false, mtimeMs: 0, size: 0, ino: 0 };
   }
 }
 
-function readTombstonesFromDb(
-  db: Awaited<ReturnType<typeof getLocalDatabase>>,
-): Record<string, string> | undefined {
-  const row = db.get<{ value: string }>(
-    "SELECT value FROM app_state WHERE key = 'knowledge_graph_tombstones'",
+function sameStat(a: FileStatSignature, b: FileStatSignature): boolean {
+  return (
+    a.exists === b.exists &&
+    a.mtimeMs === b.mtimeMs &&
+    a.size === b.size &&
+    a.ino === b.ino
   );
-  if (!row?.value) return undefined;
+}
+
+function cloneGraph(graph: KnowledgeGraphData): KnowledgeGraphData {
+  return {
+    ...graph,
+    ...(graph.tombstones ? { tombstones: { ...graph.tombstones } } : {}),
+    nodes: graph.nodes.map((node) => ({
+      ...node,
+      trackIds: [...node.trackIds],
+      projectIds: [...node.projectIds],
+      evidence: node.evidence.map((entry) => ({ ...entry })),
+      ...(node.fsrs ? { fsrs: { ...node.fsrs } } : {}),
+      ...(node.recallPrompts
+        ? { recallPrompts: node.recallPrompts.map((prompt) => ({ ...prompt })) }
+        : {}),
+    })),
+    edges: graph.edges.map((edge) => ({
+      ...edge,
+      trackIds: [...edge.trackIds],
+    })),
+  };
+}
+
+function readDataVersion(db: LocalDb): number | null {
+  if (db.kind !== "node:sqlite") return null;
+  const row = db.get<{ data_version?: number }>("PRAGMA data_version");
+  return typeof row?.data_version === "number" ? row.data_version : null;
+}
+
+function parseMetaString(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(row.value) as unknown;
+    const parsed = JSON.parse(raw) as unknown;
+    return typeof parsed === "string" ? parsed : raw;
+  } catch {
+    return raw;
+  }
+}
+
+function parseTombstones(raw: string | undefined): Record<string, string> | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const clean: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
@@ -57,12 +118,41 @@ function readTombstonesFromDb(
   }
 }
 
-function readGraphFromDb(db: Awaited<ReturnType<typeof getLocalDatabase>>): KnowledgeGraphData | null {
+function readRevisionFromDb(db: LocalDb): string | undefined {
+  const row = db.get<{ value: string }>(
+    "SELECT value FROM app_state WHERE key = 'knowledge_graph_revision'",
+  );
+  return parseMetaString(row?.value);
+}
+
+function readGraphMeta(db: LocalDb): {
+  updatedAt: string | undefined;
+  revision: string | undefined;
+  tombstones: Record<string, string> | undefined;
+} {
+  const rows = db.all<{ key: string; value: string }>(
+    "SELECT key, value FROM app_state WHERE key IN (?, ?, ?)",
+    [...GRAPH_META_KEYS],
+  );
+  let rawUpdatedAt: string | undefined;
+  let rawRevision: string | undefined;
+  let rawTombstones: string | undefined;
+  for (const row of rows) {
+    if (row.key === "knowledge_graph_updated_at") rawUpdatedAt = row.value;
+    else if (row.key === "knowledge_graph_revision") rawRevision = row.value;
+    else if (row.key === "knowledge_graph_tombstones") rawTombstones = row.value;
+  }
+  return {
+    updatedAt: parseMetaString(rawUpdatedAt),
+    revision: parseMetaString(rawRevision),
+    tombstones: parseTombstones(rawTombstones),
+  };
+}
+
+function readGraphFromDb(db: LocalDb): KnowledgeGraphData | null {
   const conceptRows = db.all<{ data: string }>("SELECT data FROM knowledge_concepts");
   const edgeRows = db.all<{ data: string }>("SELECT data FROM knowledge_edges");
-  const updatedAt = readMetaString(db, "knowledge_graph_updated_at");
-  const revision = readMetaString(db, "knowledge_graph_revision");
-  const tombstones = readTombstonesFromDb(db);
+  const { updatedAt, revision, tombstones } = readGraphMeta(db);
   if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt && !tombstones) {
     return null;
   }
@@ -100,13 +190,15 @@ function readGraphFromDb(db: Awaited<ReturnType<typeof getLocalDatabase>>): Know
 }
 
 function writeGraphToDb(
-  db: Awaited<ReturnType<typeof getLocalDatabase>>,
+  db: LocalDb,
   graph: KnowledgeGraphData,
 ): void {
+  graphCache.delete(db);
   const nowMs = Date.now();
   const updatedAt = graph.updatedAt || new Date(nowMs).toISOString();
   const revision = graph.revision || randomUUID();
-  db.transaction(() => {
+  try {
+    db.transaction(() => {
     db.run("DELETE FROM knowledge_concepts");
     db.run("DELETE FROM knowledge_edges");
     db.run("DELETE FROM recall_prompts");
@@ -179,6 +271,10 @@ function writeGraphToDb(
       [JSON.stringify(graph.tombstones ?? {}), updatedAt],
     );
   });
+  } catch (err) {
+    graphCache.delete(db);
+    throw err;
+  }
 }
 
 /**
@@ -189,11 +285,33 @@ function writeGraphToDb(
 export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData> {
   ensureStartupMaintenance();
   const db = await getLocalDatabase();
+  const jsonPath = graphJsonPath();
+  const bakPath = `${jsonPath}.bak`;
+  const dataVersion = readDataVersion(db);
+  const revision = readRevisionFromDb(db);
+  const jsonStat = statSignature(jsonPath);
+  const bakStat = statSignature(bakPath);
+
+  const cached = graphCache.get(db);
+  if (
+    cached &&
+    cached.jsonPath === jsonPath &&
+    cached.dataVersion === dataVersion &&
+    cached.revision === revision &&
+    sameStat(cached.jsonStat, jsonStat) &&
+    sameStat(cached.bakStat, bakStat)
+  ) {
+    return cloneGraph(cached.graph);
+  }
+
   const fromDb = readGraphFromDb(db);
   const fromJson = await loadVersionedJson<Partial<KnowledgeGraphData>>(
-    graphJsonPath(),
+    jsonPath,
     "knowledgeGraph",
   );
+  // Re-stat after loadVersionedJson in case it migrated a legacy v0 file on disk.
+  const postJsonStat = statSignature(jsonPath);
+  const postBakStat = statSignature(bakPath);
 
   const jsonGraph: KnowledgeGraphData | null = fromJson
     ? {
@@ -221,10 +339,27 @@ export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData>
       writeGraphToDb(db, reconciled);
       return reconciled;
     }
+    graphCache.set(db, {
+      jsonPath,
+      dataVersion,
+      revision: fromDb.revision,
+      jsonStat: postJsonStat,
+      bakStat: postBakStat,
+      graph: cloneGraph(fromDb),
+    });
     return fromDb;
   }
 
-  return fromDb ?? EMPTY_KNOWLEDGE_GRAPH;
+  const resolved = fromDb ?? cloneGraph(EMPTY_KNOWLEDGE_GRAPH);
+  graphCache.set(db, {
+    jsonPath,
+    dataVersion,
+    revision: fromDb?.revision,
+    jsonStat: postJsonStat,
+    bakStat: postBakStat,
+    graph: cloneGraph(resolved),
+  });
+  return resolved;
 }
 
 /**
@@ -278,10 +413,26 @@ export async function saveKnowledgeGraphToStore(
     edges: baseGraph.edges,
   };
 
+  const jsonPath = graphJsonPath();
   writeGraphToDb(db, normalized);
-  await writeFileAtomic(graphJsonPath(), `${JSON.stringify(normalized, null, 2)}\n`, {
-    backup: true,
-  });
+  try {
+    await writeFileAtomic(jsonPath, `${JSON.stringify(normalized, null, 2)}\n`, {
+      backup: true,
+    });
+  } catch (err) {
+    graphCache.delete(db);
+    throw err;
+  }
+  if (readRevisionFromDb(db) === normalized.revision) {
+    graphCache.set(db, {
+      jsonPath,
+      dataVersion: readDataVersion(db),
+      revision: normalized.revision,
+      jsonStat: statSignature(jsonPath),
+      bakStat: statSignature(`${jsonPath}.bak`),
+      graph: cloneGraph(normalized),
+    });
+  }
   return normalized;
 }
 
