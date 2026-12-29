@@ -77,7 +77,7 @@ export function CommandPalette({
   onSelectSession?: (trackId: string, turnId?: string) => void;
   onExportTrack?: () => void;
   onOpenNotes?: () => void;
-  onOpenKnowledgeGraph?: () => void;
+  onOpenKnowledgeGraph?: (conceptId?: string) => void;
   onOpenPacks?: () => void;
   onOpenScarCard?: () => void;
   onOpenReader?: () => void;
@@ -195,7 +195,7 @@ export function CommandPalette({
                   } else if (hit.kind === "note") {
                     onOpenNotes?.();
                   } else if (hit.kind === "concept") {
-                    onOpenKnowledgeGraph?.();
+                    onOpenKnowledgeGraph?.(hit.path || hit.id);
                   }
                 };
                 return (
@@ -317,7 +317,7 @@ export function CommandPalette({
               <kbd className="font-mono text-[10px] text-dim">Alt+N</kbd>
             </CommandItem>
             {onOpenKnowledgeGraph && (
-              <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(onOpenKnowledgeGraph)}>
+              <CommandItem value="control-knowledge-graph" onSelect={() => runAndClose(() => onOpenKnowledgeGraph())}>
                 <Share2 className="h-3.5 w-3.5 text-brand" strokeWidth={1.75} />
                 <span className="flex-1">Open Knowledge Graph (2D / 3D)</span>
               </CommandItem>

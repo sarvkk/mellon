@@ -263,7 +263,7 @@ export interface FireGraphEdge {
   relation: string;
 }
 
-function prerequisiteSourcesByTarget(edges: readonly FireGraphEdge[]): Map<string, string[]> {
+export function buildPrerequisiteIndex(edges: readonly FireGraphEdge[]): Map<string, string[]> {
   const incoming = new Map<string, string[]>();
   for (const edge of edges) {
     if (edge.relation !== "prerequisite") continue;
@@ -280,11 +280,12 @@ function prerequisiteSourcesByTarget(edges: readonly FireGraphEdge[]): Map<strin
  */
 export function computePrerequisiteWeights(
   targetId: string,
-  edges: readonly FireGraphEdge[],
+  edgesOrIndex: readonly FireGraphEdge[] | Map<string, string[]>,
   baseDecay = 0.55,
   maxDepth = 4,
 ): Map<string, number> {
-  const incoming = prerequisiteSourcesByTarget(edges);
+  const incoming =
+    edgesOrIndex instanceof Map ? edgesOrIndex : buildPrerequisiteIndex(edgesOrIndex);
 
   const weights = new Map<string, number>();
   const queue: Array<{ id: string; depth: number; weight: number }> = [
@@ -387,13 +388,17 @@ export function buildTriagePlan(
   });
   const dueSet = new Set(dueNodes.map((n) => n.id));
 
-  // Precompute which due prerequisites each due node can knock out via FIRe.
+  // Build the prerequisite index once per plan instead of once per due node.
+  const prereqsByTarget = buildPrerequisiteIndex(edges);
+
+  // Precompute which non-gap due prerequisites each due node can knock out via FIRe.
+  // Misconceptions (`mastery === "gap"`) stay due until explicitly resolved.
   const knockMap = new Map<string, string[]>();
   for (const n of dueNodes) {
-    const weights = computePrerequisiteWeights(n.id, edges, 0.55, 4);
+    const weights = computePrerequisiteWeights(n.id, prereqsByTarget, 0.55, 4);
     const knocks: string[] = [];
     for (const [prereqId, weight] of weights.entries()) {
-      if (weight >= 0.25 && dueSet.has(prereqId)) {
+      if (weight >= 0.25 && dueSet.has(prereqId) && nodeMap.get(prereqId)?.mastery !== "gap") {
         knocks.push(prereqId);
       }
     }
@@ -466,8 +471,6 @@ export function buildTriagePlan(
   }
 
   // Knowledge Frontier: non-due introduced concepts whose prerequisites are all practiced/mastered.
-  const prereqsByTarget = prerequisiteSourcesByTarget(edges);
-
   const frontier: FrontierCandidate[] = [];
   for (const node of nodes) {
     if (node.mastery !== "introduced" || dueSet.has(node.id)) continue;

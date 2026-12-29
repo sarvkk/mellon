@@ -234,7 +234,7 @@ export function useMellonWorkspace() {
   const contextPct = contextUsagePct(derived.trackUsage);
 
   const composerNotice: React.ComponentProps<typeof PromptBar>["composerNotice"] = React.useMemo(() => {
-    const shortLabel = ACP_AGENTS[ui.agentId].shortLabel;
+    const shortLabel = ACP_AGENTS[ui.agentId]?.shortLabel ?? ui.agentId;
     if (derived.setupIssue) {
       return {
         blocksSend: derived.setupIssue !== "could not connect",
@@ -328,7 +328,7 @@ export function useMellonWorkspace() {
   };
   const resume = useContinuation(ws.activeProject?.id ?? "all", rs.activeSessionId, contexts, openTrack, () => ui.setReaderOpen(true));
 
-  let recipient = ACP_AGENTS[ui.agentId].shortLabel;
+  let recipient = ACP_AGENTS[ui.agentId]?.shortLabel ?? ui.agentId;
   if (isHttpAgentId(ui.agentId)) {
     const endpoint = workspace.httpProviders[ui.agentId]?.baseUrl || DEFAULT_HTTP_PROVIDERS[ui.agentId].baseUrl;
     try { recipient = new URL(endpoint).host; } catch { recipient = "an unconfigured provider"; }
@@ -368,6 +368,7 @@ export function useMellonWorkspace() {
     exportActiveTrackMarkdown: actions.exportActiveTrackMarkdown,
     graphOpen: ui.graphOpen,
     graphScope: ui.graphScope,
+    graphConceptId: ui.graphConceptId,
     packsOpen: ui.packsOpen,
     scarCardOpen: ui.scarCardOpen,
     readerOpen: ui.readerOpen,
@@ -410,6 +411,7 @@ export function useMellonWorkspace() {
     setCmdOpen: ui.setCmdOpen,
     setGraphOpen: ui.setGraphOpen,
     setGraphScope: ui.setGraphScope,
+    setGraphConceptId: ui.setGraphConceptId,
     setPacksOpen: ui.setPacksOpen,
     setScarCardOpen: ui.setScarCardOpen,
     setReaderOpen: ui.setReaderOpen,
@@ -503,6 +505,7 @@ export function useMellonWorkspace() {
     setNotesOpen: ui.setNotesOpen,
     setGraphOpen: ui.setGraphOpen,
     setGraphScope: ui.setGraphScope,
+    setGraphConceptId: ui.setGraphConceptId,
     setPacksOpen: ui.setPacksOpen,
     setScarCardOpen: ui.setScarCardOpen,
     readerOpen: ui.readerOpen,
@@ -604,6 +607,7 @@ export function useMellonWorkspace() {
     },
     onOpenKnowledgeGraph: () => {
       closeMobileSidebar();
+      ui.setGraphConceptId(null);
       ui.setGraphScope("all");
       ui.setGraphOpen(true);
     },

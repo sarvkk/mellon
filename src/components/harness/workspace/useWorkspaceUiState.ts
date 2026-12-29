@@ -40,6 +40,7 @@ export function useWorkspaceUiState() {
   const [onboardingOpen, setOnboardingOpen] = React.useState(false);
   const [graphOpen, setGraphOpen] = React.useState(false);
   const [graphScope, setGraphScope] = React.useState<"track" | "all">("all");
+  const [graphConceptId, setGraphConceptId] = React.useState<string | null>(null);
   const [packsOpen, setPacksOpen] = React.useState(false);
   const [scarCardOpen, setScarCardOpen] = React.useState(false);
   const [readerOpen, setReaderOpen] = React.useState(false);
@@ -120,6 +121,8 @@ export function useWorkspaceUiState() {
     setGraphOpen,
     graphScope,
     setGraphScope,
+    graphConceptId,
+    setGraphConceptId,
     packsOpen,
     setPacksOpen,
     scarCardOpen,

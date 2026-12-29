@@ -118,6 +118,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     exportActiveTrackMarkdown,
     graphOpen,
     graphScope,
+    graphConceptId,
     packsOpen,
     scarCardOpen,
     auditOpen,
@@ -164,6 +165,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     setCmdOpen,
     setGraphOpen,
     setGraphScope,
+    setGraphConceptId,
     setHandoffOpen,
     setInspectorOpen,
     setLearningMode,
@@ -222,7 +224,8 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onExportTrack={exportActiveTrackMarkdown}
           onOpenNotes={() => setNotesOpen(true)}
           onOpenHandoff={() => setHandoffOpen(true)}
-          onOpenKnowledgeGraph={() => {
+          onOpenKnowledgeGraph={(conceptId) => {
+            setGraphConceptId(conceptId ?? null);
             setGraphScope("all");
             setGraphOpen(true);
           }}
@@ -295,11 +298,15 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
       {graphOpen && (
         <KnowledgeGraphDialog
           open={graphOpen}
-          onOpenChange={setGraphOpen}
+          onOpenChange={(nextOpen) => {
+            setGraphOpen(nextOpen);
+            if (!nextOpen) setGraphConceptId(null);
+          }}
           graph={knowledgeGraph}
           projectId={activeProject?.id}
           onReview={() => { setGraphOpen(false); setMicroDrillOpen(true); }}
           initialScope={graphScope}
+          initialConceptId={graphConceptId}
           activeTrackId={activeSessionId}
           sessions={sessions}
           onUpdateGraph={handleUpdateKnowledgeGraph}
@@ -465,11 +472,13 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
             if (!open && !revertingCheckpoint) setRevertTarget(null);
           }}
           agentLabel={
-            revertTarget ? ACP_AGENTS[revertTarget.turn.agentId].shortLabel : "This agent"
+            revertTarget
+              ? (ACP_AGENTS[revertTarget.turn.agentId]?.shortLabel ?? revertTarget.turn.agentId)
+              : "This agent"
           }
           canRollback={
             revertTarget
-              ? ACP_AGENTS[revertTarget.turn.agentId].capabilities.supportsRollback
+              ? Boolean(ACP_AGENTS[revertTarget.turn.agentId]?.capabilities.supportsRollback)
               : false
           }
           reverting={revertingCheckpoint}

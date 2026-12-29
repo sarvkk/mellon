@@ -5,6 +5,7 @@ import {DEFAULT_LEARNER_PROFILE, loadLearnerProfile, saveLearnerProfile, type Le
 import {
   EMPTY_KNOWLEDGE_GRAPH,
   broadcastKnowledgeGraphUpdate,
+  canonicalEdgeKey,
   loadKnowledgeGraph,
   saveKnowledgeGraph,
   subscribeKnowledgeGraphSync,
@@ -213,31 +214,75 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     void save();
   }, [learnerProfile.defaultMode]);
 
+  const graphSaveRef = React.useRef<(() => Promise<void>) | null>(null);
+  const pendingDeletedNodesRef = React.useRef<Set<string>>(new Set());
+  const pendingDeletedEdgesRef = React.useRef<Set<string>>(new Set());
+
   const handleUpdateKnowledgeGraph = React.useCallback((next: KnowledgeGraphData) => {
-    const prevIds = new Set(knowledgeGraphRef.current.nodes.map((n) => n.id));
+    const prevGraph = knowledgeGraphRef.current;
+    const prevIds = new Set(prevGraph.nodes.map((n) => n.id));
     const nextIds = new Set(next.nodes.map((n) => n.id));
-    const deletedNodeIds = Array.from(prevIds).filter((id) => !nextIds.has(id));
+    const newlyDeletedNodes = Array.from(prevIds).filter((id) => !nextIds.has(id));
+    for (const id of newlyDeletedNodes) pendingDeletedNodesRef.current.add(id);
+    for (const id of nextIds) pendingDeletedNodesRef.current.delete(id);
+
+    const deletedNodeSet = pendingDeletedNodesRef.current;
+    const nextEdgeKeys = new Set(
+      next.edges.map((e) => canonicalEdgeKey(e.source, e.target, e.relation)),
+    );
+    for (const e of prevGraph.edges) {
+      // Omit incident edges of deleted nodes; server reconciliation removes them automatically
+      if (deletedNodeSet.has(e.source) || deletedNodeSet.has(e.target)) continue;
+      const key = canonicalEdgeKey(e.source, e.target, e.relation);
+      if (!nextEdgeKeys.has(key)) pendingDeletedEdgesRef.current.add(key);
+    }
+    for (const key of nextEdgeKeys) pendingDeletedEdgesRef.current.delete(key);
+
+    const deletedNodeIds = Array.from(pendingDeletedNodesRef.current);
+    const deletedEdgeKeys = Array.from(pendingDeletedEdgesRef.current);
 
     knowledgeGraphRef.current = next;
     setKnowledgeGraph(next);
-    fetch("/api/knowledge-graph", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        graph: next,
-        ...(deletedNodeIds.length > 0 ? {deletedNodeIds} : {}),
-      }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: {graph?: KnowledgeGraphData} | null) => {
+    saveKnowledgeGraph(next);
+
+    const persist = async () => {
+      try {
+        const res = await fetch("/api/knowledge-graph", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            graph: next,
+            ...(deletedNodeIds.length > 0 ? {deletedNodeIds} : {}),
+            ...(deletedEdgeKeys.length > 0 ? {deletedEdgeKeys} : {}),
+          }),
+        });
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => null)) as {error?: string} | null;
+          throw new Error(payload?.error || `Save failed (${res.status})`);
+        }
+        const data = (await res.json().catch(() => null)) as {graph?: KnowledgeGraphData} | null;
+        // Guard against superseded responses overwriting newer optimistic edits
+        if (graphSaveRef.current !== persist) return;
+        pendingDeletedNodesRef.current.clear();
+        pendingDeletedEdgesRef.current.clear();
         if (data?.graph && Array.isArray(data.graph.nodes)) {
           if (data.graph.revision) lastConfirmedServerRevisionRef.current = data.graph.revision;
           knowledgeGraphRef.current = data.graph;
           setKnowledgeGraph(data.graph);
           broadcastKnowledgeGraphUpdate(data.graph);
         }
-      })
-      .catch(() => {});
+      } catch (err) {
+        if (graphSaveRef.current !== persist) return;
+        const detail = err instanceof Error && err.message ? err.message : "Could not save knowledge graph.";
+        toast.error(detail, {
+          id: "knowledge-graph-save",
+          action: {label: "Retry", onClick: () => void graphSaveRef.current?.()},
+        });
+      }
+    };
+    toast.dismiss("knowledge-graph-save");
+    graphSaveRef.current = persist;
+    void persist();
   }, []);
 
   const handleHttpProviderChange = React.useCallback(
