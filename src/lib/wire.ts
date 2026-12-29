@@ -1,5 +1,14 @@
-import { roadmapSchema } from "./roadmap";
+import { parseRoadmap, type Roadmap } from "./roadmap";
 import { z } from "zod";
+
+const roadmapFieldSchema = z.unknown().transform((value, ctx): Roadmap => {
+  const parsed = parseRoadmap(value);
+  if (!parsed) {
+    ctx.addIssue({ code: "custom", message: "Invalid roadmap" });
+    return z.NEVER;
+  }
+  return parsed;
+});
 
 export const acpAgentIdSchema = z.enum([
   "agy",
@@ -58,7 +67,7 @@ export const streamRequestSchema = z.object({
   cwd: z.string().optional(),
   projectId: z.string().max(128).optional(),
   learnerPrompt: z.string().optional(),
-  roadmap: roadmapSchema.optional(),
+  roadmap: roadmapFieldSchema.optional(),
   objective: z.string().max(320).optional(),
   resume: z.string().max(1400).optional(),
   switched: z.boolean().optional(),

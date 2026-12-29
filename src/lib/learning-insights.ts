@@ -1,20 +1,34 @@
-import { z } from "zod";
 import type { ConceptEvidence, KnowledgeGraphData } from "./knowledge-graph";
 
 export const DAY = 86_400_000;
 export const counterKey = "mellon-learning-counts:v1";
-const count = z.number().int().nonnegative().safe().default(0);
-const totals = z.object({
-  attempts: count, returns: count, reviews: count, recoveries: count, delayed: count,
-});
-const days = z.array(totals.extend({ day: z.number().int() })).max(7);
-type Counts = z.infer<typeof totals>;
-type Daily = z.infer<typeof days>;
+type Counts = { attempts: number; returns: number; reviews: number; recoveries: number; delayed: number };
+type Daily = (Counts & { day: number })[];
+
+const emptyCounts = (): Counts => ({ attempts: 0, returns: 0, reviews: 0, recoveries: 0, delayed: 0 });
+const parseCount = (v: unknown): number | null =>
+  v === undefined ? 0 : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+
+function parseDays(raw: unknown): Daily {
+  if (!Array.isArray(raw) || raw.length > 7) return [];
+  const rows: Daily = [];
+  for (const r of raw) {
+    if (typeof r !== "object" || r === null || Array.isArray(r)) return [];
+    const o = r as Record<string, unknown>;
+    const day = o.day;
+    const attempts = parseCount(o.attempts), returns = parseCount(o.returns),
+      reviews = parseCount(o.reviews), recoveries = parseCount(o.recoveries), delayed = parseCount(o.delayed);
+    if (typeof day !== "number" || !Number.isSafeInteger(day) || attempts === null ||
+        returns === null || reviews === null || recoveries === null || delayed === null) return [];
+    rows.push({ day, attempts, returns, reviews, recoveries, delayed });
+  }
+  return rows;
+}
 
 export function readCounts(now = Date.now()): Daily {
   try {
     const today = Math.floor(now / DAY);
-    return days.parse(JSON.parse(localStorage.getItem(counterKey) ?? "[]"))
+    return parseDays(JSON.parse(localStorage.getItem(counterKey) ?? "[]"))
       .filter(row => row.day > today - 7 && row.day <= today);
   } catch { return []; }
 }
@@ -25,7 +39,7 @@ export function recordLearning(events: (keyof Counts)[], now = Date.now()) {
   try {
     const rows = readCounts(now);
     const day = Math.floor(now / DAY);
-    const row = rows.find(r => r.day === day) ?? { day, ...totals.parse({}) };
+    const row = rows.find(r => r.day === day) ?? { day, ...emptyCounts() };
     for (const key of events) row[key]++;
     localStorage.setItem(counterKey, JSON.stringify([...rows.filter(r => r.day !== day), row]));
   } catch { /* Storage may be disabled. Learning should still work. */ }
@@ -36,7 +50,7 @@ export function sumCounts(rows: Daily) {
     attempts: sum.attempts + row.attempts, returns: sum.returns + row.returns,
     reviews: sum.reviews + row.reviews, recoveries: sum.recoveries + row.recoveries,
     delayed: sum.delayed + row.delayed,
-  }), totals.parse({}));
+  }), emptyCounts());
 }
 
 function demonstrated(e: ConceptEvidence) {
