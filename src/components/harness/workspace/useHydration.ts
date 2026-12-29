@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type {HarnessTurn, AcpAgentId} from "@/lib/acp/protocol";
+import {normalizeAcpAgentId, type HarnessTurn, type AcpAgentId} from "@/lib/acp/protocol";
 import type {UnsavedDraft} from "@/components/beautiful-ui/SidebarNav";
 import type {RuntimeSession} from "@/lib/client-runtime/types";
 
@@ -60,17 +60,23 @@ export function useHydration(params: UseHydrationParams) {
         if (saved.turnsByTrack && typeof saved.turnsByTrack === "object") {
           for (const [trackId, list] of Object.entries(saved.turnsByTrack)) {
             if (!Array.isArray(list)) continue;
-            cleanedTurns[trackId] = list.map((t) => ({...t, isStreaming: false}));
+            cleanedTurns[trackId] = list.map((t) => ({
+              ...t,
+              agentId: normalizeAcpAgentId(t?.agentId),
+              isStreaming: false,
+            }));
           }
           setTurnsByTrack(cleanedTurns);
         }
         const restoredSessions = Array.isArray(saved.sessions)
-          ? saved.sessions.filter((s) => {
-              const hasTurns = (cleanedTurns[s.id]?.length ?? 0) > 0;
-              const isPlaceholder =
-                s.title === "New track" || (s.id === "track-1" && s.title === "Getting Started");
-              return hasTurns || !isPlaceholder;
-            })
+          ? saved.sessions
+              .filter((s) => {
+                const hasTurns = (cleanedTurns[s.id]?.length ?? 0) > 0;
+                const isPlaceholder =
+                  s.title === "New track" || (s.id === "track-1" && s.title === "Getting Started");
+                return hasTurns || !isPlaceholder;
+              })
+              .map((s) => ({...s, agentId: normalizeAcpAgentId(s.agentId)}))
           : [];
         setSessions(restoredSessions);
         const restoredDraftsByTrack: Record<string, string> = {};
@@ -85,7 +91,9 @@ export function useHydration(params: UseHydrationParams) {
           }
         }
         if (Array.isArray(saved.drafts)) {
-          restoredDraftList = saved.drafts.filter((d) => d && typeof d.text === "string" && d.text.trim());
+          restoredDraftList = saved.drafts
+            .filter((d) => d && typeof d.text === "string" && d.text.trim())
+            .map((d) => ({...d, agentId: normalizeAcpAgentId(d.agentId)}));
         }
         if (typeof saved.composerDraft === "string") {
           restoredComposerDraft = saved.composerDraft;
@@ -101,7 +109,9 @@ export function useHydration(params: UseHydrationParams) {
               composerDraft?: string;
             };
             if (Array.isArray(parsedDrafts.drafts)) {
-              restoredDraftList = parsedDrafts.drafts.filter((d) => d && typeof d.text === "string" && d.text.trim());
+              restoredDraftList = parsedDrafts.drafts
+                .filter((d) => d && typeof d.text === "string" && d.text.trim())
+                .map((d) => ({...d, agentId: normalizeAcpAgentId(d.agentId)}));
             }
             if (parsedDrafts.draftsByTrack && typeof parsedDrafts.draftsByTrack === "object") {
               for (const key of Object.keys(restoredDraftsByTrack)) {

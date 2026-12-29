@@ -16,6 +16,7 @@ const {
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { hydrateMacProcessPath } = require("./mac-env.cjs");
 const {
@@ -32,12 +33,39 @@ hydrateMacProcessPath();
 // switch can put the GPU process on X11 while the window uses Wayland.
 // Set any explicit backend on the executable command line (see launch.cjs).
 
+function loadOrCreateLocalSessionToken() {
+  const mellonHome = (process.env.MELLON_HOME || "").trim() || path.join(os.homedir(), ".mellon");
+  const tokenPath = path.join(mellonHome, "session-token");
+  try {
+    const existing = fs.readFileSync(tokenPath, "utf8").trim();
+    if (existing.length >= 32) return existing;
+  } catch {
+    // Token file does not exist yet.
+  }
+  const generated = crypto.randomBytes(24).toString("hex");
+  try {
+    fs.mkdirSync(mellonHome, { recursive: true });
+    fs.writeFileSync(tokenPath, `${generated}\n`, { mode: 0o600, flag: "wx" });
+    return generated;
+  } catch (err) {
+    if (err && err.code === "EEXIST") {
+      try {
+        const raced = fs.readFileSync(tokenPath, "utf8").trim();
+        if (raced.length >= 32) return raced;
+      } catch {
+        // Fall back to in-memory token.
+      }
+    }
+    return generated;
+  }
+}
+
 const isDev = process.env.ELECTRON_DEV === "1";
 const PREFERRED_PORT = Number(process.env.MELLON_PORT) || 3933;
 const CUSTOM_FRONTEND_URL = (process.env.MELLON_FRONTEND_URL || "").trim();
 const sessionToken =
   (process.env.MELLON_SESSION_TOKEN || "").trim() ||
-  (CUSTOM_FRONTEND_URL ? "" : crypto.randomBytes(24).toString("hex"));
+  (CUSTOM_FRONTEND_URL ? "" : loadOrCreateLocalSessionToken());
 const isSmokeTest = process.env.MELLON_SMOKE_TEST === "1";
 const appDir = path.resolve(__dirname, "..");
 
@@ -639,6 +667,20 @@ function toggleMicroDrillPopover(opts = {}) {
   return true;
 }
 
+function openWorkspaceInBrowser() {
+  const readyUrl = bootGate.getReadyUrl();
+  if (!readyUrl) return;
+  try {
+    const target = new URL(readyUrl);
+    if (sessionToken) {
+      target.searchParams.set("token", sessionToken);
+    }
+    void shell.openExternal(target.toString());
+  } catch {
+    // Ignore malformed URL.
+  }
+}
+
 function setupTrayAndShortcuts() {
   if (isSmokeTest) return;
   try {
@@ -676,6 +718,10 @@ function setupTrayAndShortcuts() {
             createWindow(readyUrl);
           }
         },
+      },
+      {
+        label: "Open in Browser",
+        click: () => openWorkspaceInBrowser(),
       },
       { type: "separator" },
       { label: "Quit Mellon", click: () => app.quit() },
@@ -854,6 +900,12 @@ function buildMenu() {
     {
       label: "Mellon",
       submenu: [
+        {
+          label: "Open in Browser",
+          accelerator: "CmdOrCtrl+Shift+B",
+          click: () => openWorkspaceInBrowser(),
+        },
+        { type: "separator" },
         { role: "reload", accelerator: "CmdOrCtrl+R" },
         { role: "forceReload" },
         { role: "toggleDevTools", accelerator: "CmdOrCtrl+Shift+I" },

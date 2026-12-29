@@ -480,6 +480,12 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
   },
 };
 
+export function normalizeAcpAgentId(value: unknown, fallback: AcpAgentId = "opencode"): AcpAgentId {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(ACP_AGENTS, value)
+    ? (value as AcpAgentId)
+    : fallback;
+}
+
 export function acpInstallHint(id: AcpAgentId, platform: NodeJS.Platform): string {
   if (id === "codex" && platform === "linux") {
     return 'npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp';

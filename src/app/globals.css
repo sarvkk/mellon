@@ -77,11 +77,20 @@
   --mode-code: #3d7a5c;
   --mode-crucible: #a8443a;
 
-  /* Knowledge graph concept-state colors (WCAG AA on light panels). */
+  /* Knowledge graph concept-state & semantic visual tokens (WCAG AA on light panels). */
   --kg-introduced: #606676;
   --kg-practiced: #845c12;
   --kg-mastered: #15733c;
   --kg-gap: #ac3921;
+  --kg-due: #b4690e;
+  --kg-frontier: #15733c;
+  --kg-blocker: #b91c1c;
+  --kg-edge: color-mix(in srgb, var(--fg) 30%, transparent);
+  --kg-edge-muted: color-mix(in srgb, var(--fg) 13%, transparent);
+  --kg-edge-prereq: color-mix(in srgb, var(--fg) 48%, transparent);
+  --kg-edge-contrast: color-mix(in srgb, var(--danger) 55%, var(--fg));
+  --kg-edge-active: var(--brand);
+  --kg-label-bg: color-mix(in srgb, var(--bg) 90%, transparent);
 }
 
 .dark {
@@ -95,6 +104,15 @@
   --kg-practiced: #c9a86a;
   --kg-mastered: #4ade80;
   --kg-gap: #f87171;
+  --kg-due: #e5a94c;
+  --kg-frontier: #4ade80;
+  --kg-blocker: #f87171;
+  --kg-edge: color-mix(in srgb, var(--fg) 26%, transparent);
+  --kg-edge-muted: color-mix(in srgb, var(--fg) 11%, transparent);
+  --kg-edge-prereq: color-mix(in srgb, var(--fg) 42%, transparent);
+  --kg-edge-contrast: color-mix(in srgb, var(--danger) 62%, var(--fg));
+  --kg-edge-active: var(--brand);
+  --kg-label-bg: color-mix(in srgb, var(--bg) 88%, transparent);
 }
 
 [data-slot="dialog-overlay"], [data-slot="drawer-overlay"] {

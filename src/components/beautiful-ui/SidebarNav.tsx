@@ -352,9 +352,11 @@ export function SidebarNav({
                       <div className="flex items-center gap-1.5 pr-5 text-[11px] text-dim">
                         <SquarePen className="h-3 w-3 shrink-0 text-brand" />
                         <span className="font-medium text-dim">Unsaved draft</span>
-                        <span className="truncate font-mono text-[10px] text-dim/70">
-                          · {ACP_AGENTS[draft.agentId].shortLabel}
-                        </span>
+                        {ACP_AGENTS[draft.agentId]?.shortLabel && (
+                          <span className="truncate font-mono text-[10px] text-dim/70">
+                            · {ACP_AGENTS[draft.agentId].shortLabel}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 line-clamp-2 break-words text-[13px] font-medium leading-snug text-ink">
                         {draft.text}

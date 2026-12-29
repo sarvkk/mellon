@@ -66,6 +66,8 @@ export interface KnowledgeGraphData {
   revision?: string;
   /** Deleted concept IDs mapped to their ISO deletion timestamp to block stale cross-window resurrections. */
   tombstones?: Record<string, string>;
+  /** Deleted canonical edge keys mapped to their ISO deletion timestamp. */
+  edgeTombstones?: Record<string, string>;
   nodes: ConceptNode[];
   edges: ConceptEdge[];
 }
@@ -85,17 +87,61 @@ export const KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION = [
   'Optional recall "prompt" or top-level "edges":[{"from":"A","to":"B","relation":"prerequisite"}]. Cite inspected files with lines where relevant.',
 ].join("\n");
 
+const SYMMETRIC_RELATIONS = new Set<ConceptRelation>(["relates_to", "contrasts_with"]);
+
+export function canonicalEdgeKey(
+  source: string,
+  target: string,
+  relation: ConceptRelation,
+): string {
+  if (SYMMETRIC_RELATIONS.has(relation)) {
+    const [a, b] = source <= target ? [source, target] : [target, source];
+    return `${a}<->${b}::${relation}`;
+  }
+  return `${source}-->${target}::${relation}`;
+}
+
+function shortStableHash(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 export function slugifyConceptId(label: string): string {
-  const slug = (
-    label
-      .toLowerCase()
-      .replace(/\+\+/g, "-plus-plus")
-      .replace(/\+/g, "-plus-")
-      .replace(/#/g, "-sharp-")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 64) || "concept"
+  const normalized = label.trim().normalize("NFKC").toLowerCase();
+  if (!normalized) return "concept";
+
+  const withOperators = normalized
+    .replace(/\+\+/g, "-plus-plus")
+    .replace(/\+/g, "-plus-")
+    .replace(/#/g, "-sharp-");
+
+  const hasNonAsciiWord = Array.from(withOperators).some(
+    (ch) => ch.charCodeAt(0) > 0x7f && /\p{L}|\p{N}|\p{M}/u.test(ch),
   );
+  let rawSlug: string;
+  if (hasNonAsciiWord) {
+    rawSlug = withOperators
+      .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
+      .replace(/^-+|-+$/g, "");
+  } else {
+    rawSlug = withOperators
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  let slug: string;
+  const codePoints = Array.from(rawSlug);
+  if (!rawSlug) {
+    slug = `u-${shortStableHash(normalized)}`;
+  } else if (codePoints.length > 64) {
+    slug = `${codePoints.slice(0, 55).join("").replace(/-+$/g, "")}-${shortStableHash(rawSlug)}`;
+  } else {
+    slug = rawSlug;
+  }
   return canonicalConceptId(slug);
 }
 
@@ -356,14 +402,20 @@ export function gradeConceptInGraph(
     for (const [prereqId, weight] of weights.entries()) {
       const prereq = nodeMap.get(prereqId);
       if (!prereq) continue;
-      const { state: nextPrereqFsrs, knockedOutDue } = applyImplicitRepetition(
+      const prevDueMs = Date.parse(prereq.fsrs?.dueAt ?? "");
+      const wasDue =
+        prereq.mastery === "gap" || (Number.isFinite(prevDueMs) && prevDueMs <= nowMs);
+      const { state: nextPrereqFsrs } = applyImplicitRepetition(
         prereq.fsrs,
         weight,
         nowMs,
       );
       prereq.fsrs = nextPrereqFsrs;
       propagatedIds.push(prereqId);
-      if (knockedOutDue) knockedOutIds.push(prereqId);
+      const nextDueMs = Date.parse(nextPrereqFsrs.dueAt);
+      const stillDue =
+        prereq.mastery === "gap" || (Number.isFinite(nextDueMs) && nextDueMs <= nowMs);
+      if (wasDue && !stillDue) knockedOutIds.push(prereqId);
     }
   }
 
@@ -453,10 +505,21 @@ export function mergeConceptsIntoGraph(
     touchedIds.push(id);
   }
 
-  const edgeKey = (s: string, t: string) => `${s}-->${t}`;
   const edgeMap = new Map<string, ConceptEdge>();
+  const connectedPairs = new Set<string>();
+  const pairKey = (a: string, b: string) => (a <= b ? `${a}|${b}` : `${b}|${a}`);
   for (const e of graph.edges) {
-    edgeMap.set(edgeKey(e.source, e.target), { ...e, trackIds: [...e.trackIds] });
+    const key = canonicalEdgeKey(e.source, e.target, e.relation);
+    const existing = edgeMap.get(key);
+    if (existing) {
+      existing.weight = Math.max(existing.weight, e.weight);
+      for (const tid of e.trackIds) {
+        if (!existing.trackIds.includes(tid)) existing.trackIds.push(tid);
+      }
+    } else {
+      edgeMap.set(key, { ...e, trackIds: [...e.trackIds] });
+    }
+    connectedPairs.add(pairKey(e.source, e.target));
   }
 
   for (const rawEdge of extracted.edges.slice(0, 8)) {
@@ -489,7 +552,8 @@ export function mergeConceptsIntoGraph(
         fsrs: createInitialFsrsState(nowMs),
       });
     }
-    const key = edgeKey(source, target);
+    const relation = rawEdge.relation || "relates_to";
+    const key = canonicalEdgeKey(source, target, relation);
     const existing = edgeMap.get(key);
     if (existing) {
       existing.weight += 1;
@@ -498,11 +562,12 @@ export function mergeConceptsIntoGraph(
       edgeMap.set(key, {
         source,
         target,
-        relation: rawEdge.relation || "relates_to",
+        relation,
         trackIds: [meta.trackId],
         weight: 1,
       });
     }
+    connectedPairs.add(pairKey(source, target));
   }
 
   // If multiple concepts appeared in one turn with no explicit edges, link sequentially so the track graph stays connected.
@@ -511,8 +576,8 @@ export function mergeConceptsIntoGraph(
       const source = touchedIds[i];
       const target = touchedIds[i + 1];
       if (source === target) continue;
-      const key = edgeKey(source, target);
-      if (!edgeMap.has(key)) {
+      if (!connectedPairs.has(pairKey(source, target))) {
+        const key = canonicalEdgeKey(source, target, "relates_to");
         edgeMap.set(key, {
           source,
           target,
@@ -520,6 +585,7 @@ export function mergeConceptsIntoGraph(
           trackIds: [meta.trackId],
           weight: 1,
         });
+        connectedPairs.add(pairKey(source, target));
       }
     }
   }
@@ -802,19 +868,32 @@ function mergeTwoConceptNodes(
     Number.isFinite(iUpdated) && (!Number.isFinite(sUpdated) || iUpdated >= sUpdated);
 
   let mastery: MasteryLevel;
-  let manualOverride = Boolean(server.manualOverride || incoming.manualOverride);
-  if (incoming.manualOverride && incomingIsNewer) {
-    mastery = incoming.mastery;
+  let manualOverride: boolean | undefined;
+  const authoritativeOverride = incomingIsNewer
+    ? incoming.manualOverride
+    : server.manualOverride;
+
+  if (authoritativeOverride === true) {
     manualOverride = true;
-  } else if (server.manualOverride && !incomingIsNewer) {
-    mastery = server.mastery;
-    manualOverride = true;
-  } else if (fsrs === sFsrs && sFsrs.reps + sFsrs.lapses > iFsrs.reps + iFsrs.lapses) {
-    mastery = server.mastery;
-  } else if (fsrs === iFsrs && iFsrs.reps + iFsrs.lapses > sFsrs.reps + sFsrs.lapses) {
-    mastery = incoming.mastery;
-  } else {
     mastery = incomingIsNewer ? incoming.mastery : server.mastery;
+  } else if (authoritativeOverride === false) {
+    manualOverride = false;
+    if (fsrs === sFsrs && sFsrs.reps + sFsrs.lapses > iFsrs.reps + iFsrs.lapses) {
+      mastery = server.mastery;
+    } else if (fsrs === iFsrs && iFsrs.reps + iFsrs.lapses > sFsrs.reps + sFsrs.lapses) {
+      mastery = incoming.mastery;
+    } else {
+      mastery = incomingIsNewer ? incoming.mastery : server.mastery;
+    }
+  } else {
+    manualOverride = undefined;
+    if (fsrs === sFsrs && sFsrs.reps + sFsrs.lapses > iFsrs.reps + iFsrs.lapses) {
+      mastery = server.mastery;
+    } else if (fsrs === iFsrs && iFsrs.reps + iFsrs.lapses > sFsrs.reps + sFsrs.lapses) {
+      mastery = incoming.mastery;
+    } else {
+      mastery = incomingIsNewer ? incoming.mastery : server.mastery;
+    }
   }
 
   return {
@@ -825,7 +904,7 @@ function mergeTwoConceptNodes(
         ? incoming.summary
         : server.summary,
     mastery,
-    manualOverride: manualOverride || undefined,
+    ...(manualOverride !== undefined ? { manualOverride } : { manualOverride: undefined }),
     trackIds,
     projectIds,
     evidence,
@@ -845,6 +924,7 @@ export function reconcileKnowledgeGraphs(
   incoming: KnowledgeGraphData,
   deletedNodeIds: readonly string[] = [],
   nowMs = Date.now(),
+  deletedEdgeKeys: readonly string[] = [],
 ): KnowledgeGraphData {
   const deleted = new Set(deletedNodeIds);
   const tombstones: Record<string, string> = { ...server.tombstones };
@@ -897,18 +977,34 @@ export function reconcileKnowledgeGraphs(
     nodeMap.set(node.id, { ...node, fsrs: ensureNodeFsrs(node, nowMs) });
   }
 
-  const edgeKey = (e: ConceptEdge) => `${e.source}-->${e.target}::${e.relation}`;
+  const deletedEdges = new Set(deletedEdgeKeys);
+  const edgeTombstones: Record<string, string> = { ...server.edgeTombstones };
+  const nowIso = new Date(nowMs).toISOString();
+  for (const key of deletedEdges) {
+    edgeTombstones[key] = nowIso;
+  }
+
+  const incomingUpdatedMs = Date.parse(incoming.updatedAt || "");
   const edgeMap = new Map<string, ConceptEdge>();
-  for (const edge of [...server.edges, ...incoming.edges]) {
+  const addEdge = (edge: ConceptEdge, fromIncoming: boolean) => {
     if (
       suppressedIds.has(edge.source) ||
       suppressedIds.has(edge.target) ||
       (tombstones[edge.source] && !nodeMap.has(edge.source)) ||
       (tombstones[edge.target] && !nodeMap.has(edge.target))
     ) {
-      continue;
+      return;
     }
-    const key = edgeKey(edge);
+    const key = canonicalEdgeKey(edge.source, edge.target, edge.relation);
+    if (deletedEdges.has(key)) return;
+    if (fromIncoming && edgeTombstones[key]) {
+      const tombMs = Date.parse(edgeTombstones[key]);
+      const isIntentionalRecreate =
+        incomingObservedServerRev ||
+        (Number.isFinite(incomingUpdatedMs) && Number.isFinite(tombMs) && incomingUpdatedMs > tombMs);
+      if (!isIntentionalRecreate) return;
+      delete edgeTombstones[key];
+    }
     const existing = edgeMap.get(key);
     if (existing) {
       edgeMap.set(key, {
@@ -919,13 +1015,18 @@ export function reconcileKnowledgeGraphs(
     } else {
       edgeMap.set(key, { ...edge, trackIds: [...edge.trackIds] });
     }
-  }
+  };
+
+  for (const edge of server.edges) addEdge(edge, false);
+  for (const edge of incoming.edges) addEdge(edge, true);
 
   const nextTombstones = pruneTombstones(tombstones, nowMs);
+  const nextEdgeTombstones = pruneTombstones(edgeTombstones, nowMs);
   return {
     version: 1,
-    updatedAt: new Date(nowMs).toISOString(),
+    updatedAt: nowIso,
     ...(nextTombstones ? { tombstones: nextTombstones } : {}),
+    ...(nextEdgeTombstones ? { edgeTombstones: nextEdgeTombstones } : {}),
     nodes: Array.from(nodeMap.values()),
     edges: Array.from(edgeMap.values()),
   };
@@ -977,9 +1078,9 @@ export function consolidateConcepts(graph:KnowledgeGraphData): KnowledgeGraphDat
   for(const edge of graph.edges) {
     const source=canonicalConceptId(edge.source),target=canonicalConceptId(edge.target);
     if(source===target) continue;
-    const key=source+"|"+target;
+    const key=canonicalEdgeKey(source,target,edge.relation);
     const prior=edges.get(key);
-    edges.set(key,{...edge,source,target,relation:prior?.relation==="prerequisite"?"prerequisite":edge.relation,
+    edges.set(key,{...edge,source,target,
       weight:Math.max(prior?.weight??0,edge.weight),trackIds:[...new Set([...(prior?.trackIds??[]),...edge.trackIds])]});
   }
   return {...graph,nodes:[...nodes.values()],edges:[...edges.values()]};

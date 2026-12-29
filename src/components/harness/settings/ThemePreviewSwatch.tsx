@@ -24,7 +24,7 @@ function SpecimenPane({
 }) {
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3"
+      className="flex h-full min-w-0 flex-1 flex-col justify-between gap-2.5 p-3"
       style={{
         backgroundColor: palette.canvas,
         color: palette.fg,
@@ -102,7 +102,7 @@ export function ThemeLiveSpecimen({
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-canvas">
-      <div className="flex items-center justify-between gap-2 border-b border-line bg-panel/70 px-3 py-1.5">
+      <div className="flex h-9 items-center justify-between gap-2 border-b border-line bg-panel/70 px-3">
         <div className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
@@ -151,16 +151,18 @@ export function ThemeLiveSpecimen({
         )}
       </div>
 
-      {effectiveMode === "split" && lightPalette ? (
-        <div className="grid grid-cols-2 divide-x divide-line">
-          <SpecimenPane palette={darkPalette} modeLabel="Dark" compact />
-          <SpecimenPane palette={lightPalette} modeLabel="Light" compact />
-        </div>
-      ) : effectiveMode === "light" && lightPalette ? (
-        <SpecimenPane palette={lightPalette} modeLabel="Light" />
-      ) : (
-        <SpecimenPane palette={darkPalette} modeLabel={lightPalette ? "Dark" : "Custom"} />
-      )}
+      <div className="h-[136px]">
+        {effectiveMode === "split" && lightPalette ? (
+          <div className="grid h-full grid-cols-2 divide-x divide-line">
+            <SpecimenPane palette={darkPalette} modeLabel="Dark" compact />
+            <SpecimenPane palette={lightPalette} modeLabel="Light" compact />
+          </div>
+        ) : effectiveMode === "light" && lightPalette ? (
+          <SpecimenPane palette={lightPalette} modeLabel="Light" />
+        ) : (
+          <SpecimenPane palette={darkPalette} modeLabel={lightPalette ? "Dark" : "Custom"} />
+        )}
+      </div>
     </div>
   );
 }
