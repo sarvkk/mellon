@@ -1,7 +1,10 @@
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { listPersistentAcpRuntimes } from "./acp-runtime";
 import type { AcpAgentId } from "./protocol";
+
+const execFileAsync = promisify(execFile);
 
 export interface AcpProcessResource {
   agentId: AcpAgentId;
@@ -46,22 +49,22 @@ export function parsePsRssBytes(output: string): number | null {
   return Number.isFinite(kb) && kb >= 0 ? kb * 1024 : null;
 }
 
-export function readProcessRssBytes(pid: number): number | null {
+export async function readProcessRssBytes(pid: number): Promise<number | null> {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   try {
-    const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+    const status = await readFile(`/proc/${pid}/status`, "utf8");
     const parsed = parseProcStatusRssBytes(status);
     if (parsed !== null) return parsed;
   } catch {
     // Not Linux or process exited; try `ps`.
   }
   try {
-    const output = execFileSync("ps", ["-o", "rss=", "-p", String(pid)], {
+    const { stdout } = await execFileAsync("ps", ["-o", "rss=", "-p", String(pid)], {
       encoding: "utf8",
       timeout: 1500,
       windowsHide: true,
     });
-    return parsePsRssBytes(output);
+    return parsePsRssBytes(stdout);
   } catch {
     return null;
   }
@@ -73,11 +76,11 @@ export interface RuntimePidEntry {
   pid: number | null;
 }
 
-export function buildResourceSnapshot(options?: {
+export async function buildResourceSnapshot(options?: {
   runtimes?: RuntimePidEntry[];
-  readRss?: (pid: number) => number | null;
+  readRss?: (pid: number) => number | null | Promise<number | null>;
   now?: string;
-}): ResourceSnapshot {
+}): Promise<ResourceSnapshot> {
   const readRss = options?.readRss ?? readProcessRssBytes;
   const mem = process.memoryUsage();
   const runtimes = options?.runtimes ?? [];
@@ -85,7 +88,7 @@ export function buildResourceSnapshot(options?: {
   let totalAcpRssBytes = 0;
   for (const runtime of runtimes) {
     if (runtime.pid === null || !Number.isInteger(runtime.pid) || runtime.pid <= 0) continue;
-    const rssBytes = readRss(runtime.pid);
+    const rssBytes = await readRss(runtime.pid);
     if (typeof rssBytes === "number") totalAcpRssBytes += rssBytes;
     acpRuntimes.push({
       agentId: runtime.agentId,
@@ -115,7 +118,7 @@ export function buildResourceSnapshot(options?: {
   };
 }
 
-export function getResourceSnapshot(): ResourceSnapshot {
+export function getResourceSnapshot(): Promise<ResourceSnapshot> {
   const entries: RuntimePidEntry[] = listPersistentAcpRuntimes().map((runtime) => ({
     agentId: runtime.agentId,
     cwd: runtime.cwd,

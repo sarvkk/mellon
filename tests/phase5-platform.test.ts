@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { parseAcpV2ToolEvent, acpV2ToolKindLabel } from "@/lib/acp/v2-events";
 import { acpInstallHint } from "@/lib/acp/protocol";
-import { parseProcStatusRssBytes, parsePsRssBytes, buildResourceSnapshot } from "@/lib/acp/resources";
+import { parseProcStatusRssBytes, parsePsRssBytes, buildResourceSnapshot, readProcessRssBytes } from "@/lib/acp/resources";
 import {
   loadAcpRegistry,
   parseAcpConfigFile,
@@ -98,7 +98,7 @@ test("acp v2 events: parses subagent and background shell lifecycles", () => {
   assert.equal(acpV2ToolKindLabel("write"), null);
 });
 
-test("resource monitor: parses proc/ps RSS and builds snapshot", () => {
+test("resource monitor: parses proc/ps RSS and builds snapshot", async () => {
   assert.equal(
     parseProcStatusRssBytes("Name:\tnode\nVmRSS:\t   2048 kB\nThreads: 1\n"),
     2048 * 1024,
@@ -108,21 +108,34 @@ test("resource monitor: parses proc/ps RSS and builds snapshot", () => {
   assert.equal(parsePsRssBytes("not-a-number"), null);
   assert.equal(parsePsRssBytes(""), null);
 
-  const snapshot = buildResourceSnapshot({
+  const rssByPid = new Map([[4242, 1000], [5151, 2000]]);
+  const snapshot = await buildResourceSnapshot({
     now: "2026-01-01T00:00:00.000Z",
     runtimes: [
       { agentId: "opencode", cwd: "/tmp/p", pid: 4242 },
       { agentId: "claude", cwd: "/tmp/p", pid: null },
       { agentId: "codex", cwd: "/tmp/p", pid: 5151 },
+      { agentId: "codex", cwd: "/tmp/p", pid: 6161 },
     ],
-    readRss: (pid) => (pid === 4242 ? 1000 : 2000),
+    readRss: async (pid) => rssByPid.get(pid) ?? null,
   });
   assert.equal(snapshot.timestamp, "2026-01-01T00:00:00.000Z");
-  assert.equal(snapshot.acpRuntimes.length, 2);
-  assert.equal(snapshot.acpRuntimes[0].rssBytes, 1000);
+  assert.deepEqual(snapshot.acpRuntimes.map(({ pid, rssBytes }) => [pid, rssBytes]), [
+    [4242, 1000],
+    [5151, 2000],
+    [6161, null],
+  ]);
   assert.equal(snapshot.totalAcpRssBytes, 3000);
   assert.equal(snapshot.totalRssBytes, snapshot.process.rssBytes + 3000);
   assert.equal(snapshot.host.nodeVersion, process.version);
+});
+
+test("resource monitor: reads current process RSS on Linux and macOS", {
+  skip: process.platform !== "linux" && process.platform !== "darwin",
+}, async () => {
+  const rssBytes = await readProcessRssBytes(process.pid);
+  assert.ok(rssBytes !== null && rssBytes > 0);
+  assert.equal(await readProcessRssBytes(0), null);
 });
 
 test("acp registry: base + user merge, partial overrides, and reset", () => {
