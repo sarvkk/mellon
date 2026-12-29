@@ -267,8 +267,9 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+      # Trade larger preview downloads for faster packaging.
       - name: Package free ad-hoc macOS build
-        run: node scripts/package-mac.mjs
+        run: node scripts/package-mac.mjs -c.mac.compression=store -c.dmg.writeUpdateInfo=false
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           # electron-builder skips signing on pull_request unless this is set.
