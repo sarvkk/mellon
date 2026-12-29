@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { parseAcpV2ToolEvent, acpV2ToolKindLabel } from "@/lib/acp/v2-events";
+import { acpInstallHint } from "@/lib/acp/protocol";
 import { parseProcStatusRssBytes, parsePsRssBytes, buildResourceSnapshot } from "@/lib/acp/resources";
 import {
   loadAcpRegistry,
@@ -23,6 +24,7 @@ import { openLocalDatabase } from "@/lib/local-db";
 import { writeWorkspace } from "@/lib/workspace-store";
 import {
   buildFtsMatchQuery,
+  ensureWorkspaceSearchIndex,
   isFtsAvailable,
   searchWorkspaceFts,
   syncSearchDocuments,
@@ -37,6 +39,13 @@ import {
 function envOf(values: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return { NODE_ENV: "test", ...values };
 }
+
+test("Codex ACP uses a user-local npm prefix on Linux", () => {
+  assert.equal(acpInstallHint("codex", "linux"), 'npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp');
+  for (const platform of ["win32", "darwin"] as const) {
+    assert.equal(acpInstallHint("codex", platform), "npm install --global @agentclientprotocol/codex-acp");
+  }
+});
 
 test("acp v2 events: parses subagent and background shell lifecycles", () => {
   const subStart = parseAcpV2ToolEvent({
@@ -257,7 +266,7 @@ test("SQLite FTS5 sync, ranking, and LIKE fallback", async () => {
           {
             id: "turn-1",
             prompt: "Explain scaled dot product attention",
-            answerMarkdown: "Positional encodings inject token order before attention.",
+            answerMarkdown: '<final_answer>Positional encodings inject token order before attention.</final_answer>\n<mellon-concepts>{"prompt":"HiddenRecallQuestion?"}</mellon-concepts>',
           },
         ],
       },
@@ -265,10 +274,20 @@ test("SQLite FTS5 sync, ranking, and LIKE fallback", async () => {
     assert.equal(searchWorkspaceFts(db, "softmax").length, 0);
     assert.ok(searchWorkspaceFts(db, "positional").some((hit) => hit.turnId === "turn-1"));
 
+    // An older index may still contain metadata from saved turns.
+    db.run("INSERT INTO app_state (key, value, updated_at) VALUES ('workspaceSearchVersion', '1', '2026-01-01')");
+    db.run("UPDATE search_fts SET body = body || ' HiddenRecallQuestion' WHERE kind = 'turn'");
+    assert.equal(searchWorkspaceFts(db, "HiddenRecallQuestion").length, 1);
+    ensureWorkspaceSearchIndex(db);
+    assert.equal(searchWorkspaceFts(db, "HiddenRecallQuestion").length, 0);
+    assert.doesNotMatch(searchWorkspaceFts(db, "positional")[0].snippet, /final_answer|concepts|HiddenRecall/);
+
     // Dropping FTS falls back to LIKE scanning instead of failing.
     db.exec("DROP TABLE search_fts");
     const fallback = searchWorkspaceFts(db, "positional");
-    assert.ok(fallback.some((hit) => hit.turnId === "turn-1"));
+    assert.equal(fallback[0]?.turnId, "turn-1");
+    assert.doesNotMatch(fallback[0].snippet, /final_answer|concepts|HiddenRecall/);
+    assert.equal(searchWorkspaceFts(db, "HiddenRecallQuestion").length, 0);
 
     // Removing the track clears its indexed turns.
     writeWorkspace(db, { sessions: [], turnsByTrack: {} });

@@ -1,3 +1,4 @@
+import { assertStandalone, hasSQLiteSidecars, nativeSqlite, withWorkspaceLock, workspaceSnapshot } from "./sqlite-files";
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs from "sql.js-fts5";
@@ -149,33 +150,21 @@ const DB_MIGRATIONS: Record<number, string[]> = {
   ],
 };
 
-async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDriver | null> {
+function openNodeSqlite(dbPath: string, inMemory: boolean): RawDriver | null {
+  if (!nativeSqlite) return null;
+  const db = new nativeSqlite.DatabaseSync(dbPath);
   try {
-    type PreparedStmt = {
-      run(...params: SqlParam[]): unknown;
-      all(...params: SqlParam[]): unknown[];
-      get(...params: SqlParam[]): unknown;
-    };
-    const mod = (await import("node:sqlite")) as unknown as {
-      DatabaseSync?: new (location: string) => {
-        exec(sql: string): void;
-        prepare(sql: string): PreparedStmt;
-        close(): void;
-      };
-    };
-    if (!mod?.DatabaseSync) return null;
-    const db = new mod.DatabaseSync(inMemory ? ":memory:" : dbPath);
     if (!inMemory) {
-      try {
-        db.exec("PRAGMA journal_mode = WAL");
-        db.exec("PRAGMA synchronous = NORMAL");
-        db.exec("PRAGMA temp_store = MEMORY");
-        db.exec("PRAGMA cache_size = -16000");
-        db.exec("PRAGMA busy_timeout = 5000");
-      } catch {
-        // Best-effort tuning; keep driver functional on restricted filesystems.
-      }
+      db.exec("PRAGMA busy_timeout = 5000");
+      const mode = db.prepare("PRAGMA journal_mode = WAL").get();
+      if (mode?.journal_mode !== "wal") throw new Error("SQLite could not enable WAL mode.");
+      db.exec("PRAGMA synchronous = FULL");
+      db.exec("PRAGMA temp_store = MEMORY");
+      db.exec("PRAGMA cache_size = -16000");
+      // Establish the WAL before releasing the lock to another runtime.
+      db.prepare("PRAGMA schema_version").get();
     }
+    type PreparedStmt = ReturnType<typeof db.prepare>;
     const stmtCache = new Map<string, PreparedStmt>();
     const getStmt = (sql: string): PreparedStmt => {
       let stmt = stmtCache.get(sql);
@@ -186,6 +175,17 @@ async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDri
       }
       return stmt;
     };
+    // Next can exit without calling closeLocalDatabase. Close synchronously
+    // so SQLite can checkpoint the last connection on an orderly shutdown.
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      process.off("exit", close);
+      stmtCache.clear();
+      db.close();
+    };
+    if (!inMemory) process.once("exit", close);
     return {
       kind: "node:sqlite",
       exec(sql) {
@@ -197,17 +197,11 @@ async function openNodeSqlite(dbPath: string, inMemory: boolean): Promise<RawDri
       all<T>(sql: string, params: SqlParam[]) {
         return getStmt(sql).all(...params) as T[];
       },
-      close() {
-        stmtCache.clear();
-        try {
-          db.close();
-        } catch {
-          // ignore double close
-        }
-      },
+      close,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    db.close();
+    throw error;
   }
 }
 
@@ -249,7 +243,8 @@ function resolveSqlJsWasm(): string | null {
 
 async function openSqlJs(existingBytes: Uint8Array | null): Promise<RawDriver> {
   const SQL = await getSqlJsModule();
-  let database = existingBytes ? new SQL.Database(existingBytes) : new SQL.Database();
+  // sql.js can mutate its input buffer. Keep the last durable image immutable.
+  let database = existingBytes ? new SQL.Database(new Uint8Array(existingBytes)) : new SQL.Database();
   return {
     kind: "sql.js",
     exec(sql) {
@@ -275,7 +270,7 @@ async function openSqlJs(existingBytes: Uint8Array | null): Promise<RawDriver> {
       return database.export();
     },
     restoreBytes(bytes) {
-      const restored = new SQL.Database(bytes);
+      const restored = new SQL.Database(new Uint8Array(bytes));
       database.close();
       database = restored;
     },
@@ -328,10 +323,11 @@ function isCorruptDatabase(error: unknown): boolean {
 
 /** Validates an on-disk backup before replacing a closed, corrupt workspace. */
 export async function restoreWorkspaceDatabase(dbPath: string, backupPath: string): Promise<string> {
-  if (["-wal", "-journal"].some((suffix) => fs.existsSync(dbPath + suffix))) {
-    throw new Error("Close Mellon and recover the SQLite journal before replacing the workspace.");
-  }
-  const saved = fs.readFileSync(backupPath);
+  assertStandalone(dbPath);
+  const saved = withWorkspaceLock(backupPath, () => {
+    assertStandalone(backupPath);
+    return fs.readFileSync(backupPath);
+  });
   const candidate = await openSqlJs(saved);
   try {
     const result = candidate.all<{ quick_check: string }>("PRAGMA quick_check", []);
@@ -346,18 +342,29 @@ export async function restoreWorkspaceDatabase(dbPath: string, backupPath: strin
   } finally {
     candidate.close();
   }
-  const preserved = backupFile(dbPath, "before-restore");
-  if (!preserved) throw new Error("Could not preserve the current workspace before restoring.");
-  writeFileAtomicSync(dbPath, saved, { backup: false });
-  return preserved;
+  return withWorkspaceLock(dbPath, () => {
+    assertStandalone(dbPath);
+    const preserved = backupFile(dbPath, "before-restore");
+    if (!preserved) throw new Error("Could not preserve the current workspace before restoring.");
+    writeFileAtomicSync(dbPath, saved, { backup: false });
+    return preserved;
+  });
 }
 
 async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb> {
   if (!inMemory) fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-  const fileExists = !inMemory && fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
-  const nodeDriver = await openNodeSqlite(dbPath, inMemory);
-  const existingBytes = !nodeDriver && fileExists ? new Uint8Array(fs.readFileSync(dbPath)) : null;
+  const openFile = () => {
+    const fileExists = fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
+    if (!fileExists) assertStandalone(dbPath);
+    const nodeDriver = openNodeSqlite(dbPath, false);
+    if (!nodeDriver) assertStandalone(dbPath);
+    const existingBytes = !nodeDriver && fileExists ? fs.readFileSync(dbPath) : null;
+    return { fileExists, nodeDriver, existingBytes };
+  };
+  const { fileExists, nodeDriver, existingBytes } = inMemory
+    ? { fileExists: false, nodeDriver: openNodeSqlite(dbPath, true), existingBytes: null }
+    : withWorkspaceLock(dbPath, openFile);
 
   const driver = nodeDriver ?? (await openSqlJs(existingBytes));
   let durableBytes: Uint8Array | null = existingBytes;
@@ -368,8 +375,15 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     const bytes = driver.exportBytes?.();
     if (!bytes) return;
     try {
-      writeFileAtomicSync(dbPath, bytes, { backup: false });
-      durableBytes = bytes;
+      withWorkspaceLock(dbPath, () => {
+        assertStandalone(dbPath);
+        const current = fs.existsSync(dbPath) ? fs.readFileSync(dbPath) : null;
+        if (durableBytes ? !current?.equals(durableBytes) : current?.length) {
+          throw new Error("Workspace changed in another process. Restart Mellon before saving again.");
+        }
+        writeFileAtomicSync(dbPath, bytes, { backup: false });
+      });
+      durableBytes = new Uint8Array(bytes);
     } catch (err) {
       if (durableBytes) driver.restoreBytes?.(durableBytes);
       throw err;
@@ -430,21 +444,24 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       throw new UnsupportedDbSchemaError(foundVersion);
     }
     if (fileExists && foundVersion === DB_SCHEMA_VERSION) {
-      if (existingBytes) {
-        writeFileAtomicSync(`${dbPath}.bak`, existingBytes, { backup: false });
-      } else {
-        try {
-          fs.copyFileSync(dbPath, `${dbPath}.bak`);
-        } catch {
-          // Best-effort backup snapshot for native node:sqlite
+      const backupPath = dbPath + ".bak";
+      const snapshot = existingBytes ?? workspaceSnapshot(dbPath);
+      withWorkspaceLock(backupPath, () => {
+        if (hasSQLiteSidecars(backupPath)) {
+          // An older backup may itself be open or awaiting recovery.
+          backupFile(dbPath, "startup", undefined, snapshot);
+        } else {
+          writeFileAtomicSync(backupPath, snapshot, { backup: false });
         }
-      }
+      });
     }
     if (foundVersion < DB_SCHEMA_VERSION) {
       if (fileExists) {
         backupFile(
           dbPath,
           foundVersion === 0 ? "pre-migrate-db-legacy" : `pre-migrate-db-v${foundVersion}`,
+          undefined,
+          existingBytes ?? workspaceSnapshot(dbPath),
         );
       }
       db.transaction(() => {

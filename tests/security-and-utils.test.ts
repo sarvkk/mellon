@@ -126,7 +126,7 @@ test("track export formats markdown and slugifies filenames", () => {
       isStreaming: false,
       thinkingSteps: [],
       toolCalls: [],
-      answerMarkdown: "It caches past K/V projections.",
+      answerMarkdown: '<final_answer>It caches past K/V projections.</final_answer>\n<mellon-concepts>{"prompt":"Hidden recall?"}</mellon-concepts>',
       sources: [],
       followUps: [],
       contextChunks: [],
@@ -136,6 +136,7 @@ test("track export formats markdown and slugifies filenames", () => {
   assert.match(md, /# Attention/);
   assert.match(md, /Explain KV cache/);
   assert.match(md, /It caches past K\/V projections\./);
+  assert.doesNotMatch(md, /final_answer|mellon-concepts|Hidden recall/);
 });
 
 test("readReleaseInfo reads package version and skips unversioned changelog headings", () => {
