@@ -584,7 +584,8 @@ test("workspace-service batches turn receipts, reads only session IDs, and chunk
         assert.equal(readCount, 1);
         assert.equal(readRows, 1);
 
-        // Deleting a track with multiple removable completed turns batches receipts into one transaction.
+        // Deleting a track with multiple removable completed turns batches receipts into one transaction
+        // after reading existing receipts (skipping already-acknowledged turns).
         for (const id of ["rm-1", "rm-2", "rm-3"]) {
           createTurn({ turnId: id, trackId: "drop-2", agentId: "codex", prompt: "q" });
           appendTurnEvent(id, "delta", { text: "a" });
@@ -596,8 +597,8 @@ test("workspace-service batches turn receipts, reads only session IDs, and chunk
         txCount = 0;
         await patchWorkspaceForClient({ deleteTrackId: "drop-2" });
         assert.equal(txCount, 2);
-        assert.equal(readCount, 1);
-        assert.equal(readRows, 1);
+        assert.equal(readCount, 2);
+        assert.equal(readRows, 2);
         assert.equal(
           db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-1"])?.end_seq,
           5,
@@ -606,6 +607,30 @@ test("workspace-service batches turn receipts, reads only session IDs, and chunk
           db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-2"])?.end_seq,
           1,
         );
+
+        // Repeat deletes and saves while acknowledged turns stay in broker memory
+        // open zero extra receipt write transactions.
+        txCount = 0;
+        await patchWorkspaceForClient({ deleteTrackId: "drop-2" });
+        assert.equal(txCount, 1);
+        txCount = 0;
+        await saveWorkspaceForClient({ sessions: [{ id: "keep", title: "Keep" }] });
+        assert.equal(txCount, 1);
+
+        // A missing receipt row for a lastSeq === 0 turn must still be recorded once,
+        // then skipped on subsequent saves.
+        createTurn({ turnId: "rm-zero", trackId: "drop-3", agentId: "codex", prompt: "q" });
+        completeTurn("rm-zero", "done");
+        txCount = 0;
+        await patchWorkspaceForClient({ deleteTrackId: "drop-3" });
+        assert.equal(txCount, 2);
+        assert.equal(
+          db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-zero"])?.end_seq,
+          0,
+        );
+        txCount = 0;
+        await saveWorkspaceForClient({ sessions: [{ id: "keep", title: "Keep" }] });
+        assert.equal(txCount, 1);
 
         // listRecoverableTurns chunks receipt lookups for more than 500 completed turns.
         const totalCompleted = 505;
@@ -625,7 +650,7 @@ test("workspace-service batches turn receipts, reads only session IDs, and chunk
         readRows = 0;
         const recoverable = await listRecoverableTurns({});
         assert.equal(readCount, 2);
-        assert.equal(readRows, totalCompleted + 2);
+        assert.equal(readRows, totalCompleted + 3);
         assert.deepEqual(
           recoverable.map((t) => t.turnId).sort(),
           ["bulk-503", "bulk-504", "cold-running"],
