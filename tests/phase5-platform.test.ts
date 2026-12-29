@@ -25,6 +25,7 @@ import { writeWorkspace } from "@/lib/workspace-store";
 import {
   buildFtsMatchQuery,
   ensureWorkspaceSearchIndex,
+  FTS_PENDING_TURNS_KEY,
   ftsDeleteNote,
   isFtsAvailable,
   searchWorkspaceFts,
@@ -674,6 +675,362 @@ test("writeWorkspace skips unchanged FTS5 re-indexing only when safe", async () 
     assert.equal(searchWorkspaceFts(db, "DifferentLegacyToken").length, 0);
   } finally {
     db.close();
+  }
+});
+
+test("writeWorkspace skips FTS5 re-indexing while streaming and re-indexes on settle", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    let ftsDeletes = 0;
+    let ftsInserts = 0;
+    const origRun = db.run.bind(db);
+    db.run = (sql, params) => {
+      if (sql.includes("DELETE FROM search_fts")) ftsDeletes += 1;
+      if (sql.includes("INSERT INTO search_fts")) ftsInserts += 1;
+      return origRun(sql, params);
+    };
+    const resetCounts = () => {
+      ftsDeletes = 0;
+      ftsInserts = 0;
+    };
+    const rawFtsCount = (term: string) =>
+      db.all("SELECT ref_id FROM search_fts WHERE search_fts MATCH ?", [`"${term}"*`]).length;
+    const readPendingOutbox = () =>
+      db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY])?.value ?? null;
+
+    const track = { id: "t1", title: "Streaming", updatedAt: "2026-01-01T00:00:00Z" };
+    writeWorkspace(db, { sessions: [track], turnsByTrack: { t1: [] } });
+    ensureWorkspaceSearchIndex(db);
+
+    // 1. Insert with isStreaming: true indexes prompt immediately.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "ImmediatePromptToken")[0]?.turnId, "u-stream");
+
+    // 2. Update with isStreaming: true and growing answerMarkdown skips FTS and queues pending turn.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk StreamingGrowToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+    assert.equal(rawFtsCount("StreamingGrowToken"), 0);
+    assert.equal(readPendingOutbox(), JSON.stringify([["t1", "u-stream"]]));
+
+    // 3. Update isStreaming: true -> false with identical answerMarkdown forces FTS re-index and clears outbox.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk StreamingGrowToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(readPendingOutbox(), null);
+    assert.equal(searchWorkspaceFts(db, "StreamingGrowToken")[0]?.turnId, "u-stream");
+
+    // 4. Update isStreaming: true -> undefined with identical answerMarkdown forces FTS re-index and clears outbox.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk UndefinedSettleToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+    assert.equal(rawFtsCount("UndefinedSettleToken"), 0);
+    assert.equal(readPendingOutbox(), JSON.stringify([["t1", "u-stream"]]));
+
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk UndefinedSettleToken",
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(readPendingOutbox(), null);
+    assert.equal(searchWorkspaceFts(db, "UndefinedSettleToken")[0]?.turnId, "u-stream");
+
+    // 5. Duplicate turn IDs [A(isStreaming:true), B(isStreaming:false)] with identical text force ftsIndexTurn(B).
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    origRun("UPDATE search_fts SET body = 'StaleToken' WHERE kind = 'turn' AND ref_id = 'u-stream'");
+    assert.equal(searchWorkspaceFts(db, "StaleToken")[0]?.turnId, "u-stream");
+
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: true,
+          },
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(readPendingOutbox(), null);
+    assert.equal(searchWorkspaceFts(db, "StaleToken").length, 0);
+    assert.equal(searchWorkspaceFts(db, "DupSettleToken")[0]?.turnId, "u-stream");
+  } finally {
+    db.close();
+  }
+});
+
+test("searchWorkspaceFts flushes durable pending FTS turns after an interrupted stream", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fts-outbox-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, "workspace.db");
+
+  const db = await openLocalDatabase({ dbPath });
+  let reopened: Awaited<ReturnType<typeof openLocalDatabase>> | null = null;
+  try {
+    let ftsDeletes = 0;
+    let ftsInserts = 0;
+    let pendingWrites = 0;
+    const origRun = db.run.bind(db);
+    db.run = (sql, params) => {
+      if (sql.includes("DELETE FROM search_fts")) ftsDeletes += 1;
+      if (sql.includes("INSERT INTO search_fts")) ftsInserts += 1;
+      if (sql.includes("app_state") && Array.isArray(params) && params[0] === FTS_PENDING_TURNS_KEY) {
+        pendingWrites += 1;
+      }
+      return origRun(sql, params);
+    };
+    const resetCounts = () => {
+      ftsDeletes = 0;
+      ftsInserts = 0;
+      pendingWrites = 0;
+    };
+
+    const track = { id: "t-crash", title: "Crash Recovery", updatedAt: "2026-01-01T00:00:00Z" };
+    writeWorkspace(db, { sessions: [track], turnsByTrack: { "t-crash": [] } });
+    ensureWorkspaceSearchIndex(db);
+
+    // Insert streaming turn (indexes prompt immediately).
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        "t-crash": [
+          {
+            id: "u-crash",
+            prompt: "CrashPromptToken",
+            answerMarkdown: "InitialChunk",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts, pendingWrites }, { ftsDeletes: 1, ftsInserts: 1, pendingWrites: 0 });
+
+    // First streaming update skips FTS and durably records pending turn.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        "t-crash": [
+          {
+            id: "u-crash",
+            prompt: "CrashPromptToken",
+            answerMarkdown: "InitialChunk PartialCrashToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts, pendingWrites }, { ftsDeletes: 0, ftsInserts: 0, pendingWrites: 1 });
+    assert.equal(
+      db.all("SELECT ref_id FROM search_fts WHERE search_fts MATCH ?", ['"PartialCrashToken"*']).length,
+      0,
+    );
+
+    // Subsequent streaming updates for the same turn do not rewrite the outbox row.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        "t-crash": [
+          {
+            id: "u-crash",
+            prompt: "CrashPromptToken",
+            answerMarkdown: "InitialChunk PartialCrashToken SecondPartialToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts, pendingWrites }, { ftsDeletes: 0, ftsInserts: 0, pendingWrites: 0 });
+
+    // Simulate closing the tab / process crash without ever writing isStreaming: false.
+    db.close();
+
+    reopened = await openLocalDatabase({ dbPath });
+    assert.equal(
+      reopened.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY])?.value,
+      JSON.stringify([["t-crash", "u-crash"]]),
+    );
+
+    const hits = searchWorkspaceFts(reopened, "SecondPartialToken");
+    assert.equal(hits[0]?.turnId, "u-crash");
+    assert.equal(
+      reopened.get("SELECT value FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY]),
+      null,
+    );
+
+    // Repeated search hits the empty-outbox cache with zero app_state reads.
+    let pendingReads = 0;
+    const reopenedGet = reopened.get.bind(reopened);
+    reopened.get = (sql, params) => {
+      if (sql.includes("app_state") && Array.isArray(params) && params[0] === FTS_PENDING_TURNS_KEY) {
+        pendingReads += 1;
+      }
+      return reopenedGet(sql, params);
+    };
+    assert.equal(searchWorkspaceFts(reopened, "SecondPartialToken")[0]?.turnId, "u-crash");
+    assert.equal(pendingReads, 0);
+  } finally {
+    if (reopened) reopened.close();
+    else db.close();
+  }
+});
+
+test("pending FTS outbox sweeps deleted tracks/turns and clears on index backfill", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fts-outbox-sweep-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, "workspace.db");
+  const db = await openLocalDatabase({ dbPath });
+  let reopened: Awaited<ReturnType<typeof openLocalDatabase>> | null = null;
+  try {
+    const readPendingOutbox = (target = db) =>
+      target.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY])?.value ?? null;
+    const t1 = { id: "t1", title: "One", updatedAt: "2026-01-01T00:00:00Z" };
+    const t2 = { id: "t2", title: "Two", updatedAt: "2026-01-01T00:00:00Z" };
+    writeWorkspace(db, {
+      sessions: [t1, t2],
+      turnsByTrack: {
+        t1: [
+          { id: "u1", prompt: "P1", answerMarkdown: "A1", isStreaming: true },
+          { id: "u2", prompt: "P2", answerMarkdown: "A2", isStreaming: true },
+        ],
+        t2: [{ id: "u3", prompt: "P3", answerMarkdown: "A3", isStreaming: true }],
+      },
+    });
+    ensureWorkspaceSearchIndex(db);
+
+    writeWorkspace(db, {
+      sessions: [t1, t2],
+      turnsByTrack: {
+        t1: [
+          { id: "u1", prompt: "P1", answerMarkdown: "A1 grow", isStreaming: true },
+          { id: "u2", prompt: "P2", answerMarkdown: "A2 grow", isStreaming: true },
+        ],
+        t2: [{ id: "u3", prompt: "P3", answerMarkdown: "A3 grow", isStreaming: true }],
+      },
+    });
+    assert.deepEqual(JSON.parse(readPendingOutbox() ?? "[]"), [
+      ["t1", "u1"],
+      ["t1", "u2"],
+      ["t2", "u3"],
+    ]);
+
+    // Deleting a single pending turn removes only that entry.
+    writeWorkspace(db, {
+      sessions: [t1, t2],
+      turnsByTrack: {
+        t1: [{ id: "u1", prompt: "P1", answerMarkdown: "A1 grow", isStreaming: true }],
+        t2: [{ id: "u3", prompt: "P3", answerMarkdown: "A3 grow", isStreaming: true }],
+      },
+    });
+    assert.deepEqual(JSON.parse(readPendingOutbox() ?? "[]"), [
+      ["t1", "u1"],
+      ["t2", "u3"],
+    ]);
+
+    // Deleting a track sweeps all of its pending entries.
+    writeWorkspace(db, {
+      sessions: [t2],
+      turnsByTrack: {
+        t2: [{ id: "u3", prompt: "P3", answerMarkdown: "A3 grow", isStreaming: true }],
+      },
+    });
+    assert.deepEqual(JSON.parse(readPendingOutbox() ?? "[]"), [["t2", "u3"]]);
+
+    // Full backfill via ensureWorkspaceSearchIndex clears pending outbox after re-indexing.
+    db.run("DELETE FROM app_state WHERE key = 'workspaceSearchVersion'");
+    db.run("DELETE FROM search_fts WHERE kind = 'turn' AND ref_id = 'u3'");
+    db.close();
+
+    reopened = await openLocalDatabase({ dbPath });
+    ensureWorkspaceSearchIndex(reopened);
+    assert.equal(readPendingOutbox(reopened), null);
+    assert.equal(searchWorkspaceFts(reopened, "grow")[0]?.turnId, "u3");
+  } finally {
+    if (reopened) reopened.close();
+    else db.close();
   }
 });
 

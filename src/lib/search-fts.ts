@@ -217,14 +217,228 @@ export function ftsDeleteTurn(db: LocalDb, trackId: string, turnId: string): voi
   maintainIndex(db, () => deleteTurnRow(db, trackId, turnId));
 }
 
+export const FTS_PENDING_TURNS_KEY = "ftsPendingTurns";
+
 const indexedDatabases = new WeakSet<LocalDb>();
+const pendingEmptyCache = new WeakMap<LocalDb, { dataVersion: number; writeEpoch: number }>();
+
+function pendingTurnKey(trackId: string, turnId: string): string {
+  return JSON.stringify([trackId, turnId]);
+}
+
+function parsePendingFtsTurns(raw: string | undefined): Map<string, [string, string]> {
+  const entries = new Map<string, [string, string]>();
+  if (!raw) return entries;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return entries;
+    for (const item of parsed) {
+      if (
+        Array.isArray(item) &&
+        item.length === 2 &&
+        typeof item[0] === "string" &&
+        item[0].length > 0 &&
+        typeof item[1] === "string" &&
+        item[1].length > 0
+      ) {
+        entries.set(pendingTurnKey(item[0], item[1]), [item[0], item[1]]);
+      }
+    }
+  } catch {
+    return entries;
+  }
+  return entries;
+}
+
+/**
+ * Reads the current `data_version` and whether this connection's cache already
+ * proves `ftsPendingTurns` is empty. Call before writes inside a transaction so
+ * `writeEpoch` still reflects the last committed check.
+ */
+export function readPendingFtsState(db: LocalDb): { knownEmpty: boolean; dataVersion: number | null } {
+  const dataVersion = readDataVersion(db);
+  const cached = pendingEmptyCache.get(db);
+  const knownEmpty = Boolean(
+    cached && dataVersion !== null && cached.dataVersion === dataVersion && cached.writeEpoch === db.writeEpoch,
+  );
+  return { knownEmpty, dataVersion };
+}
+
+/** Records that `ftsPendingTurns` is empty after a committed transaction. */
+export function rememberPendingFtsEmpty(db: LocalDb, dataVersion: number | null): void {
+  if (db.inTransaction || dataVersion === null) return;
+  pendingEmptyCache.set(db, { dataVersion, writeEpoch: db.writeEpoch });
+}
+
+/**
+ * Applies batched additions, removals, and deleted-track sweeps to the durable
+ * `ftsPendingTurns` outbox in `app_state`. Returns `true` when the outbox is
+ * known empty after the update.
+ */
+export function applyPendingFtsTurnChanges(
+  db: LocalDb,
+  changes: {
+    add?: Iterable<[string, string]>;
+    remove?: Iterable<[string, string]>;
+    clearTracks?: Iterable<string>;
+  },
+  options: { knownEmpty?: boolean; updatedAt?: string } = {},
+): boolean {
+  if (!isFtsAvailable(db)) return true;
+
+  const clearTracks = new Set(changes.clearTracks ?? []);
+  const adds = new Map<string, [string, string]>();
+  for (const [trackId, turnId] of changes.add ?? []) {
+    if (!trackId || !turnId || clearTracks.has(trackId)) continue;
+    adds.set(pendingTurnKey(trackId, turnId), [trackId, turnId]);
+  }
+  const removes: Array<[string, string]> = [];
+  for (const [trackId, turnId] of changes.remove ?? []) {
+    if (!trackId || !turnId) continue;
+    adds.delete(pendingTurnKey(trackId, turnId));
+    removes.push([trackId, turnId]);
+  }
+
+  const knownEmpty = Boolean(options.knownEmpty);
+  if (adds.size === 0 && removes.length === 0 && clearTracks.size === 0) return knownEmpty;
+  if (knownEmpty && adds.size === 0) return true;
+
+  const updatedAt = options.updatedAt ?? new Date().toISOString();
+  if (knownEmpty) {
+    pendingEmptyCache.delete(db);
+    db.run(
+      `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [FTS_PENDING_TURNS_KEY, JSON.stringify([...adds.values()]), updatedAt],
+    );
+    return false;
+  }
+
+  const row = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [
+    FTS_PENDING_TURNS_KEY,
+  ]);
+  if (!row && adds.size === 0) return true;
+
+  const next = parsePendingFtsTurns(row?.value);
+  let dirty = Boolean(row && next.size === 0);
+
+  if (clearTracks.size > 0) {
+    for (const [key, [trackId]] of next) {
+      if (clearTracks.has(trackId)) {
+        next.delete(key);
+        dirty = true;
+      }
+    }
+  }
+  for (const [trackId, turnId] of removes) {
+    if (next.delete(pendingTurnKey(trackId, turnId))) {
+      dirty = true;
+    }
+  }
+  for (const [key, pair] of adds) {
+    if (!next.has(key)) {
+      next.set(key, pair);
+      dirty = true;
+    }
+  }
+
+  if (dirty) {
+    pendingEmptyCache.delete(db);
+    if (next.size === 0) {
+      db.run("DELETE FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY]);
+    } else {
+      db.run(
+        `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [FTS_PENDING_TURNS_KEY, JSON.stringify([...next.values()]), updatedAt],
+      );
+    }
+  }
+
+  return next.size === 0;
+}
+
+/**
+ * Indexes any turns left pending by interrupted streaming writes and clears
+ * `ftsPendingTurns` atomically inside a transaction.
+ */
+export function flushPendingFtsTurns(db: LocalDb): number {
+  if (!isFtsAvailable(db)) return 0;
+
+  const canCache = !db.inTransaction;
+  const dataVersion = canCache ? readDataVersion(db) : null;
+  if (canCache && dataVersion !== null) {
+    const cached = pendingEmptyCache.get(db);
+    if (cached && cached.dataVersion === dataVersion && cached.writeEpoch === db.writeEpoch) {
+      return 0;
+    }
+  }
+
+  let flushed = 0;
+  let committedVersion: number | null = null;
+  try {
+    const row = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [
+      FTS_PENDING_TURNS_KEY,
+    ]);
+    if (!row) {
+      if (canCache && dataVersion !== null) {
+        pendingEmptyCache.set(db, { dataVersion, writeEpoch: db.writeEpoch });
+      }
+      return 0;
+    }
+
+    pendingEmptyCache.delete(db);
+    db.transaction(() => {
+      committedVersion = canCache ? readDataVersion(db) : null;
+      const latestRow = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [
+        FTS_PENDING_TURNS_KEY,
+      ]);
+      if (!latestRow) return;
+      const latestPending = parsePendingFtsTurns(latestRow.value);
+      for (const [trackId, turnId] of latestPending.values()) {
+        const turnRow = db.get<{ id: string; data: string }>(
+          "SELECT id, data FROM turns WHERE track_id = ? AND id = ?",
+          [trackId, turnId],
+        );
+        if (!turnRow) continue;
+        let parsed: FtsTurnLike | null = null;
+        try {
+          const candidate = JSON.parse(turnRow.data) as unknown;
+          if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+            parsed = { ...(candidate as FtsTurnLike), id: turnRow.id };
+          }
+        } catch {
+          // Malformed turn JSON: drop from outbox so it cannot poison future searches.
+          parsed = null;
+        }
+        if (parsed) {
+          deleteTurnRow(db, trackId, parsed.id);
+          insertTurnRow(db, trackId, parsed);
+          flushed += 1;
+        }
+      }
+      db.run("DELETE FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY]);
+    });
+    if (canCache && committedVersion !== null) {
+      pendingEmptyCache.set(db, { dataVersion: committedVersion, writeEpoch: db.writeEpoch });
+    }
+  } catch {
+    pendingEmptyCache.delete(db);
+    // Outbox flush must never break search.
+  }
+  return flushed;
+}
 
 /** Backfills indexes introduced after tracks and turns were already persisted. */
 export function ensureWorkspaceSearchIndex(db: LocalDb): void {
   if (indexedDatabases.has(db) || !isFtsAvailable(db)) return;
   const ready = db.get("SELECT value FROM app_state WHERE key = 'workspaceSearchVersion' AND value = '2'");
   if (!ready) {
+    const canCache = !db.inTransaction;
+    let committedVersion: number | null = null;
+    pendingEmptyCache.delete(db);
     db.transaction(() => {
+      committedVersion = canCache ? readDataVersion(db) : null;
       db.run("DELETE FROM search_fts WHERE kind IN ('track', 'turn')");
       for (const track of db.all<{ id: string; title: string }>("SELECT id, title FROM tracks")) {
         insertTrackRow(db, track.id, track.title);
@@ -240,7 +454,13 @@ export function ensureWorkspaceSearchIndex(db: LocalDb): void {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         [new Date().toISOString()],
       );
+      db.run("DELETE FROM app_state WHERE key = ?", [FTS_PENDING_TURNS_KEY]);
     });
+    if (canCache && committedVersion !== null) {
+      pendingEmptyCache.set(db, { dataVersion: committedVersion, writeEpoch: db.writeEpoch });
+    }
+  } else {
+    flushPendingFtsTurns(db);
   }
   if (!db.inTransaction) indexedDatabases.add(db);
 }
@@ -355,6 +575,7 @@ export function searchWorkspaceFts(db: LocalDb, rawQuery: string, limit = 20): S
   const max = Math.max(1, Math.min(limit, 50));
 
   if (isFtsAvailable(db)) {
+    flushPendingFtsTurns(db);
     const match = buildFtsMatchQuery(query);
     if (match) {
       try {
