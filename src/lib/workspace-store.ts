@@ -119,6 +119,7 @@ export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
     if (!trackIds.has(row.track_id)) continue;
     const turn = parseJsonRecord(row.data);
     if (turn && typeof turn.id === "string" && turn.id) {
+      turn.rawWireEvents = [];
       (snapshot.turnsByTrack[row.track_id] ??= []).push(turn as WorkspaceTurn);
     }
   }

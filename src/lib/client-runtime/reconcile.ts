@@ -171,7 +171,7 @@ export function trimTurnForPersistence(turn: HarnessTurn): HarnessTurn {
       size: a.size,
       data: "",
     })),
-    rawWireEvents: Array.isArray(turn.rawWireEvents) ? turn.rawWireEvents.slice(-200) : [],
+    rawWireEvents: [],
   };
 }
 

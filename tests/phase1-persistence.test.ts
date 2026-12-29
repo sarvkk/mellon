@@ -197,6 +197,32 @@ test("SQLite workspace store persists tracks, turns, and drafts across reopen an
   });
 });
 
+test("readWorkspace strips legacy persisted rawWireEvents on hydration", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    writeWorkspace(db, {
+      sessions: [{ id: "track-1", title: "Legacy wire track", agentId: "claude", updatedAt: "now" }],
+      turnsByTrack: {
+        "track-1": [
+          {
+            id: "turn-1",
+            prompt: "Explain epoll",
+            answerMarkdown: "epoll scales O(events)",
+            rawWireEvents: [
+              { timestamp: "2026-12-29T09:00:00.000Z", direction: "in", payload: { huge: "frame" } },
+            ],
+          },
+        ],
+      },
+    });
+    const hydrated = readWorkspace(db);
+    assert.deepEqual(hydrated.turnsByTrack["track-1"][0].rawWireEvents, []);
+    assert.equal(hydrated.turnsByTrack["track-1"][0].answerMarkdown, "epoll scales O(events)");
+  } finally {
+    db.close();
+  }
+});
+
 test("legacy project .mellon/tracks.json is imported into SQLite idempotently", async () => {
   await withTempEnv(async (tmp) => {
     const projectDir = path.join(tmp, "project");
