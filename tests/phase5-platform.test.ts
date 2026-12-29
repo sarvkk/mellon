@@ -681,6 +681,159 @@ test("writeWorkspace skips unchanged FTS5 re-indexing only when safe", async () 
   }
 });
 
+test("writeWorkspace skips FTS5 re-indexing while streaming and re-indexes on settle", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    let ftsDeletes = 0;
+    let ftsInserts = 0;
+    const origRun = db.run.bind(db);
+    db.run = (sql, params) => {
+      if (sql.includes("DELETE FROM search_fts")) ftsDeletes += 1;
+      if (sql.includes("INSERT INTO search_fts")) ftsInserts += 1;
+      return origRun(sql, params);
+    };
+    const resetCounts = () => {
+      ftsDeletes = 0;
+      ftsInserts = 0;
+    };
+
+    const track = { id: "t1", title: "Streaming", updatedAt: "2026-01-01T00:00:00Z" };
+    writeWorkspace(db, { sessions: [track], turnsByTrack: { t1: [] } });
+    ensureWorkspaceSearchIndex(db);
+
+    // 1. Insert with isStreaming: true indexes prompt immediately.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "ImmediatePromptToken")[0]?.turnId, "u-stream");
+
+    // 2. Update with isStreaming: true and growing answerMarkdown skips FTS.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk StreamingGrowToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+    assert.equal(searchWorkspaceFts(db, "StreamingGrowToken").length, 0);
+
+    // 3. Update isStreaming: true -> false with identical answerMarkdown forces FTS re-index.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk StreamingGrowToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "StreamingGrowToken")[0]?.turnId, "u-stream");
+
+    // 4. Update isStreaming: true -> undefined with identical answerMarkdown forces FTS re-index.
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk UndefinedSettleToken",
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 0, ftsInserts: 0 });
+    assert.equal(searchWorkspaceFts(db, "UndefinedSettleToken").length, 0);
+
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "ImmediatePromptToken",
+            answerMarkdown: "InitialChunk UndefinedSettleToken",
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "UndefinedSettleToken")[0]?.turnId, "u-stream");
+
+    // 5. Duplicate turn IDs [A(isStreaming:true), B(isStreaming:false)] with identical text force ftsIndexTurn(B).
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    origRun("UPDATE search_fts SET body = 'StaleToken' WHERE kind = 'turn' AND ref_id = 'u-stream'");
+    assert.equal(searchWorkspaceFts(db, "StaleToken")[0]?.turnId, "u-stream");
+
+    resetCounts();
+    writeWorkspace(db, {
+      sessions: [track],
+      turnsByTrack: {
+        t1: [
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: true,
+          },
+          {
+            id: "u-stream",
+            prompt: "DuplicatePrompt",
+            answerMarkdown: "DupSettleToken",
+            isStreaming: false,
+          },
+        ],
+      },
+    });
+    assert.deepEqual({ ftsDeletes, ftsInserts }, { ftsDeletes: 1, ftsInserts: 1 });
+    assert.equal(searchWorkspaceFts(db, "StaleToken").length, 0);
+    assert.equal(searchWorkspaceFts(db, "DupSettleToken")[0]?.turnId, "u-stream");
+  } finally {
+    db.close();
+  }
+});
+
 test("document sync reuses the connection cache and invalidates it on delete", async () => {
   const db = await openLocalDatabase({ inMemory: true });
   try {

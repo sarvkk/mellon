@@ -322,19 +322,24 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
               `UPDATE turns SET seq = ?, created_at = ?, data = ? WHERE track_id = ? AND id = ?`,
               [seq, createdAt, serializedTurn, session.id, turn.id],
             );
-            const priorTurn =
-              canSkipFts && prior.data.length <= MAX_FTS_DIFF_TURN_BYTES
-                ? parseJsonRecord(prior.data)
-                : null;
-            const priorFields = priorTurn ? deriveTurnSearchFields(priorTurn) : null;
-            const nextFields = priorFields ? deriveTurnSearchFields(turn) : null;
-            if (
-              !priorFields ||
-              !nextFields ||
-              priorFields.title !== nextFields.title ||
-              priorFields.body !== nextFields.body
-            ) {
-              ftsIndexTurn(db, session.id, turn);
+            if (turn.isStreaming !== true) {
+              const priorTurn =
+                canSkipFts && prior.data.length <= MAX_FTS_DIFF_TURN_BYTES
+                  ? parseJsonRecord(prior.data)
+                  : null;
+              const priorFields =
+                priorTurn && priorTurn.isStreaming !== true
+                  ? deriveTurnSearchFields(priorTurn)
+                  : null;
+              const nextFields = priorFields ? deriveTurnSearchFields(turn) : null;
+              if (
+                !priorFields ||
+                !nextFields ||
+                priorFields.title !== nextFields.title ||
+                priorFields.body !== nextFields.body
+              ) {
+                ftsIndexTurn(db, session.id, turn);
+              }
             }
             priorTurns.set(turn.id, { seq, data: serializedTurn });
           } else if (prior.seq !== seq) {
