@@ -90,6 +90,7 @@ export class ClientRuntime {
   private draftRevision: string | null = null;
   private contentGen = 0;
   private savedContentGen = 0;
+  private pendingMigrationDrafts = false;
   private workspaceWrites = Promise.resolve();
   private draftWrites = Promise.resolve();
   private draftSavesInFlight = 0;
@@ -263,30 +264,39 @@ export class ClientRuntime {
     if (drafts) this.draftSavesInFlight += 1;
     const next = queue.then(async () => {
       const gen = this.contentGen;
-      const metadataOnly = !drafts && gen === this.savedContentGen;
-      const payload = snapshot(metadataOnly);
+      const includeMigrationDrafts = !drafts && this.pendingMigrationDrafts && this.lastDraftPayload !== null;
+      const metadataOnly = !drafts && !this.pendingMigrationDrafts && gen === this.savedContentGen;
+      const basePayload = snapshot(metadataOnly);
+      const hasDraftFields =
+        basePayload.drafts !== undefined ||
+        basePayload.draftsByTrack !== undefined ||
+        basePayload.composerDraft !== undefined;
+      const payload =
+        includeMigrationDrafts && !hasDraftFields
+          ? { ...basePayload, ...this.lastDraftPayload }
+          : basePayload;
       const result = await this.transport.saveWorkspace({
         ...payload,
         expectedRevision: drafts ? this.draftRevision : this.workspaceRevision,
       });
       if (!result) throw new Error("Workspace save failed.");
+      const savedDraftFields =
+        payload.drafts !== undefined ||
+        payload.draftsByTrack !== undefined ||
+        payload.composerDraft !== undefined;
       if (result.revision) {
         if (drafts) this.draftRevision = result.revision;
         else {
           this.workspaceRevision = result.revision;
-          if (payload.draftsByTrack !== undefined) this.draftRevision = result.revision;
+          if (savedDraftFields) this.draftRevision = result.revision;
         }
       }
       if (!drafts && gen > this.savedContentGen) {
         this.savedContentGen = gen;
       }
-      if (
-        drafts ||
-        payload.drafts !== undefined ||
-        payload.draftsByTrack !== undefined ||
-        payload.composerDraft !== undefined
-      ) {
+      if (drafts || savedDraftFields) {
         this.lastSavedDraftSig = draftSignature(payload);
+        if (!drafts && savedDraftFields) this.pendingMigrationDrafts = false;
       }
       this.hooks.onSaveStatus?.(scope, null);
     }).catch((error: unknown) => {
@@ -374,9 +384,11 @@ export class ClientRuntime {
         const { composerDraft, ...state } = normalizeWorkspaceSnapshot(snapshot);
         this.setState(state, { persist: false });
         if (migrate) {
-          // Ensure a failed migration save keeps content dirty so a later
-          // metadata-only mutation cannot stamp revision and drop migrated data.
+          // Ensure a failed migration save keeps content and drafts dirty so a
+          // later retry or metadata-only mutation cannot stamp revision and drop
+          // migrated data.
           this.contentGen += 1;
+          this.pendingMigrationDrafts = true;
         } else if (server.revision) {
           this.savedContentGen = this.contentGen;
         }

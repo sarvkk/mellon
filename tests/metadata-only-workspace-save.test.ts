@@ -145,15 +145,20 @@ describe("metadata-only workspace saves", () => {
       await runtime.hydrate();
       assert.equal(attempted.length, 1);
       assert.equal(attempted[0].sessions?.[0]?.id, "imported-1");
+      assert.deepEqual(attempted[0].draftsByTrack, { "imported-1": "local draft" });
 
-      // Subsequent metadata-only mutation must still send full content.
+      // Subsequent metadata-only mutation must still send full content and drafts.
       runtime.setActiveSessionId("imported-1");
       assert.equal(await flushOnce(runtime), "disk full");
       assert.equal(attempted.length, 2);
       assert.equal(attempted[1].sessions?.[0]?.id, "imported-1");
       assert.equal(attempted[1].turnsByTrack?.["imported-1"]?.length, 1);
+      assert.deepEqual(attempted[1].draftsByTrack, { "imported-1": "local draft" });
+      assert.deepEqual(attempted[1].drafts, []);
+      assert.equal(attempted[1].composerDraft, "");
 
-      // Once a full save succeeds, later metadata-only mutations omit content.
+      // Once a full save succeeds, it includes migrated drafts, and later
+      // metadata-only mutations omit content and drafts.
       fake.setSaveImpl(async (workspace) => {
         fake.saved.push(workspace);
         return { savedAt: "2026-12-29T10:00:00.000Z", revision: "rev-migrated" };
@@ -162,11 +167,17 @@ describe("metadata-only workspace saves", () => {
       assert.equal(await flushOnce(runtime), null);
       assert.equal(fake.saved[0].sessions?.[0]?.id, "imported-1");
       assert.equal(fake.saved[0].turnsByTrack?.["imported-1"]?.length, 1);
+      assert.deepEqual(fake.saved[0].draftsByTrack, { "imported-1": "local draft" });
+      assert.deepEqual(fake.saved[0].drafts, []);
+      assert.equal(fake.saved[0].composerDraft, "");
 
       runtime.setActiveSessionId("other");
       assert.equal(await flushOnce(runtime), null);
       assert.equal("sessions" in fake.saved[1], false);
       assert.equal("turnsByTrack" in fake.saved[1], false);
+      assert.equal("draftsByTrack" in fake.saved[1], false);
+      assert.equal("drafts" in fake.saved[1], false);
+      assert.equal("composerDraft" in fake.saved[1], false);
       assert.equal(fake.saved[1].expectedRevision, "rev-migrated");
     } finally {
       runtime.dispose();
