@@ -126,3 +126,67 @@ test("scoped review pauses across reload and grades update the workspace, queue 
   expect(other.triage.totalDue).toBe(1);
   await request.post("/api/knowledge-graph",{data:{graph:{version:1,updatedAt:old,nodes:[],edges:[]},deletedNodeIds:nodes.map(n=>n.id)}});
 });
+
+test("implementation drills keep code editable and compare the sketch before rating", async ({ page }) => {
+  const prompt = {
+    question: "Implement verify_draft(ids) and write a Monte Carlo TVD test.",
+    hint: "Start with one token.",
+    expectedInvariant: "The output matches the target distribution.",
+  };
+  await page.route("**/api/review/triage*", route => route.fulfill({ json: {
+    totalConcepts: 1,
+    triage: { totalDue: 1, targets: [{ conceptId: "verify", label: "Parity", prompt }] },
+  } }));
+  await page.setViewportSize({ width: 580, height: 460 });
+  await page.goto("/micro-drill");
+  const editor = page.getByLabel("Recall attempt from memory");
+  await expect(page.getByRole("button", { name: "Code", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Open in \/code/ })).toBeVisible();
+  await expect(page.getByText(prompt.hint)).toBeHidden();
+  await page.getByRole("button", { name: "Hint" }).click();
+  await expect(page.getByText(prompt.hint)).toBeVisible();
+  await editor.fill("def verify_draft(ids):");
+  await editor.press("Enter");
+  await editor.press("Tab");
+  await editor.press("Shift+Tab");
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("def verify_draft(ids):\n");
+  await editor.press("Tab");
+  await editor.pressSequentially("return 1");
+  const sketch = "def verify_draft(ids):\n  return 1";
+  await expect(editor).toHaveValue(sketch);
+  await page.getByRole("button", { name: "Prose" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Prose" })).toHaveAttribute("aria-pressed", "true");
+  await expect(editor).toHaveValue(sketch);
+  await page.getByRole("button", { name: "Code", exact: true }).click();
+  await editor.press("Control+Enter");
+  await expect(page.locator("pre")).toHaveJSProperty("textContent", sketch);
+  await expect(page.getByText(prompt.expectedInvariant)).toBeVisible();
+  await page.keyboard.press("3");
+  await expect(page.locator('[data-review-rating="3"]')).toBeFocused();
+  await page.route("/", route => route.fulfill({ contentType: "text/html", body: "<main>Workspace</main>" }));
+  await page.keyboard.press("Control+o");
+  await expect(page.getByRole("main")).toHaveText("Workspace");
+  expect(await page.evaluate(() => sessionStorage.getItem("mellon-prompt-handoff")))
+    .toBe(`/code Parity: ${prompt.question}`);
+});
+
+test("prose drills reveal on Enter and keep Shift+Enter for a new line", async ({ page }) => {
+  await page.route("**/api/review/triage*", route => route.fulfill({ json: {
+    totalConcepts: 1,
+    triage: { totalDue: 1, targets: [{
+      conceptId: "recall", label: "Recall", prompt: { question: "Why practice recall?" },
+    }] },
+  } }));
+  await page.goto("/micro-drill");
+  const editor = page.getByLabel("Recall attempt from memory");
+  await expect(page.getByRole("button", { name: /Deep quiz/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hint" })).toHaveCount(0);
+  await editor.fill("Retrieval");
+  await editor.press("Shift+Enter");
+  await editor.pressSequentially("Transfer");
+  await expect(editor).toHaveValue("Retrieval\nTransfer");
+  await editor.press("Enter");
+  await expect(page.locator("pre")).toHaveJSProperty("textContent", "Retrieval\nTransfer");
+});
