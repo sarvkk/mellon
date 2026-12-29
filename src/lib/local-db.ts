@@ -371,6 +371,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
   let durableBytes: Uint8Array | null = existingBytes;
 
   let transactionDepth = 0;
+  let txDirty = false;
   const persist = () => {
     if (inMemory || driver.kind !== "sql.js") return;
     const bytes = driver.exportBytes?.();
@@ -399,12 +400,18 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       return transactionDepth > 0;
     },
     exec(sql) {
-      if (transactionDepth === 0) db.transaction(() => driver.exec(sql));
-      else driver.exec(sql);
+      if (transactionDepth === 0) db.transaction(() => db.exec(sql));
+      else {
+        txDirty = true;
+        driver.exec(sql);
+      }
     },
     run(sql, params = []) {
-      if (transactionDepth === 0) db.transaction(() => driver.run(sql, params));
-      else driver.run(sql, params);
+      if (transactionDepth === 0) db.transaction(() => db.run(sql, params));
+      else {
+        txDirty = true;
+        driver.run(sql, params);
+      }
     },
     all<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
       return driver.all<T>(sql, params);
@@ -420,10 +427,13 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
         const result = fn();
         driver.exec("COMMIT");
         transactionDepth -= 1;
-        persist();
+        const shouldPersist = txDirty;
+        txDirty = false;
+        if (shouldPersist) persist();
         return result;
       } catch (err) {
         transactionDepth = Math.max(0, transactionDepth - 1);
+        if (transactionDepth === 0) txDirty = false;
         try {
           driver.exec("ROLLBACK");
         } catch {
@@ -472,7 +482,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
         for (let version = foundVersion + 1; version <= DB_SCHEMA_VERSION; version += 1) {
           for (const statement of DB_MIGRATIONS[version] ?? []) {
             try {
-              driver.exec(statement);
+              db.exec(statement);
             } catch (err) {
               // FTS5 is optional: if the runtime's SQLite build lacks it, keep
               // the rest of the schema usable and let search fall back to LIKE.
@@ -481,7 +491,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
             }
           }
         }
-        driver.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
+        db.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
       });
     }
   } catch (err) {

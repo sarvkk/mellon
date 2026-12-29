@@ -153,3 +153,71 @@ test("rolling snapshots never evict migration or recovery backups", async () => 
     assert.equal(fs.readdirSync(path.join(dir, "backups")).filter(name => name.includes(".startup.")).length, 8);
   });
 });
+
+test("sql.js skips atomic persist on read-only transactions and persists migrations and writes", { skip: native }, async () => {
+  await withTempEnv(async (dir) => {
+    const dbPath = path.join(dir, "mellon.db");
+    const resolvedDbPath = path.resolve(dbPath);
+    const origRenameSync = fs.renameSync;
+    let dbWrites = 0;
+    fs.renameSync = function patchedRenameSync(oldPath, newPath) {
+      if (path.resolve(String(newPath)) === resolvedDbPath) dbWrites += 1;
+      return origRenameSync.call(this, oldPath, newPath);
+    };
+    try {
+      const db = await openLocalDatabase({ dbPath });
+      try {
+        assert.equal(dbWrites, 1, "fresh DB migration must persist to disk");
+        assert.ok(fs.existsSync(dbPath));
+
+        dbWrites = 0;
+        const tables = db.transaction(() =>
+          db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'"),
+        );
+        assert.ok(tables.some((row) => row.name === "tracks"));
+        assert.equal(dbWrites, 0, "read-only transaction must not persist");
+
+        db.transaction(() => {
+          db.run("INSERT INTO app_state VALUES ('a', '1', 'now')");
+          db.transaction(() => {
+            db.run("INSERT INTO app_state VALUES ('b', '2', 'now')");
+          });
+        });
+        assert.equal(dbWrites, 1, "mutating transaction (including nested) must persist once");
+
+        dbWrites = 0;
+        assert.throws(() => {
+          db.transaction(() => {
+            db.run("INSERT INTO app_state VALUES ('c', '3', 'now')");
+            throw new Error("rollback");
+          });
+        }, /rollback/);
+        assert.equal(dbWrites, 0);
+        assert.equal(db.transaction(() => db.get("SELECT value FROM app_state WHERE key = 'c'")), null);
+        assert.equal(dbWrites, 0, "rolled-back mutating transaction must not poison next read-only tx");
+
+        fs.writeFileSync(dbPath + "-wal", "pending");
+        assert.throws(() => {
+          db.transaction(() => {
+            db.run("INSERT INTO app_state VALUES ('d', '4', 'now')");
+          });
+        }, /journal/i);
+        fs.unlinkSync(dbPath + "-wal");
+        assert.equal(db.transaction(() => db.get("SELECT value FROM app_state WHERE key = 'd'")), null);
+        assert.equal(dbWrites, 0, "failed persist must not leave txDirty set for next read-only tx");
+      } finally {
+        db.close();
+      }
+
+      const reopened = await openLocalDatabase({ dbPath });
+      try {
+        assert.equal(reopened.get<{ user_version: number }>("PRAGMA user_version")?.user_version, reopened.schemaVersion);
+        assert.equal(reopened.get<{ value: string }>("SELECT value FROM app_state WHERE key = 'b'")?.value, "2");
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      fs.renameSync = origRenameSync;
+    }
+  });
+});
