@@ -3,27 +3,67 @@ import { ensureStartupMaintenance, getMellonHome } from "./backup";
 import { getLocalDatabase, UnsupportedDbSchemaError, type LocalDb } from "./local-db";
 import {
   importLegacyProjectTracks,
+  parseWorkspaceSession,
   patchWorkspace,
   readWorkspace,
   workspaceHasData,
   writeWorkspace,
   type WorkspacePatch,
+  type WorkspaceSession,
   type WorkspaceSnapshot,
 } from "./workspace-store";
 
 const LEGACY_IMPORT_KEY = "__mellon_legacy_workspace_import_v1__";
+const RECEIPT_QUERY_CHUNK_SIZE = 500;
+const SESSION_ID_PROJECTION_SQL = `SELECT CASE
+  WHEN json_valid(data) THEN
+    CASE
+      WHEN json_type(data) = 'object' AND json_type(data, '$.id') = 'text'
+        THEN json_extract(data, '$.id')
+    END
+END AS session_id
+FROM tracks`;
+
+function isMissingJsonFunctionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /no such function:\s*json_(?:valid|type|extract)\b/i.test(message) ||
+    /json1.*(?:not available|unavailable)/i.test(message);
+}
+
+function listTrackSessionIds(db: LocalDb): string[] {
+  try {
+    return db
+      .all<{ session_id: string | null }>(SESSION_ID_PROJECTION_SQL)
+      .map((row) => row.session_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  } catch (error) {
+    if (!isMissingJsonFunctionError(error)) throw error;
+    return db
+      .all<{ data: string }>("SELECT data FROM tracks")
+      .map((row) => parseWorkspaceSession(row.data))
+      .filter((session): session is WorkspaceSession => session !== null)
+      .map((session) => session.id);
+  }
+}
 
 function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
   initializeTurnJournal(getMellonHome());
+  const pending: Array<[string, number]> = [];
   for (const turn of listTurns()) {
     if (turn.status === "running") continue;
     if (remainingTrackIds?.has(turn.trackId)) continue;
-    db.run(
-      `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
-       ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
-      [turn.turnId, turn.lastSeq],
-    );
+    pending.push([turn.turnId, turn.lastSeq]);
   }
+  if (!pending.length) return;
+  db.transaction(() => {
+    for (const [turnId, lastSeq] of pending) {
+      db.run(
+        `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
+         ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
+        [turnId, lastSeq],
+      );
+    }
+  });
 }
 
 async function readyWorkspaceDatabase() {
@@ -75,10 +115,7 @@ export async function patchWorkspaceForClient(
   const db = await readyWorkspaceDatabase();
   const saved = patchWorkspace(db, patch);
   if (patch.deleteTrackId) {
-    acknowledgeRemovedTurns(
-      db,
-      new Set(readWorkspace(db).sessions.map((session) => session.id)),
-    );
+    acknowledgeRemovedTurns(db, new Set(listTrackSessionIds(db)));
   }
   return saved;
 }
@@ -89,11 +126,23 @@ export async function listRecoverableTurns(options: { trackId?: string; activeOn
   initializeTurnJournal(getMellonHome());
   const turns = listTurns(options);
   if (options.activeOnly || !turns.length) return turns;
+  const turnIds: string[] = [];
+  for (const turn of turns) {
+    if (turn.status !== "running") turnIds.push(turn.turnId);
+  }
+  if (!turnIds.length) return turns;
   const db = await getLocalDatabase();
-  const receipts = new Map(
-    db.all<{ turn_id: string; end_seq: number }>("SELECT turn_id, end_seq FROM turn_receipts")
-      .map(({ turn_id, end_seq }) => [turn_id, end_seq]),
-  );
+  const receipts = new Map<string, number>();
+  for (let i = 0; i < turnIds.length; i += RECEIPT_QUERY_CHUNK_SIZE) {
+    const chunk = turnIds.slice(i, i + RECEIPT_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    for (const { turn_id, end_seq } of db.all<{ turn_id: string; end_seq: number }>(
+      `SELECT turn_id, end_seq FROM turn_receipts WHERE turn_id IN (${placeholders})`,
+      chunk,
+    )) {
+      receipts.set(turn_id, end_seq);
+    }
+  }
   return turns.filter((turn) => turn.status === "running" ||
     (receipts.get(turn.turnId) ?? 0) < turn.lastSeq);
 }
