@@ -81,7 +81,6 @@ export async function createQuickCapture(input: {
       item.createdAt,
     ],
   );
-  db.persist();
   return item;
 }
 
@@ -94,7 +93,6 @@ export async function updateQuickCaptureStatus(
   const existing = db.get<{ id: string }>("SELECT id FROM quick_captures WHERE id = ?", [id]);
   if (!existing) return false;
   db.run("UPDATE quick_captures SET status = ? WHERE id = ?", [status, id]);
-  db.persist();
   return true;
 }
 
@@ -104,6 +102,5 @@ export async function deleteQuickCapture(id: string): Promise<boolean> {
   const existing = db.get<{ id: string }>("SELECT id FROM quick_captures WHERE id = ?", [id]);
   if (!existing) return false;
   db.run("DELETE FROM quick_captures WHERE id = ?", [id]);
-  db.persist();
   return true;
 }
