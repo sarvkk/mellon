@@ -1,3 +1,5 @@
+import { effortConfigFor } from "./protocol";
+import { type SessionContext } from "./tutor-context";
 import type {
   AcpConfigOption,
   AcpSessionInfo,
@@ -56,7 +58,7 @@ export function findModeConfigValue(
 export class AcpSessionManager {
   private readonly sessionsByTrack = new Map<string, TrackSessionEntry>();
   private readonly trackBySessionId = new Map<string, string>();
-  private readonly primedContextBySession = new Map<string, string>();
+  private readonly primedContextBySession = new Map<string, SessionContext>();
   private readonly activeCallbacks = new Map<string, LiveAcpCallbacks>();
   private lastKnownSessionInfo: AcpSessionInfo | null = null;
 
@@ -81,13 +83,11 @@ export class AcpSessionManager {
     this.activeCallbacks.delete(sessionId);
   }
 
-  isPrimed(sessionId: string, contextKey?: string): boolean {
-    const primed = this.primedContextBySession.get(sessionId);
-    if (contextKey === undefined) return primed !== undefined;
-    return primed === contextKey;
+  getContext(sessionId: string) {
+    return this.primedContextBySession.get(sessionId);
   }
 
-  markPrimed(sessionId: string, contextKey = ""): void {
+  markPrimed(sessionId: string, contextKey: SessionContext): void {
     this.primedContextBySession.set(sessionId, contextKey);
   }
 
@@ -170,8 +170,15 @@ export class AcpSessionManager {
     request: SessionRequest,
   ): Promise<boolean> {
     try {
+      const before = this.getInfoForSession(sessionId);
       const res = await request("session/set_config_option", { sessionId, configId, value }, 15_000);
-      return !res.error;
+      if (res.error) return false;
+      // Respect any provider notification received while the RPC was in flight.
+      if (before && this.getInfoForSession(sessionId) === before) {
+        this.handleConfigOptionUpdate(sessionId, before.configOptions.map(option =>
+          option.id === configId ? {...option, currentValue: value} : option));
+      }
+      return true;
     } catch {
       return false;
     }
@@ -182,40 +189,33 @@ export class AcpSessionManager {
     sessionId: string,
     sessionMode: AcpSessionMode,
     request: SessionRequest,
+    tutor = false,
   ): Promise<void> {
     const entry = this.sessionsByTrack.get(trackId);
     if (!entry) return;
     const { configOptions, availableModes, currentModeId } = entry.info;
 
-    if (availableModes.length > 0) {
-      const targetModeId = findModeId(sessionMode, availableModes);
-      if (targetModeId && targetModeId !== currentModeId) {
-        try {
-          const modeRes = await request(
-            "session/set_mode",
-            { sessionId, modeId: targetModeId },
-            15_000,
-          );
-          if (modeRes.error) throw new Error(modeRes.error.message);
-          entry.info = { ...entry.info, currentModeId: targetModeId };
-        } catch {
-          const modeConfig = configOptions.find((c) => c.id === "mode" || c.category === "mode");
-          const matchingVal = modeConfig?.options
-            ? findModeConfigValue(sessionMode, modeConfig.options)
-            : undefined;
-          if (modeConfig && matchingVal) {
-            await this.applyConfigOption(sessionId, modeConfig.id, matchingVal, request);
-          }
+    const modeConfig = configOptions.find(c => c.id === "mode" || c.category === "mode");
+    const configValues = modeConfig?.options ?? [];
+    const tutorMode = tutor && availableModes.some(m => m.id === "tutor");
+    const tutorConfig = tutor && configValues.some(o => o.value === "tutor");
+    const target = tutorMode ? "tutor" : tutorConfig ? undefined : findModeId(sessionMode, availableModes);
+    if (target) {
+      if (target === currentModeId) return;
+      try {
+        const response = await request("session/set_mode", {sessionId, modeId: target}, 15_000);
+        if (!response.error) {
+          entry.info = {...entry.info, currentModeId: target};
+          return;
         }
+      } catch {
+        // Older ACP implementations expose mode only as a config option.
       }
-    } else {
-      const modeConfig = configOptions.find((c) => c.id === "mode" || c.category === "mode");
-      const matchingVal = modeConfig?.options
-        ? findModeConfigValue(sessionMode, modeConfig.options)
-        : undefined;
-      if (modeConfig && matchingVal && modeConfig.currentValue !== matchingVal) {
-        await this.applyConfigOption(sessionId, modeConfig.id, matchingVal, request);
-      }
+    }
+    const value = tutorConfig ? "tutor" : tutorMode ? undefined : findModeConfigValue(sessionMode, configValues);
+    if (!modeConfig || !value) return;
+    if (modeConfig.currentValue === value || await this.applyConfigOption(sessionId, modeConfig.id, value, request)) {
+      if (target) entry.info = {...entry.info, currentModeId: target};
     }
   }
 
@@ -246,7 +246,11 @@ export class AcpSessionManager {
       : false;
     if (!ok) {
       try {
-        await request("session/set_model", { sessionId, modelId: model }, 15_000);
+        const result = await request("session/set_model", { sessionId, modelId: model }, 15_000);
+        if (!result.error && info && this.getInfoForSession(sessionId) === info) {
+          this.handleConfigOptionUpdate(sessionId, [...configOptions.filter(c => c !== modelConfig),
+            { ...(modelConfig ?? {id:"model",name:"Model",type:"select"}), currentValue:model }]);
+        }
       } catch {
         // Model switching is best-effort.
       }
@@ -260,10 +264,7 @@ export class AcpSessionManager {
   ): Promise<void> {
     if (!effort || effort === "default") return;
     const info = this.getInfoForSession(sessionId);
-    const configOptions = info?.configOptions ?? [];
-    const effortConfig = configOptions.find(
-      (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
-    );
+    const effortConfig = effortConfigFor(info);
     if (effortConfig && effortConfig.currentValue !== effort) {
       await this.applyConfigOption(sessionId, effortConfig.id, effort, request);
     }

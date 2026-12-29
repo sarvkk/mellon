@@ -1,3 +1,4 @@
+import { roadmapSchema } from "./roadmap";
 import { z } from "zod";
 
 export const acpAgentIdSchema = z.enum([
@@ -52,9 +53,15 @@ export const streamRequestSchema = z.object({
   learningMode: learningModeSchema.optional(),
   model: z.string().optional(),
   effort: z.string().optional(),
+  speed: z.string().optional(),
+  serviceTier: z.string().optional(),
   cwd: z.string().optional(),
   projectId: z.string().max(128).optional(),
   learnerPrompt: z.string().optional(),
+  roadmap: roadmapSchema.optional(),
+  objective: z.string().max(320).optional(),
+  resume: z.string().max(1400).optional(),
+  switched: z.boolean().optional(),
   attachments: z.array(acpAttachmentSchema).optional(),
   providerConfig: httpProviderConfigSchema.optional(),
   history: z.array(httpTurnHistoryItemSchema).optional(),

@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
+import { ACP_AGENT_IDS, ACP_AGENTS, acpInstallHint, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
 import { probeGrokSdkBinaryStatus } from "./grok-sdk-runtime";
 import { getAcpAgentConfig } from "./registry";
 import {
@@ -427,17 +427,31 @@ export function clearAcpBinaryCache(agentId?: AcpAgentId): void {
   else binaryCache.clear();
 }
 
+export async function resolveCodexBinary(): Promise<ResolvedAcpBinary | undefined> {
+  if (getWslTarget() || process.env.MELLON_CODEX_TRANSPORT === "acp") return;
+  for (const candidate of [process.env.CODEX_PATH, "~/.local/bin/codex",
+    "~/.codex/packages/standalone/current/bin/codex", "codex"]) {
+    if (!candidate) continue;
+    const bin = await resolveOnPath(expandHome(candidate));
+    if (!bin) continue;
+    const version = await probeVersion(bin);
+    if (version && /^\d+\.\d+/.test(version)) return {bin,path:bin,version,installed:true};
+  }
+}
+
 export async function detectInstalledAcpAgents(options?: {
   refresh?: boolean;
 }): Promise<AcpBinaryStatus[]> {
   const useCache = options?.refresh !== true;
   return Promise.all(
     ACP_AGENT_IDS.map(async (id) => {
-      const resolved = await resolveAcpBinary(id, useCache);
+      const direct = id === "codex" ? await resolveCodexBinary() : undefined;
+      const resolved = direct ?? await resolveAcpBinary(id, useCache);
       return {
         id,
-        command: isHttpAgentId(id) ? ACP_AGENTS[id].command : getAcpAgentConfig(id).command,
+        command: direct ? "codex" : isHttpAgentId(id) ? ACP_AGENTS[id].command : getAcpAgentConfig(id).command,
         installed: resolved.installed,
+        installHint: acpInstallHint(id, process.platform),
         path: resolved.path,
         version: resolved.version,
       };

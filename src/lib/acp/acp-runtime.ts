@@ -1,3 +1,6 @@
+import { configureStudyCodex, type AcpRuntimeLane } from "./study-lane";
+import type { PersistentCodexAppServerRuntime } from "./codex-app-server-runtime";
+import { withoutStudyBase, prepareTutorTurn, type TutorContext } from "./tutor-context";
 import { getLocalDatabase } from "@/lib/local-db";
 import { configuredMcpServers } from "./mcp-config";
 import crypto from "node:crypto";
@@ -9,6 +12,7 @@ import { AcpRpcError } from "./errors";
 import { cancelPendingPermissionsForSession, waitForPermissionDecision } from "./permission-broker";
 import type { LivePermissionOption } from "./permission-broker";
 import {
+  acpInstallHint,
   TEXT_ATTACHMENT_NAME_RE,
   type AcpAgentId,
   type AcpAttachment,
@@ -54,7 +58,7 @@ export class PersistentAcpRuntime {
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
   private lastUsedAt = Date.now();
 
-  constructor(agentId: AcpAgentId, cwd: string, hooks: AcpProviderHooks = {}) {
+  constructor(agentId: AcpAgentId, cwd: string, hooks: AcpProviderHooks = {}, readonly lane: AcpRuntimeLane = "code") {
     this.agentId = agentId;
     this.cwd = cwd;
     this.hooks = hooks;
@@ -74,10 +78,6 @@ export class PersistentAcpRuntime {
     });
   }
 
-  canBeAdopted(): boolean {
-    return this.activeTracks.size === 0 && !this.sessions.hasNonProbeSessions();
-  }
-
   isIdle(): boolean {
     return this.activeTracks.size === 0 && this.probePromise === null;
   }
@@ -95,7 +95,7 @@ export class PersistentAcpRuntime {
   }
 
   getWarmSessionInfo(): AcpSessionInfo | null {
-    if (this.probePromise || !this.transport.isAlive()) return null;
+    if ((this.probePromise && !this.sessions.hasNonProbeSessions()) || !this.transport.isAlive()) return null;
     const lastKnown = this.sessions.getLastKnownSessionInfo();
     // Provider normalization can synthesize defaults before live options arrive.
     if (!lastKnown?.configOptions.some((c) => c.id === "model" || c.category === "model")) return null;
@@ -226,7 +226,7 @@ export class PersistentAcpRuntime {
     if (!cb) return;
 
     if (kind === "usage_update") {
-      const parsed = parseAcpUsagePayload(update);
+      const parsed = parseAcpUsagePayload(update, this.agentId);
       if (parsed) cb.onUsage?.(parsed);
       return;
     }
@@ -295,18 +295,21 @@ export class PersistentAcpRuntime {
       const resolved = await resolveAcpBinary(this.agentId);
       if (!resolved.installed) {
         throw new Error(
-          `${cfg.shortLabel} is not installed yet. Run \`${cfg.installHint}\` (or set ${cfg.envVar}) and click Recheck.`,
+          `${cfg.shortLabel} is not installed yet. Run \`${acpInstallHint(this.agentId, process.platform)}\` (or set ${cfg.envVar}) and click Recheck.`,
         );
       }
 
       if (this.transport.isAlive()) return;
 
-      const agentEnvironment = { ...process.env, ...this.hooks.env, ...cfg.env };
+      const agentEnvironment = { ...process.env, ...cfg.env, ...this.hooks.env };
       delete agentEnvironment.MELLON_ACP_MCP_BEARER_TOKEN;
       delete agentEnvironment.MELLON_SESSION_TOKEN;
+      if (this.lane === "study" && this.agentId === "codex") {
+        await configureStudyCodex(agentEnvironment, agentEnvironment.CODEX_PATH || "codex", this.cwd);
+      }
       this.transport.start({
         bin: resolved.bin,
-        args: [...(resolved.prefixArgs ?? []), ...cfg.args],
+        args: [...(resolved.prefixArgs ?? []), ...cfg.args, ...(this.hooks.extraArgs ?? [])],
         cwd: this.cwd,
         env: agentEnvironment,
       });
@@ -326,7 +329,7 @@ export class PersistentAcpRuntime {
       if (initRes.error) {
         throw new AcpRpcError("initialize", initRes.error.message || "ACP initialize failed");
       }
-      this.mcpServers = configuredMcpServers(initRes.result);
+      this.mcpServers = this.lane === "study" ? [] : configuredMcpServers(initRes.result);
       const capabilities = (initRes.result as { agentCapabilities?: { loadSession?: boolean } } | undefined)
         ?.agentCapabilities;
       this.canLoadSession = capabilities?.loadSession === true;
@@ -344,6 +347,13 @@ export class PersistentAcpRuntime {
     }
   }
 
+  private sessionKey(trackId: string) {
+    // Keep existing persisted code sessions addressable across the upgrade.
+    const parts = this.lane === "code" ? [this.agentId, this.cwd, trackId]
+      : [this.agentId, this.lane, this.cwd, trackId];
+    return "acpSession:" + JSON.stringify(parts);
+  }
+
   private async ensureSession(trackId: string) {
     await this.ensureStarted();
     const existing = this.sessions.getSessionForTrack(trackId);
@@ -356,15 +366,15 @@ export class PersistentAcpRuntime {
 
     const mcpServers = this.mcpServers;
     const db = this.canLoadSession && trackId !== "__probe__" ? await getLocalDatabase() : null;
-    const key = `acpSession:${JSON.stringify([this.agentId, this.cwd, trackId])}`;
+    const key = this.sessionKey(trackId);
     const saved = db?.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [key]);
     if (saved) {
       const restored = await this.transport.request("session/load", {
         cwd: this.cwd,
         sessionId: saved.value,
         mcpServers,
-      });
-      if (!restored.error) {
+      }).catch(() => null);
+      if (restored && !restored.error) {
         this.handshakeWireLog = [];
         const result = (restored.result ?? {}) as Record<string, unknown>;
         return this.sessions.registerSession(trackId, { ...result, sessionId: saved.value });
@@ -428,9 +438,12 @@ export class PersistentAcpRuntime {
     trackId: string;
     prompt: string;
     systemContext?: string;
+    tutorContext?: TutorContext;
     sessionMode: AcpSessionMode;
     model?: string;
     effort?: string;
+    speed?: string;
+    serviceTier?: string;
     attachments?: AcpAttachment[];
     callbacks: LiveAcpCallbacks;
   }): Promise<void> {
@@ -450,7 +463,11 @@ export class PersistentAcpRuntime {
     }
     this.touch();
     this.activeTracks.add(trackId);
-    const wireListener = (dir: "out" | "in", payload: unknown) => callbacks.onWire(dir, payload);
+    const wireListener = (dir: "out" | "in", payload: unknown) => {
+      const params = (payload as JsonRpcResponse)?.params;
+      const sid = params?.sessionId ?? params?.session_id;
+      if (!sid || sid === this.sessions.getSessionForTrack(trackId)?.sessionId) callbacks.onWire(dir, payload);
+    };
     // Drain the prefix synchronously before subscribing to live responses.
     for (const frame of this.handshakeWireLog.splice(0)) {
       try {
@@ -476,20 +493,19 @@ export class PersistentAcpRuntime {
         this.sessions.setActiveCallbacks(sessionId, normalizedCallbacks);
         normalizedCallbacks.onSession?.(entry.info);
 
-        await this.sessions.applyMode(trackId, sessionId, sessionMode, this.sendRequest);
+        await this.sessions.applyMode(trackId, sessionId, sessionMode, this.sendRequest, this.lane === "study" && this.agentId === "opencode");
         if (sessionMode === "accept-edits") {
           await this.sessions.applyAcceptEditsPermissions(sessionId, this.sendRequest);
         }
         await this.sessions.applyModel(sessionId, model, this.sendRequest, this.hooks.alwaysSetModel);
         await this.sessions.applyEffort(sessionId, effort, this.sendRequest);
 
-        let effectivePrompt = prompt;
-        const contextKey = systemContext?.trim();
-        const needsPriming = Boolean(contextKey && !this.sessions.isPrimed(sessionId, contextKey));
-        if (needsPriming && contextKey) {
-          effectivePrompt = `[Mellon Learner Profile & Tutoring Instructions]\n${contextKey}\n\n[Learner Prompt]\n${prompt}`;
-        }
-        const promptBlocks: unknown[] = [{ type: "text", text: effectivePrompt }];
+        const tutorMode = entry.info.currentModeId === "tutor" ||
+          entry.info.configOptions.some(c => (c.id === "mode" || c.category === "mode") && c.currentValue === "tutor");
+        const native = this.lane === "study" &&
+          (this.agentId === "codex" || (this.agentId === "opencode" && tutorMode));
+        const prepared = prepareTutorTurn(prompt, native ? withoutStudyBase(systemContext) : systemContext, options.tutorContext, this.sessions.getContext(sessionId));
+        const promptBlocks: unknown[] = [{ type: "text", text: prepared.text }];
         for (const attachment of attachments) {
           if (attachment.mimeType.startsWith("image/")) {
             promptBlocks.push({
@@ -536,11 +552,9 @@ export class PersistentAcpRuntime {
             promptRes.error.data,
           );
         }
-        if (needsPriming && contextKey) {
-          this.sessions.markPrimed(sessionId, contextKey);
-        }
+        this.sessions.markPrimed(sessionId, prepared.snapshot);
         if (promptRes.result && typeof promptRes.result === "object") {
-          const parsed = parseAcpUsagePayload(promptRes.result as Record<string, unknown>);
+          const parsed = parseAcpUsagePayload(promptRes.result as Record<string, unknown>, this.agentId);
           if (parsed) callbacks.onUsage?.(parsed);
         }
       };
@@ -550,10 +564,11 @@ export class PersistentAcpRuntime {
       } catch (err) {
         if (err instanceof AcpRpcError && this.hooks.shouldRestartAfterError?.(err)) {
           // Recover from lost session (e.g., Copilot CLI session lock timeout / session not found).
-          this.dispose();
+          this.sessions.resetTrack(trackId);
+          if (this.activeTracks.size === 1) this.dispose();
           if (this.canLoadSession) {
             const db = await getLocalDatabase();
-            const key = `acpSession:${JSON.stringify([this.agentId, this.cwd, trackId])}`;
+            const key = this.sessionKey(trackId);
             db.run("DELETE FROM app_state WHERE key = ?", [key]);
           }
           await executeOnce();
@@ -573,12 +588,20 @@ export class PersistentAcpRuntime {
       this.activeTracks.delete(trackId);
       this.touch();
       this.wireListeners.delete(wireListener);
+      if (process.env.MELLON_ACP_WARM_SPARE === "1" && this.isIdle() && this.transport.isAlive() &&
+          !this.sessions.getSessionForTrack("__probe__")) {
+        const spare = this.ensureSession("__probe__").then(entry => this.normalizeInfo(entry.info));
+        this.probePromise = spare;
+        void spare.catch(() => {}).finally(() => {
+          if (this.probePromise === spare) this.probePromise = null;
+        });
+      }
     }
   }
 
   cancelTrack(trackId: string): boolean {
     const entry = this.sessions.getSessionForTrack(trackId);
-    if (!entry || !this.transport.isAlive()) return false;
+    if (!this.activeTracks.has(trackId) || !entry || !this.transport.isAlive()) return false;
     cancelPendingPermissionsForSession(entry.sessionId);
     this.transport.notify("session/cancel", { sessionId: entry.sessionId });
     return true;
@@ -648,10 +671,12 @@ export function evictIdleAcpRuntimes(
   return evicted;
 }
 
-function getPool(): Map<string, PersistentAcpRuntime> {
+export type PooledRuntime = PersistentAcpRuntime | PersistentCodexAppServerRuntime;
+
+function getPool(): Map<string, PooledRuntime> {
   const g = globalThis as Record<string, unknown>;
   if (!g[GLOBAL_POOL_KEY]) {
-    const pool = new Map<string, PersistentAcpRuntime>();
+    const pool = new Map<string, PooledRuntime>();
     g[GLOBAL_POOL_KEY] = pool;
     const shutdown = () => {
       const timer = g[GLOBAL_SWEEP_KEY] as ReturnType<typeof setInterval> | undefined;
@@ -672,53 +697,38 @@ function getPool(): Map<string, PersistentAcpRuntime> {
     if (typeof sweep.unref === "function") sweep.unref();
     g[GLOBAL_SWEEP_KEY] = sweep;
   }
-  return g[GLOBAL_POOL_KEY] as Map<string, PersistentAcpRuntime>;
+  return g[GLOBAL_POOL_KEY] as Map<string, PooledRuntime>;
 }
 
 export function getPersistentAcpRuntime(
   agentId: AcpAgentId,
   cwd: string,
   hooks: AcpProviderHooks = {},
-  trackId?: string,
+  _trackId?: string,
+  lane: AcpRuntimeLane = "code",
 ): PersistentAcpRuntime {
+  return pooledRuntime(agentId, cwd, lane, () => new PersistentAcpRuntime(agentId, cwd, hooks, lane));
+}
+
+export function pooledRuntime<T extends PooledRuntime>(
+  agentId: AcpAgentId, cwd: string, lane: AcpRuntimeLane, create: () => T,
+): T {
   const pool = getPool();
-  const key = JSON.stringify([agentId, cwd, trackId]);
-  let runtime = pool.get(key);
-  if (runtime) {
-    runtime.touch();
-    return runtime;
-  }
-  if (trackId !== undefined) {
-    // Adopt an already-warmed, idle probe runtime for the first real track so
-    // the first prompt skips a second process spawn + initialize + session/new.
-    const probeKey = JSON.stringify([agentId, cwd, undefined]);
-    const probeRuntime = pool.get(probeKey);
-    if (probeRuntime && probeRuntime.canBeAdopted()) {
-      pool.delete(probeKey);
-      probeRuntime.touch();
-      pool.set(key, probeRuntime);
-      return probeRuntime;
-    }
-  }
-  if (trackId === undefined) {
-    // When re-probing models after a track already adopted the probe runtime,
-    // reuse its pending handshake or cached session info.
-    for (const existing of pool.values()) {
-      if (existing.agentId === agentId && existing.cwd === cwd && existing.canServeProbe()) {
-        existing.touch();
-        return existing;
-      }
-    }
+  const key = JSON.stringify([agentId, lane, cwd]);
+  const existing = pool.get(key);
+  if (existing) {
+    existing.touch();
+    return existing as T;
   }
   evictIdleAcpRuntimes(Date.now(), {
     maxSize: Math.max(1, readPositiveIntEnv("MELLON_ACP_POOL_MAX", DEFAULT_POOL_MAX_SIZE) - 1),
   });
-  runtime = new PersistentAcpRuntime(agentId, cwd, hooks);
+  const runtime = create();
   pool.set(key, runtime);
   return runtime;
 }
 
-export function listPersistentAcpRuntimes(): PersistentAcpRuntime[] {
+export function listPersistentAcpRuntimes(): PooledRuntime[] {
   return Array.from(getPool().values());
 }
 

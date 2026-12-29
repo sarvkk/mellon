@@ -13,8 +13,8 @@ describe("ACP runtime pool idle & LRU eviction", () => {
   });
 
   it("evicts idle runtimes past the idle TTL", () => {
-    const r1 = getPersistentAcpRuntime("claude", "/tmp/proj-a", {}, "track-1");
-    const r2 = getPersistentAcpRuntime("claude", "/tmp/proj-a", {}, "track-2");
+    const r1 = getPersistentAcpRuntime("claude", "/tmp/proj-a");
+    const r2 = getPersistentAcpRuntime("claude", "/tmp/proj-b");
     r1.touch(1_000);
     r2.touch(9_000);
 
@@ -26,9 +26,9 @@ describe("ACP runtime pool idle & LRU eviction", () => {
   });
 
   it("evicts oldest idle runtimes when pool exceeds maxSize (LRU)", () => {
-    const r1 = getPersistentAcpRuntime("claude", "/tmp/proj-a", {}, "track-1");
-    const r2 = getPersistentAcpRuntime("claude", "/tmp/proj-a", {}, "track-2");
-    const r3 = getPersistentAcpRuntime("claude", "/tmp/proj-a", {}, "track-3");
+    const r1 = getPersistentAcpRuntime("claude", "/tmp/proj-a");
+    const r2 = getPersistentAcpRuntime("claude", "/tmp/proj-b");
+    const r3 = getPersistentAcpRuntime("claude", "/tmp/proj-c");
     r1.touch(100);
     r2.touch(300);
     r3.touch(200);

@@ -323,7 +323,10 @@ export function buildUsageAnalytics(options: {
     const uncachedIn = inputIncludesCache
       ? Math.max(0, r.inputTokens - r.cachedReadTokens)
       : Math.max(0, r.inputTokens);
-    const turnProcessed = uncachedIn + r.cachedReadTokens + r.outputTokens + r.reasoningTokens;
+    // Codex counts reasoning as a subset of output, including in disk rollouts.
+    const visibleOutput = r.agentId === "codex"
+      ? Math.max(0, r.outputTokens - r.reasoningTokens) : r.outputTokens;
+    const turnProcessed = uncachedIn + r.cachedReadTokens + visibleOutput + r.reasoningTokens;
     if (turnProcessed <= 0) continue;
 
     totalEvents += 1;
@@ -334,11 +337,11 @@ export function buildUsageAnalytics(options: {
     processedTokens += turnProcessed;
     cachedInputTokens += r.cachedReadTokens;
     uncachedInputTokens += uncachedIn;
-    outputTokens += r.outputTokens + r.reasoningTokens;
+    outputTokens += visibleOutput + r.reasoningTokens;
     thinkingTokens += r.reasoningTokens;
-    otherOutputTokens += r.outputTokens;
+    otherOutputTokens += visibleOutput;
 
-    const split = estimateCostSplit(r);
+    const split = estimateCostSplit({ ...r, outputTokens: visibleOutput });
     inputUsd += split.inputUsd;
     cacheReadUsd += split.cacheReadUsd;
     outputUsd += split.outputUsd;
@@ -455,4 +458,14 @@ export function buildUsageAnalytics(options: {
     byModel,
     limits,
   };
+}
+
+export function turnUsageLabel(usage:UsageSnapshot) {
+  const {inputTokens,outputTokens,cachedReadTokens,contextUsed,totalTokens,estimated}=usage;
+  const context=formatTokens(contextUsed || totalTokens);
+  if(!inputTokens && !outputTokens && !cachedReadTokens) return context+" context";
+  // Some providers include cache reads in their prompt count.
+  const inclusive = cachedReadTokens > 0 && totalTokens === inputTokens + outputTokens && inputTokens >= cachedReadTokens;
+  const fresh = inclusive ? inputTokens - cachedReadTokens : inputTokens;
+  return `${estimated?"~":""}${formatTokens(fresh)} new · ${formatTokens(cachedReadTokens)} cached · ${formatTokens(outputTokens)} out · ${context} context`;
 }

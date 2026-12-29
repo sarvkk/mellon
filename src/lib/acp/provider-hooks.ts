@@ -27,6 +27,7 @@ export interface LiveAcpCallbacks {
  * deal with normalized sessions, tools, errors, and capabilities.
  */
 export interface AcpProviderHooks {
+  extraArgs?: string[];
   /** Extra environment variables passed to the spawned ACP child process */
   env?: Record<string, string>;
   /** Extra _meta sent inside initialize.params.clientCapabilities */

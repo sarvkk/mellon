@@ -1,3 +1,4 @@
+import { getMellonHome } from "../backup";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
@@ -289,11 +290,12 @@ function collectJsonlFiles(dir: string, out: string[], maxDepth = 4): void {
 async function readCodexRecordsAndQuota(
   cutoffMs: number,
 ): Promise<{ records: LocalUsageRecord[]; quota: LiveProviderQuota | null }> {
-  const sessionsDir = path.join(os.homedir(), ".codex", "sessions");
-  if (!fs.existsSync(sessionsDir)) return { records: [], quota: null };
-
   const files: string[] = [];
-  collectJsonlFiles(sessionsDir, files, 4);
+  const homes = new Set([
+    process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
+    path.join(getMellonHome(), "agent-homes", "codex-study"),
+  ]);
+  for (const home of homes) collectJsonlFiles(path.join(home, "sessions"), files, 4);
 
   const fileStats = files
     .map((file) => {

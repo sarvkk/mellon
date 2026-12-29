@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
+import { Menu } from "@base-ui/react/menu";
+import { StudyModePicker } from "@/components/harness/workspace/StudyModePicker";
 import { Select } from "@base-ui/react/select";
 import {
   AlertTriangle,
@@ -9,6 +11,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  FolderPlus,
   Paperclip,
   Pencil,
   Square,
@@ -24,6 +27,10 @@ import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+const AddProjectDialog = dynamic(
+  () => import("@/components/harness/sidebar/AddProjectDialog").then(m => m.AddProjectDialog),
+  { ssr: false },
+);
 const ModelPickerDialog = dynamic(
   () => import("@/components/harness/ModelPickerDialog").then((m) => m.ModelPickerDialog),
   { ssr: false },
@@ -53,11 +60,28 @@ const SESSION_MODE_OPTIONS: {
   { value: "accept-edits", label: "Accept edits", hint: "Auto-apply file edits" },
 ];
 
+function formatSpeedLabel(opt: AcpConfigOptionValue): string {
+  const raw = (opt.name || opt.value).trim();
+  if (!raw) return opt.value;
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function speedHint(opt: AcpConfigOptionValue): string | undefined {
+  if (opt.description) return opt.description;
+  if (opt.value === "default") return "Standard speed";
+  if (opt.value === "fast") return "Faster responses (uses priority quota)";
+  return undefined;
+}
+
 function ToolbarSelect<T extends string>({
   ariaLabel,
   value,
   options,
   onValueChange,
+  align = "start",
+  triggerClassName,
+  leading,
+  title,
 }: {
   ariaLabel: string;
   value: T;
@@ -67,6 +91,10 @@ function ToolbarSelect<T extends string>({
     hint?: string;
   }[];
   onValueChange: (value: T) => void;
+  align?: "start" | "end";
+  triggerClassName?: string;
+  leading?: React.ReactNode;
+  title?: string;
 }) {
   const selected = options.find((o) => o.value === value) ?? options[0];
   return (
@@ -78,13 +106,18 @@ function ToolbarSelect<T extends string>({
     >
       <Select.Trigger
         aria-label={ariaLabel}
-        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-dim outline-none transition-colors hover:bg-panel-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-line-strong"
+        title={title}
+        className={cn(
+          "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-dim outline-none transition-colors hover:bg-panel-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-line-strong",
+          triggerClassName,
+        )}
       >
+        {leading}
         <Select.Value>{selected?.label ?? value}</Select.Value>
         <ChevronDown className="h-3 w-3 shrink-0 text-dim" />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Positioner side="top" align="start" sideOffset={6} className="z-50">
+        <Select.Positioner side="top" align={align} sideOffset={6} className="z-50">
           <Select.Popup className="min-w-[205px] overflow-hidden rounded-lg border border-line bg-panel p-1 text-ink shadow-xl outline-none data-[starting-style]:opacity-0 data-[starting-style]:translate-y-1 data-[ending-style]:opacity-0 transition-[opacity,transform] duration-150">
             {options.map((opt) => {
               return (
@@ -130,6 +163,9 @@ export function PromptBar({
   efforts = [],
   effort,
   onEffortChange,
+  speeds = [],
+  speed,
+  onSpeedChange,
   value: controlledValue,
   valueVersion = 0,
   onValueChange,
@@ -146,6 +182,7 @@ export function PromptBar({
   workspaceLoading,
   resetKey,
   compactNewThread = false,
+  onAddProject,
   agentStatuses,
   agentSessions,
   selectedModels,
@@ -178,6 +215,9 @@ export function PromptBar({
   efforts?: AcpConfigOptionValue[];
   effort?: string;
   onEffortChange?: (effort: string) => void;
+  speeds?: AcpConfigOptionValue[];
+  speed?: string;
+  onSpeedChange?: (speed: string) => void;
   value?: string;
   /** Increment to force PromptBar to adopt `value` even if a debounced keystroke had not emitted yet. */
   valueVersion?: number;
@@ -199,6 +239,7 @@ export function PromptBar({
   resetKey?: string;
   /** When true (new/empty track), hides ACP runtime/model/effort plumbing to keep focus on learning. */
   compactNewThread?: boolean;
+  onAddProject?: (dirPath: string) => Promise<void>;
   agentStatuses?: AcpBinaryStatus[];
   agentSessions?: Partial<Record<AcpAgentId, AcpSessionInfo>>;
   selectedModels?: Partial<Record<AcpAgentId, string>>;
@@ -224,6 +265,7 @@ export function PromptBar({
 }) {
   const capabilities = ACP_AGENTS[agentId].capabilities;
   const [stashExpanded, setStashExpanded] = React.useState(false);
+  const [projectOpen, setProjectOpen] = React.useState(false);
   const [value, setLocalValue] = React.useState(controlledValue ?? "");
   const debounceTimerRef = React.useRef<number | null>(null);
   const lastEmittedRef = React.useRef<string>(controlledValue ?? "");
@@ -369,8 +411,8 @@ export function PromptBar({
     if (!opened) setAttachmentError("Could not open the image editor.");
   };
 
-  const selectedModelLabel =
-    formatModelLabel(agentId, model, models) || "Default model";
+  const resolvedModelLabel = formatModelLabel(agentId, model, models) || "Default model";
+  const selectedModelLabel = compactNewThread && !selectedModels?.[agentId] ? "Auto" : resolvedModelLabel;
 
   const addFiles = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -528,7 +570,7 @@ export function PromptBar({
             ? "What concept should you explain back in plain words?"
             : learningMode === "crucible"
               ? "What problem would you like to solve from scratch?"
-              : "What concept, paper, or codebase do you want to understand?";
+              : compactNewThread ? "Ask a question or paste a passage…" : "What concept, paper, or codebase do you want to understand?";
 
   return (
     <>
@@ -624,6 +666,7 @@ export function PromptBar({
             void addFiles(e.dataTransfer.files);
           }
         }}
+        data-tour="prompt"
         className={cn(
           "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors duration-150 ease-out focus-within:border-line-strong",
           draggingFiles && "border-brand ring-2 ring-brand/30",
@@ -797,7 +840,7 @@ export function PromptBar({
             }
           }}
           placeholder={placeholder}
-          className="max-h-[260px] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-[14px] leading-relaxed text-ink outline-none placeholder:text-dim"
+          className="max-h-[260px] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-[14px] leading-relaxed text-ink outline-hidden placeholder:text-dim"
         />
 
         {(attachmentError || queuedPrompt) && (
@@ -825,10 +868,9 @@ export function PromptBar({
           </div>
         )}
 
-        <div className="flex flex-nowrap items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+        <div className="@container flex flex-nowrap items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {capabilities.supportsAttachments && (
-              <>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -840,19 +882,36 @@ export function PromptBar({
                   }}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-dim transition-colors hover:bg-panel-2 hover:text-ink"
-                  aria-label="Attach files"
-                  title="Attach images or documents (12 MB per turn)"
-                >
-                  <Paperclip className="h-3.5 w-3.5" />
-                </button>
-              </>
             )}
-
-            {compactNewThread ? null : (
+            {(capabilities.supportsAttachments || onAddProject) && (
+              <Menu.Root>
+                <Menu.Trigger aria-label="Attachments and projects" title="Attachments and projects"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-panel-2 hover:text-ink">
+                  <Paperclip className="size-4" />
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner side="top" align="start" sideOffset={6} className="z-50">
+                    <Menu.Popup className="min-w-48 rounded-lg border border-line bg-panel p-1 text-sm text-ink shadow-lg outline-none">
+                      {capabilities.supportsAttachments && (
+                        <Menu.Item onClick={() => fileInputRef.current?.click()}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 outline-none data-[highlighted]:bg-panel-2">
+                          <Paperclip className="size-4 text-dim" />Attach files
+                        </Menu.Item>
+                      )}
+                      {onAddProject && (
+                        <Menu.Item onClick={() => setProjectOpen(true)}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 outline-none data-[highlighted]:bg-panel-2">
+                          <FolderPlus className="size-4 text-dim" />Link a project folder
+                        </Menu.Item>
+                      )}
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            )}
+            {compactNewThread ? (
+              <StudyModePicker learningMode={learningMode} setLearningMode={onLearningModeChange} />
+            ) : (
               <>
                 <button
                   type="button"
@@ -881,14 +940,15 @@ export function PromptBar({
             <button
                 type="button"
                 onClick={() => setModelPickerOpen(true)}
+                data-tour="model"
                 aria-label={`Choose model, currently ${selectedModelLabel}`}
-                title={`${ACP_AGENTS[agentId].label} — ${selectedModelLabel} (⌘/Ctrl+M)`}
-                className="inline-flex h-7 min-w-0 max-w-[160px] sm:max-w-[240px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
+                title={`${ACP_AGENTS[agentId].label} — ${resolvedModelLabel} (⌘/Ctrl+M)`}
+                className="inline-flex h-7 min-w-0 max-w-[110px] @max-[320px]:max-w-[84px] @min-[500px]:max-w-[240px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
               >
                 <AgentAvatar
                   agentId={agentId}
                   size="xs"
-                  className="h-3.5 w-3.5 [&_img]:h-3.5 [&_img]:w-3.5 [&_svg]:h-3.5 [&_svg]:w-3.5"
+                  className="h-3.5 w-3.5 @max-[320px]:hidden [&_img]:h-3.5 [&_img]:w-3.5 [&_svg]:h-3.5 [&_svg]:w-3.5"
                 />
                 <span
                   aria-hidden
@@ -911,6 +971,43 @@ export function PromptBar({
                 )}
                 <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
               </button>
+
+            {speeds.length > 1 && onSpeedChange && (() => {
+              const resolvedSpeed =
+                speed && speeds.some((o) => o.value === speed)
+                  ? speed
+                  : speeds.find((o) => o.value === "default")?.value ?? speeds[0].value;
+              const isNonDefault = resolvedSpeed !== "default";
+              return (
+                <ToolbarSelect
+                  ariaLabel="Speed"
+                  title="Speed (service tier)"
+                  align="end"
+                  value={resolvedSpeed}
+                  options={speeds.map((opt) => ({
+                    value: opt.value,
+                    label: formatSpeedLabel(opt),
+                    hint: speedHint(opt),
+                  }))}
+                  onValueChange={onSpeedChange}
+                  leading={
+                    <Zap
+                      aria-hidden
+                      className={cn(
+                        "h-3 w-3 shrink-0",
+                        isNonDefault ? "text-brand" : "text-dim",
+                      )}
+                    />
+                  }
+                  triggerClassName={cn(
+                    "gap-1 rounded-md border px-2 text-[11.5px] @max-[360px]:px-1.5",
+                    isNonDefault
+                      ? "border-line-strong bg-panel-2/70 text-ink"
+                      : "border-line bg-panel text-dim hover:border-line-strong",
+                  )}
+                />
+              );
+            })()}
 
             {isStreaming && onStop ? (
               <>
@@ -966,6 +1063,9 @@ export function PromptBar({
         </div>
       </div>
 
+      {projectOpen && onAddProject && (
+        <AddProjectDialog open onOpenChange={setProjectOpen} onAddProject={onAddProject} />
+      )}
       {modelPickerOpen && (
         <ModelPickerDialog
           open={modelPickerOpen}

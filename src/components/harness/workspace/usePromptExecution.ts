@@ -4,8 +4,14 @@ import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
 import {isHttpAgentId} from "@/lib/llm/providers";
 import {markAnswerReceived} from "@/lib/perf-metrics";
-import { effortConfigFor, modelConfigFor, ACP_AGENTS, DEFAULT_MODELS_BY_AGENT} from "@/lib/acp/protocol";
-import {buildHandoffPrompt} from "@/lib/agent-handoff";
+import {
+  effortConfigFor,
+  modelConfigFor,
+  resolveSpeedForSession,
+  ACP_AGENTS,
+  DEFAULT_MODELS_BY_AGENT,
+} from "@/lib/acp/protocol";
+import {httpStudyHistory, learningState, studyHistory} from "@/lib/agent-handoff";
 import type {
   AcpAgentId,
   AcpAttachment,
@@ -45,6 +51,7 @@ interface UsePromptExecutionParams {
   turnsByTrack: Record<string, HarnessTurn[]>;
   selectedModels: Partial<Record<AcpAgentId, string>>;
   selectedEfforts: Partial<Record<AcpAgentId, string>>;
+  selectedSpeeds: Partial<Record<AcpAgentId, string>>;
   agentSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
   httpProviders: Partial<Record<AcpAgentId, HttpProviderConfig>>;
   learnerProfile: LearnerProfile;
@@ -79,6 +86,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
     turnsByTrack,
     selectedModels,
     selectedEfforts,
+    selectedSpeeds,
     agentSessions,
     httpProviders,
     learnerProfile,
@@ -136,6 +144,10 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       const effortForTurn = ACP_AGENTS[agentForTurn].capabilities.supportsEffort
         ? selectedEfforts[agentForTurn] || effortConfigFor(agentSessions[agentForTurn])?.currentValue
         : undefined;
+      const speedForTurn = resolveSpeedForSession(
+        agentSessions[agentForTurn],
+        selectedSpeeds[agentForTurn],
+      ).value;
       const startedAt = performance.now();
 
       const derivedTitle = trackTitle(trimmedPrompt);
@@ -205,27 +217,12 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
 
       updateTrackTurns(trackId, (prev) => [...prev, newTurn]);
 
-      const priorTurns = (runtime.getState().turnsByTrack[trackId] ?? []).filter(
-        (t) => t.id !== turnId,
-      );
-      const lastPriorTurn = priorTurns[priorTurns.length - 1];
-      const needsAutoHandoff =
-        !isDraft &&
-        !isHttpAgentId(agentForTurn) &&
-        Boolean(lastPriorTurn) &&
-        lastPriorTurn.agentId !== agentForTurn &&
-        !trimmedPrompt.startsWith("[Mellon track handoff:");
-      const wirePrompt = needsAutoHandoff
-        ? `${buildHandoffPrompt({
-            fromAgentId: lastPriorTurn.agentId,
-            toAgentId: agentForTurn,
-            learningMode: modeToUse,
-            turns: priorTurns,
-          }).replace(
-            /\n\nAcknowledge the handoff[\s\S]*$/,
-            "",
-          )}\n\n[Learner's next message — respond directly with this context]\n${promptText}`
-        : promptText;
+      const priorTurns = studyHistory((runtime.getState().turnsByTrack[trackId] ?? []).filter(
+        t => t.id !== turnId,
+      ));
+      const {objective, resume, roadmap} = learningState(priorTurns);
+      const explicitHandoff = trimmedPrompt.startsWith("[Mellon track handoff:");
+      const switched = priorTurns.at(-1)?.agentId !== agentForTurn;
 
       const followUpOrigin: FollowUpOrigin = {
         trackId, agentId: agentForTurn, sessionMode: sessionModeForTurn,
@@ -234,7 +231,11 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       try {
         await runtime.executeTurn(
           {
-            prompt: wirePrompt,
+            prompt: promptText,
+            objective,
+            roadmap,
+            resume: explicitHandoff || isHttpAgentId(agentForTurn) ? undefined : resume,
+            switched,
             agentId: agentForTurn,
             trackId,
             turnId,
@@ -242,16 +243,15 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
             learningMode: modeToUse,
             model: modelForTurn,
             effort: effortForTurn,
+            speed: speedForTurn,
+            serviceTier: speedForTurn,
             attachments,
             cwd: cwdForTurn,
             projectId,
             learnerPrompt: compileLearnerSystemPrompt(learnerProfile),
             providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
-            history: isHttpAgentId(agentForTurn)
-              ? priorTurns.map((t) => ({
-                  prompt: t.prompt,
-                  answer: t.answerMarkdown,
-                }))
+            history: isHttpAgentId(agentForTurn) && !explicitHandoff
+              ? httpStudyHistory(priorTurns)
               : undefined,
           },
           {trackId, turnId, agentForTurn, modeToUse},
@@ -292,6 +292,7 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       turnsByTrack,
       selectedModels,
       selectedEfforts,
+      selectedSpeeds,
       agentSessions,
       httpProviders,
       learnerProfile,
