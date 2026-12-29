@@ -3,16 +3,48 @@ import { ensureStartupMaintenance, getMellonHome } from "./backup";
 import { getLocalDatabase, UnsupportedDbSchemaError, type LocalDb } from "./local-db";
 import {
   importLegacyProjectTracks,
+  parseWorkspaceSession,
   patchWorkspace,
   readWorkspace,
   workspaceHasData,
   writeWorkspace,
   type WorkspacePatch,
+  type WorkspaceSession,
   type WorkspaceSnapshot,
 } from "./workspace-store";
 
 const LEGACY_IMPORT_KEY = "__mellon_legacy_workspace_import_v1__";
 const RECEIPT_QUERY_CHUNK_SIZE = 500;
+const SESSION_ID_PROJECTION_SQL = `SELECT CASE
+  WHEN json_valid(data) THEN
+    CASE
+      WHEN json_type(data) = 'object' AND json_type(data, '$.id') = 'text'
+        THEN json_extract(data, '$.id')
+    END
+END AS session_id
+FROM tracks`;
+
+function isMissingJsonFunctionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /no such function:\s*json_(?:valid|type|extract)\b/i.test(message) ||
+    /json1.*(?:not available|unavailable)/i.test(message);
+}
+
+function listTrackSessionIds(db: LocalDb): string[] {
+  try {
+    return db
+      .all<{ session_id: string | null }>(SESSION_ID_PROJECTION_SQL)
+      .map((row) => row.session_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  } catch (error) {
+    if (!isMissingJsonFunctionError(error)) throw error;
+    return db
+      .all<{ data: string }>("SELECT data FROM tracks")
+      .map((row) => parseWorkspaceSession(row.data))
+      .filter((session): session is WorkspaceSession => session !== null)
+      .map((session) => session.id);
+  }
+}
 
 function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
   initializeTurnJournal(getMellonHome());
@@ -83,10 +115,7 @@ export async function patchWorkspaceForClient(
   const db = await readyWorkspaceDatabase();
   const saved = patchWorkspace(db, patch);
   if (patch.deleteTrackId) {
-    acknowledgeRemovedTurns(
-      db,
-      new Set(db.all<{ id: string }>("SELECT id FROM tracks").map((r) => r.id)),
-    );
+    acknowledgeRemovedTurns(db, new Set(listTrackSessionIds(db)));
   }
   return saved;
 }

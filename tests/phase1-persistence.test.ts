@@ -541,7 +541,7 @@ test("clearing the workspace does not resurrect completed journal turns", async 
   });
 });
 
-test("workspace-service batches turn receipts, reads only track IDs on delete, and chunks receipt lookups", async () => {
+test("workspace-service batches turn receipts, reads only session IDs, and chunks receipt lookups", async () => {
   await withTempEnv(async (dir) => {
     initializeTurnJournal(dir);
     try {
@@ -556,77 +556,209 @@ test("workspace-service batches turn receipts, reads only track IDs on delete, a
         sessions: [{ id: "keep", title: "Keep" }, { id: "drop", title: "Drop" }],
       });
 
-      const queries: string[] = [];
+      let readCount = 0;
+      let readRows = 0;
       let txCount = 0;
       const origAll = db.all.bind(db);
       const origTx = db.transaction.bind(db);
       db.all = <T = Record<string, unknown>>(sql: string, params?: Parameters<typeof db.all>[1]) => {
-        queries.push(sql);
-        return origAll<T>(sql, params);
+        const rows = origAll<T>(sql, params);
+        readCount += 1;
+        readRows += rows.length;
+        return rows;
       };
       db.transaction = <T>(fn: () => T): T => {
         txCount += 1;
         return origTx(fn);
       };
+      try {
+        // Deleting a track with zero removable completed turns opens no receipt transaction
+        // and reads only session IDs instead of the full workspace.
+        readCount = 0;
+        readRows = 0;
+        txCount = 0;
+        await patchWorkspaceForClient({ deleteTrackId: "drop" });
+        assert.equal(txCount, 1);
+        assert.equal(readCount, 1);
+        assert.equal(readRows, 1);
 
-      // Deleting a track with zero removable completed turns opens no receipt transaction
-      // and never loads the full workspace.
-      await patchWorkspaceForClient({ deleteTrackId: "drop" });
-      assert.equal(txCount, 1);
-      assert.deepEqual(queries, ["SELECT id FROM tracks"]);
-
-      // Deleting a track with multiple removable completed turns batches receipts into one transaction.
-      queries.length = 0;
-      txCount = 0;
-      for (const id of ["rm-1", "rm-2", "rm-3"]) {
-        createTurn({ turnId: id, trackId: "drop-2", agentId: "codex", prompt: "q" });
-        appendTurnEvent(id, "delta", { text: "a" });
-        completeTurn(id, "done");
-      }
-      db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", ["rm-1", 5]);
-      txCount = 0;
-      await patchWorkspaceForClient({ deleteTrackId: "drop-2" });
-      assert.equal(txCount, 2);
-      assert.deepEqual(queries, ["SELECT id FROM tracks"]);
-      assert.equal(
-        db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-1"])?.end_seq,
-        5,
-      );
-      assert.equal(
-        db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-2"])?.end_seq,
-        1,
-      );
-
-      // listRecoverableTurns chunks WHERE turn_id IN (...) queries to <= 500 IDs.
-      const totalCompleted = 505;
-      db.transaction(() => {
-        for (let i = 0; i < totalCompleted; i += 1) {
-          const id = `bulk-${i}`;
-          createTurn({ turnId: id, trackId: "keep", agentId: "codex", prompt: "q" });
+        // Deleting a track with multiple removable completed turns batches receipts into one transaction.
+        for (const id of ["rm-1", "rm-2", "rm-3"]) {
+          createTurn({ turnId: id, trackId: "drop-2", agentId: "codex", prompt: "q" });
           appendTurnEvent(id, "delta", { text: "a" });
-          if (i === 504) appendTurnEvent(id, "delta", { text: "b" });
           completeTurn(id, "done");
-          if (i < 503) {
-            db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", [id, 1]);
-          } else if (i === 504) {
-            db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", [id, 1]);
-          }
         }
-      });
-      queries.length = 0;
-      const recoverable = await listRecoverableTurns({});
-      const receiptQueries = queries.filter((sql) => /FROM turn_receipts/i.test(sql));
-      assert.equal(receiptQueries.length, 2);
-      for (const sql of receiptQueries) {
-        assert.match(sql, /WHERE turn_id IN \(/);
-        const placeholders = sql.match(/\?/g)?.length ?? 0;
-        assert.ok(placeholders > 0 && placeholders <= 500);
+        db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", ["rm-1", 5]);
+        readCount = 0;
+        readRows = 0;
+        txCount = 0;
+        await patchWorkspaceForClient({ deleteTrackId: "drop-2" });
+        assert.equal(txCount, 2);
+        assert.equal(readCount, 1);
+        assert.equal(readRows, 1);
+        assert.equal(
+          db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-1"])?.end_seq,
+          5,
+        );
+        assert.equal(
+          db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-2"])?.end_seq,
+          1,
+        );
+
+        // listRecoverableTurns chunks receipt lookups for more than 500 completed turns.
+        const totalCompleted = 505;
+        db.transaction(() => {
+          for (let i = 0; i < totalCompleted; i += 1) {
+            const id = `bulk-${i}`;
+            createTurn({ turnId: id, trackId: "keep", agentId: "codex", prompt: "q" });
+            appendTurnEvent(id, "delta", { text: "a" });
+            if (i === 504) appendTurnEvent(id, "delta", { text: "b" });
+            completeTurn(id, "done");
+            if (i !== 503) {
+              db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", [id, 1]);
+            }
+          }
+        });
+        readCount = 0;
+        readRows = 0;
+        const recoverable = await listRecoverableTurns({});
+        assert.equal(readCount, 2);
+        assert.equal(readRows, totalCompleted + 2);
+        assert.deepEqual(
+          recoverable.map((t) => t.turnId).sort(),
+          ["bulk-503", "bulk-504", "cold-running"],
+        );
+      } finally {
+        db.all = origAll;
+        db.transaction = origTx;
       }
+    } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("track deletion follows session JSON ids and acknowledges malformed rows", async () => {
+  await withTempEnv(async (dir) => {
+    initializeTurnJournal(dir);
+    try {
+      const db = await getLocalDatabase();
+      const trackRows: Array<[string, string]> = [
+        ["track-delete", JSON.stringify({ id: "session-delete", title: "Delete" })],
+        ["row-mismatch", JSON.stringify({ id: "session-keep" })],
+        ["malformed", "{broken"],
+        ["missing-id", JSON.stringify({ title: "Missing" })],
+        ["empty-id", JSON.stringify({ id: "" })],
+        ["number-id", JSON.stringify({ id: 42 })],
+        ["array-id", JSON.stringify(["session-array"])],
+        ["scalar-id", JSON.stringify("session-scalar")],
+        ["valid-keep", JSON.stringify({ id: "valid-keep" })],
+      ];
+      for (const [id, data] of trackRows) {
+        db.run("INSERT INTO tracks (id, title, data) VALUES (?, ?, ?)", [id, id, data]);
+      }
+      const turnTracks: Array<[string, string]> = [
+        ["deleted-session-turn", "session-delete"],
+        ["deleted-row-turn", "track-delete"],
+        ["mismatched-row-turn", "row-mismatch"],
+        ["mismatched-session-turn", "session-keep"],
+        ["malformed-track-turn", "malformed"],
+        ["missing-id-track-turn", "missing-id"],
+        ["empty-id-track-turn", "empty-id"],
+        ["number-id-track-turn", "number-id"],
+        ["array-id-track-turn", "array-id"],
+        ["scalar-id-track-turn", "scalar-id"],
+        ["valid-track-turn", "valid-keep"],
+      ];
+      for (const [turnId, trackId] of turnTracks) {
+        createTurn({ turnId, trackId, agentId: "codex", prompt: "q" });
+        appendTurnEvent(turnId, "delta", { text: "a" });
+        completeTurn(turnId, "done");
+      }
+
+      await patchWorkspaceForClient({ deleteTrackId: "track-delete" });
+
       assert.deepEqual(
-        recoverable.map((t) => t.turnId).sort(),
-        ["bulk-503", "bulk-504", "cold-running"],
+        readWorkspace(db).sessions.map((session) => session.id).sort(),
+        ["session-keep", "valid-keep"],
+      );
+      assert.deepEqual(
+        db.all<{ turn_id: string }>("SELECT turn_id FROM turn_receipts ORDER BY turn_id")
+          .map((row) => row.turn_id),
+        [
+          "array-id-track-turn",
+          "deleted-row-turn",
+          "deleted-session-turn",
+          "empty-id-track-turn",
+          "malformed-track-turn",
+          "mismatched-row-turn",
+          "missing-id-track-turn",
+          "number-id-track-turn",
+          "scalar-id-track-turn",
+        ],
+      );
+      assert.deepEqual(
+        (await listRecoverableTurns({})).map((turn) => turn.turnId).sort(),
+        ["mismatched-session-turn", "valid-track-turn"],
       );
     } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("track deletion falls back to shared session parsing without JSON1", async () => {
+  await withTempEnv(async (dir) => {
+    initializeTurnJournal(dir);
+    const db = await getLocalDatabase();
+    const origAll = db.all.bind(db);
+    try {
+      db.run("INSERT INTO tracks (id, title, data) VALUES (?, ?, ?)", [
+        "keep-row",
+        "Keep",
+        JSON.stringify({ id: "keep-session" }),
+      ]);
+      db.run("INSERT INTO tracks (id, title, data) VALUES (?, ?, ?)", [
+        "malformed",
+        "Malformed",
+        "{broken",
+      ]);
+      db.run("INSERT INTO tracks (id, title, data) VALUES (?, ?, ?)", [
+        "remove-row",
+        "Remove",
+        JSON.stringify({ id: "remove-session" }),
+      ]);
+      for (const [turnId, trackId] of [
+        ["keep-session-turn", "keep-session"],
+        ["keep-row-turn", "keep-row"],
+        ["malformed-turn", "malformed"],
+        ["remove-turn", "remove-session"],
+      ]) {
+        createTurn({ turnId, trackId, agentId: "codex", prompt: "q" });
+        appendTurnEvent(turnId, "delta", { text: "a" });
+        completeTurn(turnId, "done");
+      }
+
+      db.all = <T = Record<string, unknown>>(sql: string, params?: Parameters<typeof db.all>[1]) => {
+        if (/json_(?:valid|type|extract)/i.test(sql)) {
+          throw new Error("no such function: json_valid");
+        }
+        return origAll<T>(sql, params);
+      };
+
+      await patchWorkspaceForClient({ deleteTrackId: "remove-row" });
+
+      assert.deepEqual(
+        db.all<{ turn_id: string }>("SELECT turn_id FROM turn_receipts ORDER BY turn_id")
+          .map((row) => row.turn_id),
+        ["keep-row-turn", "malformed-turn", "remove-turn"],
+      );
+      assert.deepEqual(
+        (await listRecoverableTurns({})).map((turn) => turn.turnId),
+        ["keep-session-turn"],
+      );
+    } finally {
+      db.all = origAll;
       resetTurnBrokerForTests();
     }
   });
