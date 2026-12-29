@@ -500,3 +500,84 @@ test("seedAndGradeConceptInStore handles unseeded, seeded, synonym consolidation
     assert.equal(consolidated.updatedNode.evidence.some((e) => e.turnId === "flight-seed-f3"), false);
   });
 });
+
+test("study graph filters out tracks without outcomes in SQL while keeping context turns for matches", async (t) => {
+  await withTempEnv(async () => {
+    const emptyTrackIds = ["empty-1", "empty-2", "empty\0legacy"];
+    const matchTrackId = "match-track";
+    const allTrackIds = [...emptyTrackIds, matchTrackId];
+    const graph = mergeConceptsIntoGraph(
+      EMPTY_KNOWLEDGE_GRAPH,
+      { concepts: [{ label: "WAL" }], edges: [] },
+      { trackId: matchTrackId, turnId: "attempt", mode: "explain" },
+    );
+    const node = graph.nodes[0];
+    await saveKnowledgeGraphToStore({
+      ...graph,
+      nodes: [{ ...node, evidence: allTrackIds.map((trackId) => ({ ...node.evidence[0], trackId })) }],
+    });
+
+    const db = await getLocalDatabase();
+    const insertTurn = (trackId: string, id: string, seq: number, data: string) =>
+      db.run("INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)", [trackId, id, seq, data]);
+    db.transaction(() => {
+      for (const trackId of emptyTrackIds) {
+        insertTurn(trackId, "t-0", 0, JSON.stringify(makeTurn({ id: "t-0", isStreaming: false, answerMarkdown: "No marker here" })));
+        insertTurn(trackId, "t-1", 1, JSON.stringify(makeTurn({ id: "t-1", isStreaming: false, answerMarkdown: "Still plain chat" })));
+      }
+      insertTurn(matchTrackId, "ctx-0", 0, JSON.stringify(makeTurn({ id: "ctx-0", isStreaming: false, answerMarkdown: "What problem does WAL solve?" })));
+      insertTurn(matchTrackId, "ctx-1", 1, JSON.stringify(makeTurn({ id: "ctx-1", isStreaming: false, answerMarkdown: "Follow-up prompt before grading." })));
+      insertTurn(
+        matchTrackId,
+        "attempt",
+        2,
+        JSON.stringify(makeTurn({
+          id: "attempt",
+          isStreaming: false,
+          prompt: "It ensures durability before overwriting data pages.",
+          answerMarkdown: `Good. <mellon-concepts>${JSON.stringify({
+            concepts: [{ label: "WAL", inherited: true }],
+            outcome: "gap",
+            evidence: "Missed crash-recovery replay step",
+          })}</mellon-concepts>`,
+        })),
+      );
+    });
+
+    const saved = await loadKnowledgeGraphFromStore();
+    const returnedRows: Array<{ track_id?: string; data: string }> = [];
+    const origAll = db.all.bind(db);
+    t.mock.method(db, "all", (sql: string, params?: Parameters<typeof db.all>[1]) => {
+      const rows = origAll<{ track_id?: string; data: string }>(sql, params);
+      if (/\bFROM turns\b/.test(sql)) returnedRows.push(...rows);
+      return rows;
+    });
+    const parseMock = t.mock.method(JSON, "parse");
+
+    const recovered = await loadStudyGraph();
+
+    const parsedTexts = parseMock.mock.calls.map(({ arguments: [text] }) => String(text));
+    assert.ok(parsedTexts.every((text) => !text.includes("No marker here") && !text.includes("Still plain chat")));
+    parseMock.mock.restore();
+
+    assert.equal(returnedRows.length, 3);
+    assert.deepEqual(
+      returnedRows.map((row) => [row.track_id, (JSON.parse(row.data) as { id: string }).id]),
+      [
+        [matchTrackId, "ctx-0"],
+        [matchTrackId, "ctx-1"],
+        [matchTrackId, "attempt"],
+      ],
+    );
+    const matchEv = recovered.nodes[0].evidence.find((ev) => ev.trackId === matchTrackId);
+    const savedMatchEv = saved.nodes[0].evidence.find((ev) => ev.trackId === matchTrackId);
+    assert.deepEqual(matchEv, {
+      ...savedMatchEv,
+      outcome: "gap",
+      note: "Missed crash-recovery replay step",
+    });
+    for (const trackId of emptyTrackIds) {
+      assert.equal(recovered.nodes[0].evidence.find((ev) => ev.trackId === trackId)?.outcome, undefined);
+    }
+  });
+});
