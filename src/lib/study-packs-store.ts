@@ -53,7 +53,6 @@ export async function saveStudyPackToStore(pack: MellonStudyPack): Promise<Store
        installed_at = excluded.installed_at`,
     [validated.id, validated.title, validated.kind, JSON.stringify(validated), installedAt],
   );
-  db.persist();
   return { ...validated, builtIn: false, installedAt };
 }
 
@@ -63,6 +62,5 @@ export async function deleteStudyPackFromStore(id: string): Promise<boolean> {
   const existing = db.get<{ id: string }>("SELECT id FROM study_packs WHERE id = ?", [id]);
   if (!existing) return false;
   db.run("DELETE FROM study_packs WHERE id = ?", [id]);
-  db.persist();
   return true;
 }
