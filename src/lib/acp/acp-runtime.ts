@@ -21,7 +21,7 @@ import {
   type AcpSessionMode,
   type JsonRpcResponse,
 } from "./protocol";
-import { AcpSessionManager, type SessionRequest } from "./session-manager";
+import { AcpSessionManager, isModelConfigOption, type SessionRequest } from "./session-manager";
 import { AcpStdioTransport } from "./transport";
 import { parseAcpUsagePayload } from "./usage-parser";
 import { parseAcpV2ToolEvent } from "./v2-events";
@@ -30,6 +30,10 @@ import type { AcpProviderHooks, LiveAcpCallbacks, LiveToolEvent } from "./provid
 export { AcpRpcError };
 export { resolveAcpPermissionRequest } from "./permission-broker";
 export type { AcpProviderHooks, LiveAcpCallbacks, LiveToolEvent };
+
+function hasModelConfigOption(info: AcpSessionInfo | null | undefined): info is AcpSessionInfo {
+  return Boolean(info?.configOptions.some(isModelConfigOption));
+}
 
 function normalizeToolStatus(status: unknown): "running" | "done" | "error" {
   const s = String(status || "pending").toLowerCase();
@@ -53,6 +57,10 @@ export class PersistentAcpRuntime {
   private mcpServers: ReturnType<typeof configuredMcpServers> = [];
   private initPromise: Promise<void> | null = null;
   private probePromise: Promise<AcpSessionInfo> | null = null;
+  private probeModelWaiter: {
+    resolve: () => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
   private handshakeWireLog: Array<{ direction: "out" | "in"; payload: unknown }> = [];
   private activeTracks = new Set<string>();
   private wireListeners = new Set<(direction: "out" | "in", payload: unknown) => void>();
@@ -98,7 +106,7 @@ export class PersistentAcpRuntime {
     if ((this.probePromise && !this.sessions.hasNonProbeSessions()) || !this.transport.isAlive()) return null;
     const lastKnown = this.sessions.getLastKnownSessionInfo();
     // Provider normalization can synthesize defaults before live options arrive.
-    if (!lastKnown?.configOptions.some((c) => c.id === "model" || c.category === "model")) return null;
+    if (!hasModelConfigOption(lastKnown)) return null;
     return this.normalizeInfo(lastKnown);
   }
 
@@ -213,7 +221,11 @@ export class PersistentAcpRuntime {
     const kind = String(update.sessionUpdate || update.type || update.kind || "");
 
     if (kind === "config_option_update" && Array.isArray(update.configOptions)) {
-      this.sessions.handleConfigOptionUpdate(sid, update.configOptions as AcpConfigOption[]);
+      const configOptions = update.configOptions as AcpConfigOption[];
+      this.sessions.handleConfigOptionUpdate(sid, configOptions);
+      if (configOptions.some(isModelConfigOption)) {
+        this.clearProbeModelWaiter();
+      }
       return;
     }
 
@@ -274,6 +286,29 @@ export class PersistentAcpRuntime {
     }
   }
 
+  private clearProbeModelWaiter() {
+    const waiter = this.probeModelWaiter;
+    if (!waiter) return;
+    this.probeModelWaiter = null;
+    clearTimeout(waiter.timer);
+    waiter.resolve();
+  }
+
+  private waitForProbeModelOption(timeoutMs = 350): Promise<void> {
+    this.clearProbeModelWaiter();
+    return new Promise<void>((resolve) => {
+      const waiter = {
+        resolve,
+        timer: setTimeout(() => {
+          if (this.probeModelWaiter === waiter) {
+            this.clearProbeModelWaiter();
+          }
+        }, timeoutMs),
+      };
+      this.probeModelWaiter = waiter;
+    });
+  }
+
   private resetState() {
     const sessionIds = this.sessions.sessionIds();
     for (const sid of sessionIds) {
@@ -281,6 +316,7 @@ export class PersistentAcpRuntime {
     }
     this.sessions.resetAll();
     this.initPromise = null;
+    this.clearProbeModelWaiter();
     this.probePromise = null;
     this.handshakeWireLog = [];
   }
@@ -428,8 +464,12 @@ export class PersistentAcpRuntime {
     const lastKnown = this.transport.isAlive() && this.sessions.getLastKnownSessionInfo();
     const initial = lastKnown || (await this.ensureSession("__probe__")).info;
     // Some agents (e.g. Copilot CLI) send config_option_update after session/new.
-    if (!initial.configOptions.some((c) => c.id === "model" || c.category === "model")) {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!hasModelConfigOption(initial) && !hasModelConfigOption(this.sessions.getLastKnownSessionInfo())) {
+      try {
+        await this.waitForProbeModelOption(350);
+      } finally {
+        this.clearProbeModelWaiter();
+      }
     }
     return this.normalizeInfo(this.sessions.getLastKnownSessionInfo() ?? initial);
   }
@@ -612,6 +652,7 @@ export class PersistentAcpRuntime {
     for (const sid of sessionIds) cancelPendingPermissionsForSession(sid);
     this.sessions.resetAll();
     this.initPromise = null;
+    this.clearProbeModelWaiter();
     this.probePromise = null;
     this.handshakeWireLog = [];
     this.transport.dispose("ACP runtime disposed");

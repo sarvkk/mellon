@@ -1,3 +1,4 @@
+import { AcpRpcError } from "./errors";
 import { effortConfigFor } from "./protocol";
 import { type SessionContext } from "./tutor-context";
 import type {
@@ -55,11 +56,17 @@ export function findModeConfigValue(
   return pickSessionModeValue(sessionMode, options, (option) => option.value);
 }
 
+export function isModelConfigOption(option: AcpConfigOption): boolean {
+  return option.id === "model" || option.category === "model";
+}
+
 export class AcpSessionManager {
   private readonly sessionsByTrack = new Map<string, TrackSessionEntry>();
   private readonly trackBySessionId = new Map<string, string>();
   private readonly primedContextBySession = new Map<string, SessionContext>();
   private readonly activeCallbacks = new Map<string, LiveAcpCallbacks>();
+  private readonly appliedModelBySession = new Map<string, string>();
+  private setConfigOptionUnsupported = false;
   private lastKnownSessionInfo: AcpSessionInfo | null = null;
 
   getSessionForTrack(trackId: string): TrackSessionEntry | undefined {
@@ -133,11 +140,19 @@ export class AcpSessionManager {
     const entry: TrackSessionEntry = { sessionId, info };
     this.sessionsByTrack.set(trackId, entry);
     this.trackBySessionId.set(sessionId, trackId);
+    this.appliedModelBySession.delete(sessionId);
     this.lastKnownSessionInfo = info;
     return entry;
   }
 
   handleConfigOptionUpdate(sessionId: string, configOptions: AcpConfigOption[]): void {
+    const appliedModel = sessionId ? this.appliedModelBySession.get(sessionId) : undefined;
+    if (appliedModel !== undefined) {
+      const modelOption = configOptions.find(isModelConfigOption);
+      if (modelOption && modelOption.currentValue !== appliedModel) {
+        this.appliedModelBySession.delete(sessionId);
+      }
+    }
     const trackId = sessionId ? this.trackBySessionId.get(sessionId) : undefined;
     const callbacks = this.resolveCallbacks(sessionId);
     if (trackId) {
@@ -169,17 +184,24 @@ export class AcpSessionManager {
     value: string,
     request: SessionRequest,
   ): Promise<boolean> {
+    if (this.setConfigOptionUnsupported) return false;
     try {
       const before = this.getInfoForSession(sessionId);
       const res = await request("session/set_config_option", { sessionId, configId, value }, 15_000);
-      if (res.error) return false;
+      if (res.error) {
+        if (res.error.code === -32601) this.setConfigOptionUnsupported = true;
+        return false;
+      }
       // Respect any provider notification received while the RPC was in flight.
       if (before && this.getInfoForSession(sessionId) === before) {
         this.handleConfigOptionUpdate(sessionId, before.configOptions.map(option =>
           option.id === configId ? {...option, currentValue: value} : option));
       }
       return true;
-    } catch {
+    } catch (err) {
+      if (err instanceof AcpRpcError && err.code === -32601) {
+        this.setConfigOptionUnsupported = true;
+      }
       return false;
     }
   }
@@ -236,24 +258,34 @@ export class AcpSessionManager {
     alwaysSetModel?: boolean,
   ): Promise<void> {
     if (!model || model === "auto") return;
+    if (this.appliedModelBySession.get(sessionId) === model) return;
     const info = this.getInfoForSession(sessionId);
     const configOptions = info?.configOptions ?? [];
-    const modelConfig = configOptions.find((c) => c.id === "model" || c.category === "model");
+    const modelConfig = configOptions.find(isModelConfigOption);
     const needsApply = alwaysSetModel || !modelConfig || modelConfig.currentValue !== model;
     if (!needsApply) return;
-    const ok = modelConfig
+    const ok = modelConfig && !this.setConfigOptionUnsupported
       ? await this.applyConfigOption(sessionId, modelConfig.id, model, request)
       : false;
-    if (!ok) {
-      try {
-        const result = await request("session/set_model", { sessionId, modelId: model }, 15_000);
-        if (!result.error && info && this.getInfoForSession(sessionId) === info) {
+    if (ok) {
+      const after = this.getInfoForSession(sessionId);
+      const updatedModel = after?.configOptions.find(isModelConfigOption);
+      if (!after || after === info || !updatedModel || updatedModel.currentValue === model) {
+        this.appliedModelBySession.set(sessionId, model);
+      }
+      return;
+    }
+    try {
+      const result = await request("session/set_model", { sessionId, modelId: model }, 15_000);
+      if (!result.error) {
+        this.appliedModelBySession.set(sessionId, model);
+        if (info && this.getInfoForSession(sessionId) === info) {
           this.handleConfigOptionUpdate(sessionId, [...configOptions.filter(c => c !== modelConfig),
             { ...(modelConfig ?? {id:"model",name:"Model",type:"select"}), currentValue:model }]);
         }
-      } catch {
-        // Model switching is best-effort.
       }
+    } catch {
+      // Model switching is best-effort.
     }
   }
 
@@ -276,6 +308,7 @@ export class AcpSessionManager {
     this.activeCallbacks.delete(entry.sessionId);
     this.trackBySessionId.delete(entry.sessionId);
     this.primedContextBySession.delete(entry.sessionId);
+    this.appliedModelBySession.delete(entry.sessionId);
     this.sessionsByTrack.delete(trackId);
   }
 
@@ -284,6 +317,8 @@ export class AcpSessionManager {
     this.sessionsByTrack.clear();
     this.trackBySessionId.clear();
     this.primedContextBySession.clear();
+    this.appliedModelBySession.clear();
+    this.setConfigOptionUnsupported = false;
     this.lastKnownSessionInfo = null;
   }
 
