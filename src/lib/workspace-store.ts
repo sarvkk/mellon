@@ -91,13 +91,19 @@ function parseJsonValue<T>(raw: unknown, fallback: T): T {
   }
 }
 
+export function parseWorkspaceSession(raw: unknown): WorkspaceSession | null {
+  const session = parseJsonRecord(raw);
+  if (!session || typeof session.id !== "string" || !session.id) return null;
+  return session as WorkspaceSession;
+}
+
 export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
   const snapshot = emptyWorkspaceSnapshot();
   const trackRows = db.all<{ data: string }>("SELECT data FROM tracks ORDER BY sort_order ASC, id ASC");
   for (const row of trackRows) {
-    const session = parseJsonRecord(row.data);
-    if (session && typeof session.id === "string" && session.id) {
-      snapshot.sessions.push(session as WorkspaceSession);
+    const session = parseWorkspaceSession(row.data);
+    if (session) {
+      snapshot.sessions.push(session);
       if (!snapshot.turnsByTrack[session.id]) snapshot.turnsByTrack[session.id] = [];
     }
   }
