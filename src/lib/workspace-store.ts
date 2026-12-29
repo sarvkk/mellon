@@ -5,11 +5,14 @@ import { loadVersionedJson } from "./store-schema";
 import type { LocalDb } from "./local-db";
 import { listRegisteredProjectPaths } from "./project-registry";
 import {
+  deriveTurnSearchFields,
   ftsDeleteTrack,
   ftsDeleteTurn,
   ftsIndexTrack,
   ftsIndexTurn,
 } from "./search-fts";
+
+const MAX_FTS_DIFF_TURN_BYTES = 262_144;
 
 export interface WorkspaceSession {
   id: string;
@@ -222,10 +225,14 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
       }
     }
     if (hasSessions) {
+      const searchVersionRow = db.get<{ value: string }>(
+        "SELECT value FROM app_state WHERE key = 'workspaceSearchVersion'",
+      );
+      const canSkipFts = searchVersionRow?.value === "2";
       const existingTracks = new Map(
         db
-          .all<{ id: string; sort_order: number; data: string }>(
-            "SELECT id, sort_order, data FROM tracks",
+          .all<{ id: string; title: string; sort_order: number; data: string }>(
+            "SELECT id, title, sort_order, data FROM tracks",
           )
           .map((row) => [row.id, row]),
       );
@@ -263,6 +270,7 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
             [session.id, projectId, title, agentId, updatedAt, index, serialized],
           );
           ftsIndexTrack(db, session.id, title);
+          existingTracks.set(session.id, { id: session.id, title, sort_order: index, data: serialized });
         } else if (existing.data !== serialized) {
           db.run(
             `UPDATE tracks
@@ -270,19 +278,27 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
               WHERE id = ?`,
             [projectId, title, agentId, updatedAt, index, serialized, session.id],
           );
-          ftsIndexTrack(db, session.id, title);
+          if (!(canSkipFts && existing.title === title)) {
+            ftsIndexTrack(db, session.id, title);
+          }
+          existingTracks.set(session.id, { ...existing, title, sort_order: index, data: serialized });
         } else if (existing.sort_order !== index) {
           db.run("UPDATE tracks SET sort_order = ? WHERE id = ?", [index, session.id]);
+          existingTracks.set(session.id, { ...existing, sort_order: index });
         }
 
         const turns = Array.isArray(turnsByTrack[session.id]) ? turnsByTrack[session.id] : [];
-        const existingTurns = existingTurnsByTrack.get(session.id) ?? new Map();
+        let priorTurns = existingTurnsByTrack.get(session.id);
+        if (!priorTurns) {
+          priorTurns = new Map();
+          existingTurnsByTrack.set(session.id, priorTurns);
+        }
         const keepTurnIds = new Set<string>();
         turns.forEach((turn, seq) => {
           if (!turn || typeof turn !== "object" || typeof turn.id !== "string") return;
           keepTurnIds.add(turn.id);
           const serializedTurn = JSON.stringify(turn);
-          const prior = existingTurns.get(turn.id);
+          const prior = priorTurns.get(turn.id);
           if (prior === undefined || prior.data !== serializedTurn) {
             if (turn.isStreaming === false && typeof turn.streamEndSeq === "number" &&
                 Number.isSafeInteger(turn.streamEndSeq) && turn.streamEndSeq > 0) {
@@ -300,20 +316,36 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
               [session.id, turn.id, seq, createdAt, serializedTurn],
             );
             ftsIndexTurn(db, session.id, turn);
+            priorTurns.set(turn.id, { seq, data: serializedTurn });
           } else if (prior.data !== serializedTurn) {
             db.run(
               `UPDATE turns SET seq = ?, created_at = ?, data = ? WHERE track_id = ? AND id = ?`,
               [seq, createdAt, serializedTurn, session.id, turn.id],
             );
-            ftsIndexTurn(db, session.id, turn);
+            const priorTurn =
+              canSkipFts && prior.data.length <= MAX_FTS_DIFF_TURN_BYTES
+                ? parseJsonRecord(prior.data)
+                : null;
+            const priorFields = priorTurn ? deriveTurnSearchFields(priorTurn) : null;
+            const nextFields = priorFields ? deriveTurnSearchFields(turn) : null;
+            if (
+              !priorFields ||
+              !nextFields ||
+              priorFields.title !== nextFields.title ||
+              priorFields.body !== nextFields.body
+            ) {
+              ftsIndexTurn(db, session.id, turn);
+            }
+            priorTurns.set(turn.id, { seq, data: serializedTurn });
           } else if (prior.seq !== seq) {
             db.run(
               "UPDATE turns SET seq = ? WHERE track_id = ? AND id = ?",
               [seq, session.id, turn.id],
             );
+            priorTurns.set(turn.id, { seq, data: serializedTurn });
           }
         });
-        for (const oldTurnId of existingTurns.keys()) {
+        for (const oldTurnId of priorTurns.keys()) {
           if (!keepTurnIds.has(oldTurnId)) {
             db.run("DELETE FROM turns WHERE track_id = ? AND id = ?", [session.id, oldTurnId]);
             ftsDeleteTurn(db, session.id, oldTurnId);
