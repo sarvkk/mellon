@@ -262,7 +262,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: pnpm
 
       - name: Cache electron binaries
         uses: actions/cache@v4
