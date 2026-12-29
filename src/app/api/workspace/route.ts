@@ -45,10 +45,14 @@ async function handleWrite(req: NextRequest) {
       !Array.isArray(workspaceInput.sessions) &&
       !workspaceInput.draftsByTrack &&
       !Array.isArray(workspaceInput.drafts) &&
-      typeof workspaceInput.composerDraft !== "string"
+      typeof workspaceInput.composerDraft !== "string" &&
+      typeof workspaceInput.activeSessionId !== "string" &&
+      !workspaceInput.selectedModels &&
+      !workspaceInput.selectedEfforts &&
+      typeof workspaceInput.showCalibration !== "boolean"
     ) {
       return NextResponse.json(
-        { error: "Workspace payload must include sessions, drafts, or draft text." },
+        { error: "Workspace payload must include sessions, drafts, draft text, or metadata." },
         { status: 400 },
       );
     }
