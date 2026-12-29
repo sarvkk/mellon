@@ -169,12 +169,15 @@ export function UsageDialog({
   const [localUsage, setLocalUsage] = React.useState<LocalUsagePayload | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [reloadNonce, setReloadNonce] = React.useState(0);
+  const lastReloadNonceRef = React.useRef(0);
 
   React.useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const forceRefresh = reloadNonce > lastReloadNonceRef.current;
+    lastReloadNonceRef.current = reloadNonce;
     setLoading(true);
-    fetch(`/api/acp/usage?range=${range}`)
+    fetch(`/api/acp/usage?range=${range}${forceRefresh ? "&refresh=1" : ""}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data) setLocalUsage(data as LocalUsagePayload);

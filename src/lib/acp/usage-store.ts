@@ -1,4 +1,5 @@
 import { getMellonHome } from "../backup";
+import { nativeSqlite } from "../sqlite-files";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
@@ -8,6 +9,10 @@ import { resolveAcpBinary } from "./binaries";
 import type { AcpAgentId } from "./protocol";
 
 const execFileAsync = promisify(execFile);
+
+const USAGE_CACHE_TTL_MS = 60_000;
+const USAGE_CACHE_SUPERSET_DAYS = 90;
+const JSONL_CACHE_MAX_ENTRIES = 200;
 
 export interface LocalUsageRecord {
   id: string;
@@ -45,6 +50,86 @@ export interface LocalUsagePayload {
   fetchedAt: number;
 }
 
+interface CodexRateLimits {
+  timestampMs: number;
+  primary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
+  secondary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
+}
+
+interface JsonlFileSummary {
+  mtimeMs: number;
+  size: number;
+  records: LocalUsageRecord[];
+  latestRateLimits?: CodexRateLimits | null;
+}
+
+type OpenCodeTableName = "session_v2" | "session";
+
+interface OpenCodeTableCacheEntry {
+  mtimeMs: number;
+  size: number;
+  tables: OpenCodeTableName[];
+}
+
+interface UsageCacheEntry {
+  scopeKey: string;
+  rangeDays: number;
+  expiresAt: number;
+  payload: LocalUsagePayload;
+}
+
+interface InFlightUsageEntry {
+  scopeKey: string;
+  rangeDays: number;
+  promise: Promise<LocalUsagePayload>;
+}
+
+let usageCache: UsageCacheEntry | null = null;
+let inFlightUsage: InFlightUsageEntry | null = null;
+let usageCacheGeneration = 0;
+const jsonlSummaryCache = new Map<string, JsonlFileSummary>();
+const openCodeTableCache = new Map<string, OpenCodeTableCacheEntry>();
+
+function usageScopeKey(): string {
+  return `${os.homedir()}\0${process.env.CODEX_HOME ?? ""}\0${getMellonHome()}\0${process.env.OPENROUTER_API_KEY ? "1" : "0"}`;
+}
+
+function slicePayload(payload: LocalUsagePayload, rangeDays: number): LocalUsagePayload {
+  const cutoffMs = Date.now() - Math.max(1, rangeDays) * 24 * 60 * 60 * 1000;
+  return {
+    version: payload.version ?? 1,
+    records: payload.records.filter((r) => r.timestampMs >= cutoffMs),
+    quotas: payload.quotas,
+    fetchedAt: payload.fetchedAt,
+  };
+}
+
+function getCachedJsonlSummary(key: string, mtimeMs: number, size: number): JsonlFileSummary | null {
+  const entry = jsonlSummaryCache.get(key);
+  if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== size) return null;
+  jsonlSummaryCache.delete(key);
+  jsonlSummaryCache.set(key, entry);
+  return entry;
+}
+
+function setCachedJsonlSummary(key: string, entry: JsonlFileSummary): void {
+  if (jsonlSummaryCache.has(key)) jsonlSummaryCache.delete(key);
+  jsonlSummaryCache.set(key, entry);
+  while (jsonlSummaryCache.size > JSONL_CACHE_MAX_ENTRIES) {
+    const oldestKey = jsonlSummaryCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    jsonlSummaryCache.delete(oldestKey);
+  }
+}
+
+export function clearLocalUsageCache(): void {
+  usageCache = null;
+  inFlightUsage = null;
+  usageCacheGeneration += 1;
+  jsonlSummaryCache.clear();
+  openCodeTableCache.clear();
+}
+
 function formatCompact(n: number): string {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -52,16 +137,40 @@ function formatCompact(n: number): string {
   return String(Math.round(n));
 }
 
-async function querySqliteJson<T>(dbPath: string, sql: string): Promise<T[]> {
-  if (!fs.existsSync(dbPath)) return [];
+type SqliteQueryResult<T> = { ok: true; rows: T[] } | { ok: false };
+
+async function querySqliteJsonResult<T>(dbPath: string, sql: string): Promise<SqliteQueryResult<T>> {
+  try {
+    await fs.promises.access(dbPath);
+  } catch {
+    return { ok: true, rows: [] };
+  }
+
+  if (nativeSqlite) {
+    let db: InstanceType<typeof nativeSqlite.DatabaseSync> | undefined;
+    try {
+      db = new nativeSqlite.DatabaseSync(dbPath, { readOnly: true });
+      const rows = db.prepare(sql).all() as unknown as T[];
+      return { ok: true, rows };
+    } catch {
+      // Fall through to sqlite3/python3 on read, WAL, or compatibility errors.
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+  }
+
   try {
     const { stdout } = await execFileAsync("sqlite3", ["-readonly", "-json", dbPath, sql], {
       timeout: 5000,
       maxBuffer: 10 * 1024 * 1024,
     });
     const trimmed = stdout.trim();
-    if (!trimmed) return [];
-    return JSON.parse(trimmed) as T[];
+    if (!trimmed) return { ok: true, rows: [] };
+    return { ok: true, rows: JSON.parse(trimmed) as T[] };
   } catch {
     try {
       const script = [
@@ -76,12 +185,17 @@ async function querySqliteJson<T>(dbPath: string, sql: string): Promise<T[]> {
         maxBuffer: 10 * 1024 * 1024,
       });
       const trimmed = stdout.trim();
-      if (!trimmed) return [];
-      return JSON.parse(trimmed) as T[];
+      if (!trimmed) return { ok: true, rows: [] };
+      return { ok: true, rows: JSON.parse(trimmed) as T[] };
     } catch {
-      return [];
+      return { ok: false };
     }
   }
+}
+
+async function querySqliteJson<T>(dbPath: string, sql: string): Promise<T[]> {
+  const res = await querySqliteJsonResult<T>(dbPath, sql);
+  return res.ok ? res.rows : [];
 }
 
 function formatResetDuration(resetAt?: string | number): string | undefined {
@@ -105,9 +219,32 @@ function formatResetDuration(resetAt?: string | number): string | undefined {
   return `${mins}m`;
 }
 
+async function resolveOpenCodeTables(dbPath: string, stat: fs.Stats): Promise<OpenCodeTableName[]> {
+  const cached = openCodeTableCache.get(dbPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.tables;
+  }
+  const probe = await querySqliteJsonResult<{ name?: string }>(
+    dbPath,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('session_v2', 'session');",
+  );
+  if (!probe.ok) return ["session_v2", "session"];
+  const found = new Set(probe.rows.map((r) => r.name));
+  const tables: OpenCodeTableName[] = [];
+  if (found.has("session_v2")) tables.push("session_v2");
+  if (found.has("session")) tables.push("session");
+  openCodeTableCache.set(dbPath, { mtimeMs: stat.mtimeMs, size: stat.size, tables });
+  return tables;
+}
+
 async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]> {
   const dbPath = path.join(os.homedir(), ".local", "share", "opencode", "opencode.db");
-  if (!fs.existsSync(dbPath)) return [];
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(dbPath);
+  } catch {
+    return [];
+  }
 
   type OcRow = {
     id: string;
@@ -121,21 +258,27 @@ async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]
     time_updated: number | null;
   };
 
-  const sql = (table: string) =>
+  const tables = await resolveOpenCodeTables(dbPath, stat);
+  if (tables.length === 0) return [];
+
+  const sql = (table: OpenCodeTableName) =>
     `SELECT id, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, time_created, time_updated ` +
     `FROM ${table} ` +
     `WHERE COALESCE(time_updated, time_created, 0) >= ${Math.floor(cutoffMs)} ` +
     `AND (COALESCE(tokens_input, 0) + COALESCE(tokens_output, 0) + COALESCE(tokens_reasoning, 0) + COALESCE(tokens_cache_read, 0)) > 0 ` +
     `ORDER BY COALESCE(time_updated, time_created, 0) DESC LIMIT 2000;`;
 
-  const [v2Rows, v1Rows] = await Promise.all([
-    querySqliteJson<OcRow>(dbPath, sql("session_v2")),
-    querySqliteJson<OcRow>(dbPath, sql("session")),
-  ]);
+  const results = await Promise.all(
+    tables.map((table) => querySqliteJsonResult<OcRow>(dbPath, sql(table))),
+  );
+  if (results.some((r) => !r.ok)) {
+    openCodeTableCache.delete(dbPath);
+  }
+  const allRows = results.flatMap((r) => (r.ok ? r.rows : []));
 
   const seen = new Set<string>();
   const records: LocalUsageRecord[] = [];
-  for (const row of [...v2Rows, ...v1Rows]) {
+  for (const row of allRows) {
     if (!row.id || seen.has(row.id)) continue;
     seen.add(row.id);
 
@@ -269,22 +412,147 @@ async function readCopilotRecordsAndQuota(
   return { records, quota };
 }
 
-function collectJsonlFiles(dir: string, out: string[], maxDepth = 4): void {
-  if (maxDepth < 0 || !fs.existsSync(dir)) return;
+async function collectJsonlFiles(dir: string, out: string[], maxDepth = 4): Promise<void> {
+  if (maxDepth < 0) return;
   let entries: fs.Dirent[] = [];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      collectJsonlFiles(full, out, maxDepth - 1);
+      await collectJsonlFiles(full, out, maxDepth - 1);
     } else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
       out.push(full);
     }
   }
+}
+
+async function readCodexFileSummary(
+  file: string,
+  mtimeMs: number,
+  size: number,
+): Promise<JsonlFileSummary | null> {
+  const cacheKey = `cx:${file}`;
+  const cached = getCachedJsonlSummary(cacheKey, mtimeMs, size);
+  if (cached) return cached;
+
+  let content = "";
+  try {
+    content = await fs.promises.readFile(file, "utf8");
+  } catch {
+    return null;
+  }
+
+  const sessionId = path.basename(file, ".jsonl");
+  let sessionModel = "codex";
+  let lastTotalIn = 0;
+  let lastTotalOut = 0;
+  let lastTotalReason = 0;
+  let lastTotalCached = 0;
+  let idx = 0;
+  const records: LocalUsageRecord[] = [];
+  let latestRateLimits: CodexRateLimits | null = null;
+
+  for (const line of content.split("\n")) {
+    if (!line.includes("token_count") && !line.includes("turn_context")) continue;
+    try {
+      const obj = JSON.parse(line) as {
+        timestamp?: string;
+        type?: string;
+        payload?: {
+          type?: string;
+          model?: string;
+          info?: {
+            total_token_usage?: {
+              input_tokens?: number;
+              cached_input_tokens?: number;
+              output_tokens?: number;
+              reasoning_output_tokens?: number;
+            };
+            last_token_usage?: {
+              input_tokens?: number;
+              cached_input_tokens?: number;
+              output_tokens?: number;
+              reasoning_output_tokens?: number;
+            };
+          } | null;
+          rate_limits?: {
+            primary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
+            secondary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
+          } | null;
+        };
+      };
+
+      if (obj.type === "turn_context" && obj.payload?.model) {
+        sessionModel = obj.payload.model;
+        continue;
+      }
+      if (obj.payload?.type !== "token_count") continue;
+
+      const ts = obj.timestamp ? Date.parse(obj.timestamp) || mtimeMs : mtimeMs;
+      const rl = obj.payload.rate_limits;
+      if (rl && (rl.primary || rl.secondary)) {
+        if (!latestRateLimits || ts >= latestRateLimits.timestampMs) {
+          latestRateLimits = {
+            timestampMs: ts,
+            primary: rl.primary,
+            secondary: rl.secondary,
+          };
+        }
+      }
+
+      if (obj.payload.info) {
+        const total = obj.payload.info.total_token_usage;
+        const last = obj.payload.info.last_token_usage;
+        let inTok = 0;
+        let outTok = 0;
+        let reasonTok = 0;
+        let cachedTok = 0;
+        if (last) {
+          inTok = Number(last.input_tokens || 0);
+          outTok = Number(last.output_tokens || 0);
+          reasonTok = Number(last.reasoning_output_tokens || 0);
+          cachedTok = Number(last.cached_input_tokens || 0);
+        } else if (total) {
+          const curIn = Number(total.input_tokens || 0);
+          const curOut = Number(total.output_tokens || 0);
+          const curReason = Number(total.reasoning_output_tokens || 0);
+          const curCached = Number(total.cached_input_tokens || 0);
+          inTok = Math.max(0, curIn - lastTotalIn);
+          outTok = Math.max(0, curOut - lastTotalOut);
+          reasonTok = Math.max(0, curReason - lastTotalReason);
+          cachedTok = Math.max(0, curCached - lastTotalCached);
+          lastTotalIn = curIn;
+          lastTotalOut = curOut;
+          lastTotalReason = curReason;
+          lastTotalCached = curCached;
+        }
+        if (inTok + outTok + reasonTok + cachedTok > 0) {
+          records.push({
+            id: `cx:${sessionId}:${idx++}`,
+            agentId: "codex",
+            sessionId,
+            model: sessionModel,
+            timestampMs: ts,
+            inputTokens: inTok,
+            outputTokens: outTok,
+            reasoningTokens: reasonTok,
+            cachedReadTokens: cachedTok,
+            costUsd: 0,
+          });
+        }
+      }
+    } catch {
+      // ignore malformed jsonl line
+    }
+  }
+
+  const summary: JsonlFileSummary = { mtimeMs, size, records, latestRateLimits };
+  setCachedJsonlSummary(cacheKey, summary);
+  return summary;
 }
 
 async function readCodexRecordsAndQuota(
@@ -295,137 +563,44 @@ async function readCodexRecordsAndQuota(
     process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
     path.join(getMellonHome(), "agent-homes", "codex-study"),
   ]);
-  for (const home of homes) collectJsonlFiles(path.join(home, "sessions"), files, 4);
+  for (const home of homes) await collectJsonlFiles(path.join(home, "sessions"), files, 4);
 
-  const fileStats = files
-    .map((file) => {
-      try {
-        return { file, mtimeMs: fs.statSync(file).mtimeMs };
-      } catch {
-        return null;
-      }
-    })
-    .filter((x): x is { file: string; mtimeMs: number } => x !== null)
+  const fileStats = (
+    await Promise.all(
+      files.map(async (file) => {
+        try {
+          const stat = await fs.promises.stat(file);
+          return { file, mtimeMs: stat.mtimeMs, size: stat.size };
+        } catch {
+          return null;
+        }
+      }),
+    )
+  )
+    .filter((x): x is { file: string; mtimeMs: number; size: number } => x !== null)
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   const records: LocalUsageRecord[] = [];
-  let latestRateLimits: {
-    timestampMs: number;
-    primary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
-    secondary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
-  } | null = null;
+  let latestRateLimits: CodexRateLimits | null = null;
 
-  for (const { file, mtimeMs } of fileStats.slice(0, 60)) {
+  for (const { file, mtimeMs, size } of fileStats.slice(0, 60)) {
     const withinRange = mtimeMs >= cutoffMs;
     // Always inspect the newest few files for latest rate_limits even if outside a 24h range
     if (!withinRange && latestRateLimits) continue;
 
-    let content = "";
-    try {
-      content = fs.readFileSync(file, "utf8");
-    } catch {
-      continue;
+    const summary = await readCodexFileSummary(file, mtimeMs, size);
+    if (!summary) continue;
+
+    if (
+      summary.latestRateLimits &&
+      (!latestRateLimits || summary.latestRateLimits.timestampMs >= latestRateLimits.timestampMs)
+    ) {
+      latestRateLimits = summary.latestRateLimits;
     }
 
-    const sessionId = path.basename(file, ".jsonl");
-    let sessionModel = "codex";
-    let lastTotalIn = 0;
-    let lastTotalOut = 0;
-    let lastTotalReason = 0;
-    let lastTotalCached = 0;
-    let idx = 0;
-
-    for (const line of content.split("\n")) {
-      if (!line.includes("token_count") && !line.includes("turn_context")) continue;
-      try {
-        const obj = JSON.parse(line) as {
-          timestamp?: string;
-          type?: string;
-          payload?: {
-            type?: string;
-            model?: string;
-            info?: {
-              total_token_usage?: {
-                input_tokens?: number;
-                cached_input_tokens?: number;
-                output_tokens?: number;
-                reasoning_output_tokens?: number;
-              };
-              last_token_usage?: {
-                input_tokens?: number;
-                cached_input_tokens?: number;
-                output_tokens?: number;
-                reasoning_output_tokens?: number;
-              };
-            } | null;
-            rate_limits?: {
-              primary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
-              secondary?: { used_percent?: number; window_minutes?: number; resets_at?: number };
-            } | null;
-          };
-        };
-
-        if (obj.type === "turn_context" && obj.payload?.model) {
-          sessionModel = obj.payload.model;
-          continue;
-        }
-        if (obj.payload?.type !== "token_count") continue;
-
-        const ts = obj.timestamp ? Date.parse(obj.timestamp) || mtimeMs : mtimeMs;
-        const rl = obj.payload.rate_limits;
-        if (rl && (rl.primary || rl.secondary)) {
-          if (!latestRateLimits || ts >= latestRateLimits.timestampMs) {
-            latestRateLimits = {
-              timestampMs: ts,
-              primary: rl.primary,
-              secondary: rl.secondary,
-            };
-          }
-        }
-
-        if (withinRange && ts >= cutoffMs && obj.payload.info) {
-          const total = obj.payload.info.total_token_usage;
-          const last = obj.payload.info.last_token_usage;
-          let inTok = 0;
-          let outTok = 0;
-          let reasonTok = 0;
-          let cachedTok = 0;
-          if (last) {
-            inTok = Number(last.input_tokens || 0);
-            outTok = Number(last.output_tokens || 0);
-            reasonTok = Number(last.reasoning_output_tokens || 0);
-            cachedTok = Number(last.cached_input_tokens || 0);
-          } else if (total) {
-            const curIn = Number(total.input_tokens || 0);
-            const curOut = Number(total.output_tokens || 0);
-            const curReason = Number(total.reasoning_output_tokens || 0);
-            const curCached = Number(total.cached_input_tokens || 0);
-            inTok = Math.max(0, curIn - lastTotalIn);
-            outTok = Math.max(0, curOut - lastTotalOut);
-            reasonTok = Math.max(0, curReason - lastTotalReason);
-            cachedTok = Math.max(0, curCached - lastTotalCached);
-            lastTotalIn = curIn;
-            lastTotalOut = curOut;
-            lastTotalReason = curReason;
-            lastTotalCached = curCached;
-          }
-          if (inTok + outTok + reasonTok + cachedTok > 0) {
-            records.push({
-              id: `cx:${sessionId}:${idx++}`,
-              agentId: "codex",
-              sessionId,
-              model: sessionModel,
-              timestampMs: ts,
-              inputTokens: inTok,
-              outputTokens: outTok,
-              reasoningTokens: reasonTok,
-              cachedReadTokens: cachedTok,
-              costUsd: 0,
-            });
-          }
-        }
-      } catch {
-        // ignore malformed jsonl line
+    if (withinRange) {
+      for (const rec of summary.records) {
+        if (rec.timestampMs >= cutoffMs) records.push(rec);
       }
     }
   }
@@ -474,83 +649,107 @@ async function readCodexRecordsAndQuota(
   return { records, quota };
 }
 
+async function readClaudeFileSummary(
+  fullPath: string,
+  file: string,
+  mtimeMs: number,
+  size: number,
+): Promise<JsonlFileSummary | null> {
+  const cacheKey = `cl:${fullPath}`;
+  const cached = getCachedJsonlSummary(cacheKey, mtimeMs, size);
+  if (cached) return cached;
+
+  let content = "";
+  try {
+    content = await fs.promises.readFile(fullPath, "utf8");
+  } catch {
+    return null;
+  }
+
+  const sessionId = file.replace(/\.jsonl$/, "");
+  let idx = 0;
+  const records: LocalUsageRecord[] = [];
+  for (const line of content.split("\n")) {
+    if (!line.includes('"usage"')) continue;
+    try {
+      const obj = JSON.parse(line) as {
+        timestamp?: string;
+        message?: {
+          model?: string;
+          usage?: {
+            input_tokens?: number;
+            output_tokens?: number;
+            cache_read_input_tokens?: number;
+          };
+        };
+      };
+      const u = obj.message?.usage;
+      if (!u) continue;
+      const ts = obj.timestamp ? Date.parse(obj.timestamp) : mtimeMs;
+      if (!ts) continue;
+      const inputTokens = Number(u.input_tokens || 0);
+      const outputTokens = Number(u.output_tokens || 0);
+      const cachedReadTokens = Number(u.cache_read_input_tokens || 0);
+      if (inputTokens + outputTokens + cachedReadTokens <= 0) continue;
+      records.push({
+        id: `cl:${sessionId}:${idx++}`,
+        agentId: "claude",
+        sessionId,
+        model: obj.message?.model || "claude",
+        timestampMs: ts,
+        inputTokens,
+        outputTokens,
+        reasoningTokens: 0,
+        cachedReadTokens,
+        costUsd: 0,
+      });
+    } catch {
+      // ignore malformed line
+    }
+  }
+
+  const summary: JsonlFileSummary = { mtimeMs, size, records };
+  setCachedJsonlSummary(cacheKey, summary);
+  return summary;
+}
+
 async function readClaudeRecords(cutoffMs: number): Promise<LocalUsageRecord[]> {
   const projectsDir = path.join(os.homedir(), ".claude", "projects");
-  if (!fs.existsSync(projectsDir)) return [];
-
-  const records: LocalUsageRecord[] = [];
   let projectDirs: string[] = [];
   try {
-    projectDirs = fs.readdirSync(projectsDir);
+    projectDirs = await fs.promises.readdir(projectsDir);
   } catch {
     return [];
   }
 
+  const records: LocalUsageRecord[] = [];
   for (const dir of projectDirs.slice(0, 40)) {
     const fullDir = path.join(projectsDir, dir);
     let files: string[] = [];
     try {
-      files = fs.readdirSync(fullDir).filter((f) => f.endsWith(".jsonl"));
+      files = (await fs.promises.readdir(fullDir)).filter((f) => f.endsWith(".jsonl"));
     } catch {
       continue;
     }
 
-    for (const file of files) {
-      const fullPath = path.join(fullDir, file);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(fullPath);
-      } catch {
-        continue;
-      }
-      if (stat.mtimeMs < cutoffMs) continue;
-
-      let content = "";
-      try {
-        content = fs.readFileSync(fullPath, "utf8");
-      } catch {
-        continue;
-      }
-
-      const sessionId = file.replace(/\.jsonl$/, "");
-      let idx = 0;
-      for (const line of content.split("\n")) {
-        if (!line.includes('"usage"')) continue;
+    const stats = await Promise.all(
+      files.map(async (file) => {
+        const fullPath = path.join(fullDir, file);
         try {
-          const obj = JSON.parse(line) as {
-            timestamp?: string;
-            message?: {
-              model?: string;
-              usage?: {
-                input_tokens?: number;
-                output_tokens?: number;
-                cache_read_input_tokens?: number;
-              };
-            };
-          };
-          const u = obj.message?.usage;
-          if (!u) continue;
-          const ts = obj.timestamp ? Date.parse(obj.timestamp) : stat.mtimeMs;
-          if (!ts || ts < cutoffMs) continue;
-          const inputTokens = Number(u.input_tokens || 0);
-          const outputTokens = Number(u.output_tokens || 0);
-          const cachedReadTokens = Number(u.cache_read_input_tokens || 0);
-          if (inputTokens + outputTokens + cachedReadTokens <= 0) continue;
-          records.push({
-            id: `cl:${sessionId}:${idx++}`,
-            agentId: "claude",
-            sessionId,
-            model: obj.message?.model || "claude",
-            timestampMs: ts,
-            inputTokens,
-            outputTokens,
-            reasoningTokens: 0,
-            cachedReadTokens,
-            costUsd: 0,
-          });
+          const stat = await fs.promises.stat(fullPath);
+          return { file, fullPath, mtimeMs: stat.mtimeMs, size: stat.size };
         } catch {
-          // ignore malformed line
+          return null;
         }
+      }),
+    );
+
+    for (const item of stats) {
+      if (!item || item.mtimeMs < cutoffMs) continue;
+      const summary = await readClaudeFileSummary(item.fullPath, item.file, item.mtimeMs, item.size);
+      if (!summary) continue;
+      for (const rec of summary.records) {
+        if (rec.timestampMs >= cutoffMs) records.push(rec);
       }
     }
   }
@@ -722,7 +921,7 @@ async function readAntigravityQuota(): Promise<LiveProviderQuota> {
   }
 }
 
-export async function collectLocalUsage(rangeDays: number): Promise<LocalUsagePayload> {
+async function fetchLocalUsageSuperset(rangeDays: number): Promise<LocalUsagePayload> {
   const cutoffMs = Date.now() - Math.max(1, rangeDays) * 24 * 60 * 60 * 1000;
   const [ocRecords, cpResult, cxResult, clRecords, agyQuota, orQuota] = await Promise.all([
     readOpenCodeRecords(cutoffMs),
@@ -746,4 +945,54 @@ export async function collectLocalUsage(rangeDays: number): Promise<LocalUsagePa
     quotas,
     fetchedAt: Date.now(),
   };
+}
+
+export async function collectLocalUsage(
+  rangeDays: number,
+  options?: { refresh?: boolean },
+): Promise<LocalUsagePayload> {
+  const requestedDays = Math.max(1, rangeDays);
+  const fetchDays = Math.max(USAGE_CACHE_SUPERSET_DAYS, requestedDays);
+  const refresh = options?.refresh === true;
+  const scopeKey = usageScopeKey();
+  const now = Date.now();
+
+  if (!refresh) {
+    if (
+      usageCache &&
+      usageCache.scopeKey === scopeKey &&
+      usageCache.rangeDays >= requestedDays &&
+      usageCache.expiresAt > now
+    ) {
+      return slicePayload(usageCache.payload, requestedDays);
+    }
+    if (
+      inFlightUsage &&
+      inFlightUsage.scopeKey === scopeKey &&
+      inFlightUsage.rangeDays >= requestedDays
+    ) {
+      const base = await inFlightUsage.promise;
+      return slicePayload(base, requestedDays);
+    }
+  }
+
+  const generation = ++usageCacheGeneration;
+  const promise = fetchLocalUsageSuperset(fetchDays);
+  const entry: InFlightUsageEntry = { scopeKey, rangeDays: fetchDays, promise };
+  inFlightUsage = entry;
+
+  try {
+    const base = await promise;
+    if (usageCacheGeneration === generation) {
+      usageCache = {
+        scopeKey,
+        rangeDays: fetchDays,
+        expiresAt: Date.now() + USAGE_CACHE_TTL_MS,
+        payload: base,
+      };
+    }
+    return slicePayload(base, requestedDays);
+  } finally {
+    if (inFlightUsage === entry) inFlightUsage = null;
+  }
 }
