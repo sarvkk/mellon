@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.8.0](https://github.com/sarvkk/mellon/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+### Features
+
+* **drill:** add code/prose editor mode and hint toggle to micro-drills ([c32c843](https://github.com/sarvkk/mellon/commit/c32c843935182a2758622a2a210ce96606ef050c))
+* **tutor:** add editable roadmaps, evidence-based assessment recovery, and tutor evals ([4c0e95b](https://github.com/sarvkk/mellon/commit/4c0e95b2e8ea2b5cb24dc872954e74091dfb499c))
+* **ui:** add roadmap editor, workspace tour, onboarding polish, and e2e updates ([070e5ce](https://github.com/sarvkk/mellon/commit/070e5ce4473505d4acddbb9c38ddb131440a2b04))
+
+### Bug Fixes
+
+* **persistence:** harden SQLite journaling, ws shutdown, and CI checks ([9ade6a9](https://github.com/sarvkk/mellon/commit/9ade6a99552ac9dc547b0dc5df090e0c9da58027))
+
+### Performance Improvements
+
+* **acp:** add study/code lanes, direct Codex app-server, multiplexed pool, and speed picker ([58b3721](https://github.com/sarvkk/mellon/commit/58b3721ee96ccb9b9f9b7583da999bf15df07f53))
+* **acp:** cache Codex and Grok runtime probes ([#23](https://github.com/sarvkk/mellon/issues/23)) ([17db780](https://github.com/sarvkk/mellon/commit/17db780e0a438177dde50499dfba76703b3299bb))
+* **acp:** pause hidden inspector polling and read RSS asynchronously ([#22](https://github.com/sarvkk/mellon/issues/22)) ([355bf46](https://github.com/sarvkk/mellon/commit/355bf46dec3ff10a30d567e5a5a98713b30c6118))
+* **acp:** recover turn journals from head and tail ([#20](https://github.com/sarvkk/mellon/issues/20)) ([7e90692](https://github.com/sarvkk/mellon/commit/7e906927c2e0a9a437492fb29f893bae36c65bf0))
+* **acp:** resolve probe waits early and skip redundant Copilot model RPCs ([#25](https://github.com/sarvkk/mellon/issues/25)) ([f55e5a7](https://github.com/sarvkk/mellon/commit/f55e5a72f9beaaff8be08f256b7cdb8c43fabf0d))
+* **checkpoints:** fetch checkpoint metadata in a single git for-each-ref call ([#34](https://github.com/sarvkk/mellon/issues/34)) ([0470a5c](https://github.com/sarvkk/mellon/commit/0470a5c06996914886a328ef1d6cbabea05d41e7))
+* **db:** remove redundant db.persist calls after auto-transacting writes ([#30](https://github.com/sarvkk/mellon/issues/30)) ([0332998](https://github.com/sarvkk/mellon/commit/0332998163290f9760c9d417ed99e6d574e53aed))
+* **db:** skip no-op sql.js persist on read-only transactions ([#37](https://github.com/sarvkk/mellon/issues/37)) ([6304cd1](https://github.com/sarvkk/mellon/commit/6304cd1f4892865cfd608ab26460cd0ca61d278a))
+* **graph:** batch study turn reads ([#21](https://github.com/sarvkk/mellon/issues/21)) ([dc0d27d](https://github.com/sarvkk/mellon/commit/dc0d27d601c95629768be17061dcb599e1cab348))
+* **graph:** cache knowledge graph reads and throttle focus refreshes ([#29](https://github.com/sarvkk/mellon/issues/29)) ([ca3e6b6](https://github.com/sarvkk/mellon/commit/ca3e6b6025015eedcb99416dc7421e07ee55cfb6))
+* **graph:** collapse gradeConceptInStore into a single transaction ([#39](https://github.com/sarvkk/mellon/issues/39)) ([35ff681](https://github.com/sarvkk/mellon/commit/35ff68115c432700dd23a936f3c549d29949a91f))
+* **graph:** diff SQLite graph writes and combine flight seed-and-grade ([#32](https://github.com/sarvkk/mellon/issues/32)) ([2b1ee9a](https://github.com/sarvkk/mellon/commit/2b1ee9a9384ebc371d36214eb6fadac5feb9875f))
+* **graph:** filter loadStudyGraph turn reads in SQL to tracks with outcomes ([#33](https://github.com/sarvkk/mellon/issues/33)) ([a5f6da0](https://github.com/sarvkk/mellon/commit/a5f6da0939354af5737af9c42b17c4b246460d4a))
+* **graph:** reuse study recovery checks after unrelated grades ([#44](https://github.com/sarvkk/mellon/issues/44)) ([3f3fdfc](https://github.com/sarvkk/mellon/commit/3f3fdfc4a0218cea5d63f1dc3a2ddfeb7e368926))
+* **graph:** scope studyGraphCache invalidation to turns writes ([#43](https://github.com/sarvkk/mellon/issues/43)) ([fb71f6b](https://github.com/sarvkk/mellon/commit/fb71f6bf1ffeec9bc2cd23193b0821a4c1fd0d0c))
+* **graph:** skip redundant loadStudyGraph turn scans when DB is unchanged ([#38](https://github.com/sarvkk/mellon/issues/38)) ([17e7bb1](https://github.com/sarvkk/mellon/commit/17e7bb1db59063d2d9c00d60cfdcb4714b1eef96))
+* **llm:** enable Anthropic prompt caching and cache project context ([#26](https://github.com/sarvkk/mellon/issues/26)) ([9e0caaa](https://github.com/sarvkk/mellon/commit/9e0caaae0287dc3554b0e36174d18cb6e9c8ce55))
+* **runtime:** stop draft edits and unchanged switches from triggering full workspace saves ([#35](https://github.com/sarvkk/mellon/issues/35)) ([baa604f](https://github.com/sarvkk/mellon/commit/baa604fde60a781c8a3b64f6c7b5cbf727816daf))
+* **search:** skip FTS5 re-indexing during active turn streaming ([#42](https://github.com/sarvkk/mellon/issues/42)) ([88d5a93](https://github.com/sarvkk/mellon/commit/88d5a933ce83ac6bb9291f3416b0b6893f2a8ae8))
+* **search:** skip FTS5 re-indexing in writeWorkspace when indexed text is unchanged ([#41](https://github.com/sarvkk/mellon/issues/41)) ([6f2d10b](https://github.com/sarvkk/mellon/commit/6f2d10b2ab5eb86b39900c17e223d9af1b77af6c))
+* **search:** speed up FTS backfills and document sync ([#18](https://github.com/sarvkk/mellon/issues/18)) ([d77e7b6](https://github.com/sarvkk/mellon/commit/d77e7b65f1be4d44663a09d15305eefe2c4c6b65))
+* **ui:** remove motion and zod from home first-load bundle ([#24](https://github.com/sarvkk/mellon/issues/24)) ([e267c8c](https://github.com/sarvkk/mellon/commit/e267c8c1c08066e72072b5a1b7bfbc2599992414))
+* **usage:** cache local usage queries, add native sqlite fast path, and async-cache JSONL scans ([#28](https://github.com/sarvkk/mellon/issues/28)) ([38b790a](https://github.com/sarvkk/mellon/commit/38b790a0d6f6a94ada138257fc60eb9c46c30459))
+* **workspace:** reduce SQLite trips for turn receipts and deletes ([#19](https://github.com/sarvkk/mellon/issues/19)) ([c8b2b2d](https://github.com/sarvkk/mellon/commit/c8b2b2dbb45d2f489f46bded1fc3c4635bbf0b96))
+* **workspace:** send metadata-only saves when tracks and turns are unchanged ([#36](https://github.com/sarvkk/mellon/issues/36)) ([fcb17a0](https://github.com/sarvkk/mellon/commit/fcb17a063dd45b12b9c39e5142f3c5646c65d417))
+* **workspace:** skip redundant turn receipt write transactions ([#31](https://github.com/sarvkk/mellon/issues/31)) ([e961fe1](https://github.com/sarvkk/mellon/commit/e961fe191e71fa1c6a7f131e67ca5487ce2775a8))
+* **workspace:** stop persisting rawWireEvents in turn snapshots ([#27](https://github.com/sarvkk/mellon/issues/27)) ([7b7600e](https://github.com/sarvkk/mellon/commit/7b7600edd9b23dbbd570df8681b31b33454ef4ed))
+
 ## [0.7.0](https://github.com/sarvkk/mellon/compare/v0.6.0...v0.7.0) (2026-12-28)
 
 ### Features
