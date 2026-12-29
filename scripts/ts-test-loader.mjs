@@ -4,9 +4,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const ts = require("typescript");
 const root = process.cwd();
 const srcRoot = path.join(root, "src");
+let transform;
+
+export async function initialize({ useEsbuild = false } = {}) {
+  if (useEsbuild) ({ transform } = await import("esbuild"));
+}
 
 function resolveTsFile(basePath) {
   const candidates = [
@@ -48,6 +52,18 @@ export async function load(url, context, nextLoad) {
   if (url.startsWith("file://") && (url.endsWith(".ts") || url.endsWith(".tsx"))) {
     const filePath = fileURLToPath(url);
     const source = fs.readFileSync(filePath, "utf8");
+    if (transform) {
+      const { code } = await transform(source, {
+        sourcefile: filePath,
+        loader: filePath.endsWith(".tsx") ? "tsx" : "ts",
+        format: "esm",
+        target: "es2022",
+        jsx: "automatic",
+      });
+      return { format: "module", source: code, shortCircuit: true };
+    }
+
+    const ts = require("typescript");
     const transpiled = ts.transpileModule(source, {
       fileName: filePath,
       compilerOptions: {

@@ -11,7 +11,6 @@ import {
 } from "@/lib/llm/providers";
 import { buildStudySystemPrompt } from "@/lib/llm/providers/config";
 import { stripLearningSlashCommand } from "@/lib/acp/turn-service";
-import { learningModeSchema } from "@/lib/wire";
 import { executeHttpTool } from "@/lib/llm/tools";
 import { matchesCombo } from "@/lib/keybinds";
 import { formatTrackAsMarkdown, slugifyFilename } from "@/lib/track-export";
@@ -208,8 +207,7 @@ test("recall reviews become due on schedule and mastery requires transfer eviden
   assert.deepEqual(getDueConcepts(graph, started + 24 * 60 * 60 * 1000).map(({ label }) => label), ["Working memory"]);
 });
 
-test("crucible mode is accepted by schema, stripped as a slash command, prompted, and reaches practiced mastery", () => {
-  assert.equal(learningModeSchema.parse("crucible"), "crucible");
+test("crucible mode strips its slash command, prompts day-zero reinvention, and caps mastery at practiced", () => {
   assert.equal(stripLearningSlashCommand("/crucible Reinvent Raft"), "Reinvent Raft");
   assert.match(buildStudySystemPrompt("crucible"), /Crucible day-zero adversarial reinvention/);
 

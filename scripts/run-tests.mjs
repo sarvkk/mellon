@@ -22,7 +22,7 @@ if (testFiles.length === 0) {
 }
 
 const loaderUrl = pathToFileURL(path.join(root, "scripts", "ts-test-loader.mjs")).href;
-const registerCode = `import { register } from "node:module"; register(${JSON.stringify(loaderUrl)}, import.meta.url);`;
+const registerCode = `import { register } from "node:module"; register(${JSON.stringify(loaderUrl)}, { parentURL: import.meta.url, data: { useEsbuild: true } });`;
 const importFlag = `data:text/javascript,${encodeURIComponent(registerCode)}`;
 
 const res = spawnSync(

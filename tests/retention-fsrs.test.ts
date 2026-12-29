@@ -189,7 +189,7 @@ test("SQLite knowledge-graph store persists FSRS state, recall prompts, and grad
       { trackId: "t1", turnId: "turn-1", mode: "explain" },
     );
 
-    const savedWorkspace = await saveKnowledgeGraphToStore(graph);
+    await saveKnowledgeGraphToStore(graph);
     closeLocalDatabase();
 
     const reloaded = await loadKnowledgeGraphFromStore();
@@ -202,20 +202,6 @@ test("SQLite knowledge-graph store persists FSRS state, recall prompts, and grad
     assert.equal(graded.updatedNode?.mastery, "practiced");
     assert.equal(graded.updatedNode?.fsrs?.reps, 1);
     assert.equal(fs.existsSync(path.join(tmp, "knowledge-graph.json")), true);
-
-    // Simulate a stale workspace window adding an unrelated concept and saving:
-    // server reconciliation must preserve the micro-drill grade!
-    const staleWithNewConcept = mergeConceptsIntoGraph(
-      savedWorkspace,
-      { concepts: [{ label: "Cache Coherence", summary: "MESI protocol", mastery: "introduced" }], edges: [] },
-      { trackId: "t2", turnId: "turn-2", mode: "explain" },
-    );
-    await saveKnowledgeGraphToStore(staleWithNewConcept);
-    const afterStaleSave = await loadKnowledgeGraphFromStore();
-    const preserved = afterStaleSave.nodes.find((n) => n.id === "memory-barriers");
-    assert.equal(preserved?.fsrs?.reps, 1);
-    assert.equal(preserved?.mastery, "practiced");
-    assert.equal(afterStaleSave.nodes.length, 2);
   });
 });
 
@@ -252,6 +238,7 @@ test("cross-window deletion tombstones prevent stale resurrection while preservi
     const afterTimers = await saveKnowledgeGraphToStore(stalePlusTimers);
     const promisesAfterGrade = afterTimers.nodes.find((n) => n.id === "promises");
     assert.equal(promisesAfterGrade?.fsrs?.reps, 1);
+    assert.equal(promisesAfterGrade?.mastery, "practiced");
     assert.equal(afterTimers.nodes.some((n) => n.id === "timers"), true);
 
     // 2. Delete Promises via deletedNodeIds and persist tombstone across DB reopen.

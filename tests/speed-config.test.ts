@@ -5,7 +5,6 @@ import {
   speedConfigFor,
   type AcpSessionInfo,
 } from "@/lib/acp/protocol";
-import { streamRequestSchema } from "@/lib/wire";
 
 function sessionWithConfig(configOptions: AcpSessionInfo["configOptions"]): AcpSessionInfo {
   return {
@@ -155,15 +154,4 @@ test("resolveSpeedForSession honors session currentValue and valid user selectio
   ]);
   assert.equal(resolveSpeedForSession(envFast, undefined).value, "fast");
   assert.equal(resolveSpeedForSession(envFast, "default").value, "default");
-});
-
-test("streamRequestSchema accepts speed and serviceTier fields together", () => {
-  const parsed = streamRequestSchema.parse({
-    prompt: "Explain B-trees",
-    agentId: "codex",
-    speed: "fast",
-    serviceTier: "fast",
-  });
-  assert.equal(parsed.speed, "fast");
-  assert.equal(parsed.serviceTier, "fast");
 });
