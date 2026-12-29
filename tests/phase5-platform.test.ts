@@ -275,7 +275,10 @@ test("SQLite FTS5 sync, ranking, and LIKE fallback", async () => {
 
     // Updating a turn re-indexes its FTS row; the old token disappears.
     writeWorkspace(db, {
-      sessions: [{ id: "track-1", title: "Transformers", updatedAt: "2026-01-01T00:00:01Z" }],
+      sessions: [
+        { id: "track-1", title: "Transformers", updatedAt: "2026-01-01T00:00:01Z" },
+        { id: "track-2", title: "Recall practice", updatedAt: "2026-01-01T00:00:02Z" },
+      ],
       turnsByTrack: {
         "track-1": [
           {
@@ -296,6 +299,21 @@ test("SQLite FTS5 sync, ranking, and LIKE fallback", async () => {
     ensureWorkspaceSearchIndex(db);
     assert.equal(searchWorkspaceFts(db, "HiddenRecallQuestion").length, 0);
     assert.doesNotMatch(searchWorkspaceFts(db, "positional")[0].snippet, /final_answer|concepts|HiddenRecall/);
+
+    // Shared search index updates and removes notes and concepts alongside tracks.
+    syncSearchDocuments(db, [
+      { kind: "note", id: "/project/notes/retrieval.md", title: "Recall cues", text: "retrieval practice" },
+      { kind: "concept", id: "spaced-recall", title: "Spaced recall", text: "review schedule" },
+    ]);
+    assert.deepEqual(
+      searchWorkspaceFts(db, "recall").map(({ kind }) => kind).sort(),
+      ["concept", "note", "track"],
+    );
+    syncSearchDocuments(db, [
+      { kind: "note", id: "/project/notes/retrieval.md", title: "Testing effect", text: "retrieval practice" },
+    ]);
+    assert.deepEqual(searchWorkspaceFts(db, "recall").map(({ kind }) => kind), ["track"]);
+    assert.equal(searchWorkspaceFts(db, "testing")[0]?.path, "/project/notes/retrieval.md");
 
     // Dropping FTS falls back to LIKE scanning instead of failing.
     db.exec("DROP TABLE search_fts");
@@ -502,28 +520,6 @@ test("desktop updater: state descriptions cover lifecycle", () => {
     describeDesktopUpdaterState({ ...base, status: "error", message: "offline" }),
     "Update check failed: offline",
   );
-});
-
-test("the shared search index updates and removes notes and concepts", async () => {
-  const db = await openLocalDatabase({ inMemory: true });
-  try {
-    writeWorkspace(db, { sessions: [{ id: "t", title: "Recall practice" }] });
-    syncSearchDocuments(db, [
-      { kind: "note", id: "/project/notes/retrieval.md", title: "Recall cues", text: "retrieval practice" },
-      { kind: "concept", id: "spaced-recall", title: "Spaced recall", text: "review schedule" },
-    ]);
-    assert.deepEqual(
-      searchWorkspaceFts(db, "recall").map(({ kind }) => kind).sort(),
-      ["concept", "note", "track"],
-    );
-    syncSearchDocuments(db, [
-      { kind: "note", id: "/project/notes/retrieval.md", title: "Testing effect", text: "retrieval practice" },
-    ]);
-    assert.deepEqual(searchWorkspaceFts(db, "recall").map(({ kind }) => kind), ["track"]);
-    assert.equal(searchWorkspaceFts(db, "testing")[0]?.path, "/project/notes/retrieval.md");
-  } finally {
-    db.close();
-  }
 });
 
 test("writeWorkspace skips unchanged FTS5 re-indexing only when safe", async () => {

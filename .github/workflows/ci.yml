@@ -54,8 +54,8 @@ jobs:
 
   static-checks:
     name: Static checks & unit tests
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,6 +69,14 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Download generated Next.js route checks
+        uses: actions/download-artifact@v4
+        with:
+          name: next-route-checks
+
+      - name: Extract generated Next.js route checks
+        run: tar -xf next-route-checks.tar && rm next-route-checks.tar
 
       - name: Typecheck, lint, knip, unit tests (parallel)
         run: pnpm check
@@ -112,18 +120,32 @@ jobs:
         run: pnpm build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+          CI_SKIP_NEXT_TYPECHECK: "1"
+          CI_MAC_PACKAGE_SMOKE: ${{ needs.changes.outputs.mac }}
+
+      - name: Archive generated Next.js route checks
+        run: tar -cf next-route-checks.tar .next/types next-env.d.ts
+
+      - name: Upload generated Next.js route checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-route-checks
+          path: next-route-checks.tar
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Verify startup consent with intercepted fetch
         run: node scripts/verify-analytics.mjs
 
       - name: Archive standalone bundle (preserving pnpm symlinks)
-        run: tar -cf next-standalone-linux.tar -C .next standalone
+        shell: bash
+        run: tar -cf - -C .next standalone | gzip -1 > next-standalone-linux.tar.gz
 
       - name: Upload standalone bundle
         uses: actions/upload-artifact@v4
         with:
           name: next-standalone-linux
-          path: next-standalone-linux.tar
+          path: next-standalone-linux.tar.gz
           compression-level: 0
           retention-days: 1
 
@@ -163,7 +185,7 @@ jobs:
           path: .
 
       - name: Extract standalone bundle
-        run: mkdir -p .next && tar -xf next-standalone-linux.tar -C .next && rm -f next-standalone-linux.tar
+        run: mkdir -p .next && tar -xzf next-standalone-linux.tar.gz -C .next && rm -f next-standalone-linux.tar.gz
 
       - name: Install Playwright Chromium
         run: |
@@ -218,7 +240,7 @@ jobs:
           path: .
 
       - name: Extract standalone bundle
-        run: mkdir -p .next && tar -xf next-standalone-linux.tar -C .next && rm -f next-standalone-linux.tar
+        run: mkdir -p .next && tar -xzf next-standalone-linux.tar.gz -C .next && rm -f next-standalone-linux.tar.gz
 
       - name: Install xvfb for Electron smoke
         run: command -v xvfb-run >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y xvfb)
@@ -228,8 +250,8 @@ jobs:
 
   mac-package-smoke:
     name: macOS free build & packaged smoke
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' }}
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' && needs.build.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -240,7 +262,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: pnpm
 
       - name: Cache electron binaries
         uses: actions/cache@v4
@@ -251,24 +272,23 @@ jobs:
           key: electron-mac-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-mac-
 
-      - name: Cache Next.js build
-        uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-
-            nextjs-mac-
-
       - run: pnpm install --frozen-lockfile
 
-      - name: Build standalone server
-        run: pnpm build
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: next-standalone-linux
+          path: .
 
+      - name: Extract standalone bundle
+        run: mkdir -p .next && tar -xzf next-standalone-linux.tar.gz -C .next && rm -f next-standalone-linux.tar.gz
+
+      - name: Refresh macOS native standalone binaries
+        run: node scripts/postbuild-standalone.mjs --refresh-native
+
+      # Trade larger preview downloads for faster packaging.
       - name: Package free ad-hoc macOS build
-        run: node scripts/package-mac.mjs
+        run: node scripts/package-mac.mjs -c.mac.compression=store -c.dmg.writeUpdateInfo=false
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           # electron-builder skips signing on pull_request unless this is set.

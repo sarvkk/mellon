@@ -101,36 +101,38 @@ test("python referee parses python mellon-lab specs and executes results, return
   assert.ok(spec);
   assert.equal(spec.language, "python");
 
-  // 1. Standard `results = [...]` style + stdout capture
-  const res1 = await runPythonReferee({
-    learnerCode: spec.starterCode,
-    harnessCode: spec.harnessCode,
-  });
+  const [res1, res2, res3Pass, res3Fail] = await Promise.all([
+    // 1. Standard `results = [...]` style + stdout capture
+    runPythonReferee({
+      learnerCode: spec.starterCode,
+      harnessCode: spec.harnessCode,
+    }),
+    // 2. JS-mirror top-level `return [...]` style
+    runPythonReferee({
+      learnerCode: "def double(x):\n    return x * 2\n",
+      harnessCode: "return [{'name': 'doubles', 'passed': double(4) == 8, 'detail': str(double(4))}]",
+    }),
+    // 3. Bare assert style (pass and fail)
+    runPythonReferee({
+      learnerCode: "def square(x): return x * x",
+      harnessCode: "assert square(3) == 9\nassert square(-2) == 4",
+    }),
+    runPythonReferee({
+      learnerCode: "def square(x): return x + x",
+      harnessCode: "assert square(3) == 9, 'expected 9'",
+    }),
+  ]);
   assert.equal(res1.ok, true);
   assert.equal(res1.results.length, 1);
   assert.equal(res1.results[0]?.passed, true);
   assert.match(res1.stdout ?? "", /hi from learner/);
 
-  // 2. JS-mirror top-level `return [...]` style
-  const res2 = await runPythonReferee({
-    learnerCode: "def double(x):\n    return x * 2\n",
-    harnessCode: "return [{'name': 'doubles', 'passed': double(4) == 8, 'detail': str(double(4))}]",
-  });
   assert.equal(res2.ok, true);
   assert.equal(res2.results[0]?.passed, true);
 
-  // 3. Bare assert style (pass and fail)
-  const res3Pass = await runPythonReferee({
-    learnerCode: "def square(x): return x * x",
-    harnessCode: "assert square(3) == 9\nassert square(-2) == 4",
-  });
   assert.equal(res3Pass.ok, true);
   assert.equal(res3Pass.results[0]?.passed, true);
 
-  const res3Fail = await runPythonReferee({
-    learnerCode: "def square(x): return x + x",
-    harnessCode: "assert square(3) == 9, 'expected 9'",
-  });
   assert.equal(res3Fail.ok, true);
   assert.equal(res3Fail.results[0]?.passed, false);
   assert.match(res3Fail.results[0]?.detail ?? "", /expected 9/);
@@ -151,19 +153,21 @@ test("python referee isolates secrets, reports syntax errors cleanly, and enforc
     else process.env.OPENAI_API_KEY = prevSecret;
   }
 
-  const syntaxErr = await runPythonReferee({
-    learnerCode: "def broken(\n    pass",
-    harnessCode: "results = []",
-  });
+  const [syntaxErr, timedOut] = await Promise.all([
+    runPythonReferee({
+      learnerCode: "def broken(\n    pass",
+      harnessCode: "results = []",
+    }),
+    runPythonReferee({
+      learnerCode: "while True:\n    pass",
+      harnessCode: "results = []",
+      timeoutMs: 500,
+    }),
+  ]);
   assert.equal(syntaxErr.ok, false);
   assert.match(syntaxErr.error ?? "", /SyntaxError/);
   assert.match(syntaxErr.error ?? "", /<learner>/);
 
-  const timedOut = await runPythonReferee({
-    learnerCode: "while True:\n    pass",
-    harnessCode: "results = []",
-    timeoutMs: 600,
-  });
   assert.equal(timedOut.ok, false);
   assert.match(timedOut.error ?? "", /timed out/i);
 });
@@ -172,16 +176,6 @@ test("built-in FlashAttention Python referee kills naive v0 and passes online so
   const flashPack = BUILT_IN_STUDY_PACKS.find((p) => p.id === "crucible-flash-attention");
   assert.ok(flashPack?.referee);
   assert.equal(flashPack.referee.language, "python");
-
-  const v0 = await runPythonReferee({
-    learnerCode: flashPack.referee.starterCode,
-    harnessCode: flashPack.referee.harnessCode,
-  });
-  assert.equal(v0.ok, true);
-  assert.equal(v0.results.length, 3);
-  assert.equal(v0.results[0]?.passed, true);
-  assert.equal(v0.results[1]?.passed, false);
-  assert.equal(v0.results[2]?.passed, false);
 
   const onlineSolution = `import math
 
@@ -211,10 +205,22 @@ def tiled_attention(Q, K, V, block_size=2):
         out.append([x / l for x in acc])
     return out
 `;
-  const vK = await runPythonReferee({
-    learnerCode: onlineSolution,
-    harnessCode: flashPack.referee.harnessCode,
-  });
+  const [v0, vK] = await Promise.all([
+    runPythonReferee({
+      learnerCode: flashPack.referee.starterCode,
+      harnessCode: flashPack.referee.harnessCode,
+    }),
+    runPythonReferee({
+      learnerCode: onlineSolution,
+      harnessCode: flashPack.referee.harnessCode,
+    }),
+  ]);
+  assert.equal(v0.ok, true);
+  assert.equal(v0.results.length, 3);
+  assert.equal(v0.results[0]?.passed, true);
+  assert.equal(v0.results[1]?.passed, false);
+  assert.equal(v0.results[2]?.passed, false);
+
   assert.equal(vK.ok, true);
   assert.equal(vK.results.length, 3);
   assert.equal(vK.results.every((r) => r.passed), true);

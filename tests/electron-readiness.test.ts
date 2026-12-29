@@ -71,8 +71,8 @@ test("waitForServer fast path resolves via split Ready in chunks without redunda
       httpFallbackDelayMs: 300,
     });
 
-    setTimeout(() => detector.push("✓ Read", "stdout"), 15);
-    setTimeout(() => detector.push("y in 35ms\n", "stdout"), 30);
+    queueMicrotask(() => detector.push("✓ Read", "stdout"));
+    queueMicrotask(() => detector.push("y in 35ms\n", "stdout"));
 
     await waitPromise;
     assert.equal(httpRequests, 0);
@@ -123,7 +123,7 @@ test("waitForServer fails immediately when readySignal rejects on early child ex
   readySignal.catch(() => {});
 
   const started = Date.now();
-  setTimeout(() => rejectReady(new Error("Next.js exited early with code 1.")), 25);
+  queueMicrotask(() => rejectReady(new Error("Next.js exited early with code 1.")));
 
   await assert.rejects(
     () =>

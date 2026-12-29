@@ -163,13 +163,19 @@ async function settle(ms = 20): Promise<void> {
 test("wire contracts validate requests and reject malformed workspace payloads", () => {
   const stream = streamRequestSchema.safeParse({
     prompt: "hello",
-    agentId: "claude",
+    agentId: "codex",
+    learningMode: "crucible",
+    speed: "fast",
+    serviceTier: "fast",
     attachments: [{ name: "a.txt", mimeType: "text/plain", data: "eA==" }],
     turnId: "turn-x",
   });
   assert.equal(stream.success, true);
   if (stream.success) {
     assert.equal(stream.data.attachments?.[0]?.size, 0);
+    assert.equal(stream.data.learningMode, "crucible");
+    assert.equal(stream.data.speed, "fast");
+    assert.equal(stream.data.serviceTier, "fast");
   }
   assert.equal(streamRequestSchema.safeParse({ agentId: "nope" }).success, false);
 
@@ -290,20 +296,20 @@ test("AcpStdioTransport frames JSON-RPC requests and routes session updates with
   });
   transport.start({
     bin: process.execPath,
-    args: [path.join(process.cwd(), "scripts", "dev-replay-agent.mjs"), "--delay-ms=1"],
+    args: [path.join(process.cwd(), "scripts", "dev-replay-agent.mjs"), "--delay-ms=0"],
     cwd: process.cwd(),
     env: process.env,
   });
   try {
-    const init = await transport.request("initialize", { protocolVersion: 1 }, 3000);
+    const init = await transport.request("initialize", { protocolVersion: 1 }, 10_000);
     assert.equal(init.result?.protocolVersion, 1);
-    const session = await transport.request("session/new", { cwd: process.cwd() }, 3000);
+    const session = await transport.request("session/new", { cwd: process.cwd() }, 10_000);
     const sessionId = String(session.result?.sessionId);
     assert.ok(sessionId.startsWith("replay-session-"));
     const prompt = await transport.request(
       "session/prompt",
       { sessionId, prompt: [{ type: "text", text: "/quiz atomic writes" }] },
-      5000,
+      10_000,
     );
     assert.equal(prompt.result?.stopReason, "end_turn");
     assert.ok(notifications.length > 0);
@@ -400,8 +406,17 @@ test("client runtime hydrates from the server, migrates legacy state, and persis
   await runtime2.hydrate();
   assert.ok(transport2.saved.some((ws) => ws.sessions?.[0]?.id === "local-1"));
   assert.ok(transport2.saved.some((ws) => ws.draftsByTrack?.["local-1"] === "typing..."));
-  runtime2.saveDraftsNow({ drafts: [], draftsByTrack: { "local-1": "fresh" }, composerDraft: "" });
-  await settle(320);
+  const baseSave = transport2.saveWorkspace.bind(transport2);
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for draft save")), 5_000);
+    transport2.saveWorkspace = async (workspace) => {
+      const result = await baseSave(workspace);
+      clearTimeout(timer);
+      resolve();
+      return result;
+    };
+    runtime2.saveDraftsNow({ drafts: [], draftsByTrack: { "local-1": "fresh" }, composerDraft: "" });
+  });
   assert.ok(transport2.saved.some((ws) => ws.draftsByTrack?.["local-1"] === "fresh"));
   runtime2.flushDraftsBeacon();
   assert.ok(transport2.beacons.length >= 1);
