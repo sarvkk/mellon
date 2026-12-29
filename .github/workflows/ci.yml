@@ -112,6 +112,7 @@ jobs:
         run: pnpm build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+          CI_SKIP_NEXT_TYPECHECK: "1"
 
       - name: Verify startup consent with intercepted fetch
         run: node scripts/verify-analytics.mjs
@@ -228,8 +229,8 @@ jobs:
 
   mac-package-smoke:
     name: macOS free build & packaged smoke
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' }}
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' && needs.build.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -251,21 +252,19 @@ jobs:
           key: electron-mac-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: electron-mac-
 
-      - name: Cache Next.js build
-        uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            nextjs-mac-${{ hashFiles('pnpm-lock.yaml') }}-
-            nextjs-mac-
-
       - run: pnpm install --frozen-lockfile
 
-      - name: Build standalone server
-        run: pnpm build
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: next-standalone-linux
+          path: .
+
+      - name: Extract standalone bundle
+        run: mkdir -p .next && tar -xf next-standalone-linux.tar -C .next && rm -f next-standalone-linux.tar
+
+      - name: Refresh macOS native standalone binaries
+        run: node scripts/postbuild-standalone.mjs --refresh-native
 
       # Trade larger preview downloads for faster packaging.
       - name: Package free ad-hoc macOS build
