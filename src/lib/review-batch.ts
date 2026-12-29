@@ -5,12 +5,13 @@ const progressSchema = z.object({
   remaining: z.array(z.string()).max(REVIEW_BATCH_SIZE),
   size: z.number().int().min(1).max(REVIEW_BATCH_SIZE),
   attempt: z.string(),
+  mode: z.enum(["code", "prose"]).optional(),
   confidence: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   revealed: z.boolean(),
 });
 
 export type ReviewProgress = z.infer<typeof progressSchema>;
-export const blankAttempt = { attempt: "", confidence: 3 as const, revealed: false };
+export const blankAttempt = { attempt: "", mode: undefined, confidence: 3 as const, revealed: false };
 
 export function resumeBatch(plan: TriagePlan, saved: unknown): ReviewProgress {
   const previous = progressSchema.safeParse(saved).data;

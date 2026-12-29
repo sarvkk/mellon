@@ -1,12 +1,17 @@
 "use client";
 
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { indentSketch, isImplementationPrompt, workspacePromptForDrill } from "@/lib/drill-mode";
 import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import {
   ArrowUpRight,
   Brain,
   CheckCircle2,
+  Code2,
   CornerDownLeft,
+  Lightbulb,
   Inbox,
   Send,
   Trash2,
@@ -58,6 +63,92 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
 }
 
+function DrillEditor({
+  inputRef, mode, modifier, hint, attempt, onModeChange, onChange, onReveal,
+}: {
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  mode: NonNullable<ReviewProgress["mode"]>;
+  modifier: string;
+  hint?: string;
+  attempt: string;
+  onModeChange: (mode: NonNullable<ReviewProgress["mode"]>) => void;
+  onChange: (value: string) => void;
+  onReveal: () => void;
+}) {
+  const [showHint, setShowHint] = React.useState(false);
+  const shortcuts = React.useId();
+  const hintId = React.useId();
+  const modeGroup = React.useRef<HTMLDivElement>(null);
+  const code = mode === "code";
+
+  return (
+    <div className={cn("flex flex-col overflow-hidden rounded-lg border border-line bg-canvas focus-within:border-brand/55", code && "min-h-fit grow")}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel-2/50 px-2 py-1.5 text-[11px] text-dim">
+        <ToggleGroup<"code" | "prose">
+          ref={modeGroup}
+          aria-label="Answer format"
+          value={[mode]}
+          onValueChange={([next]) => { if (next) onModeChange(next); }}
+          className="inline-flex rounded-full border border-line bg-canvas p-0.5"
+        >
+          {(["code", "prose"] as const).map(value => (
+            <Toggle key={value} value={value} className="rounded-full px-2.5 py-0.5 font-medium transition-colors hover:text-ink data-pressed:bg-brand-soft data-pressed:text-brand">
+              {value === "code" ? "Code" : "Prose"}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+        {hint && (
+          <button type="button" aria-expanded={showHint} aria-controls={hintId}
+            className="inline-flex items-center gap-1 rounded py-1 hover:text-ink aria-expanded:text-brand"
+            onClick={() => setShowHint(value => !value)}>
+            <Lightbulb className="size-3.5" aria-hidden />
+            {showHint ? "Hide hint" : "Hint"}
+          </button>
+        )}
+        <span id={shortcuts} className="ml-auto">
+          {code ? <>Tab indents 2 spaces · {modifier}↵ reveals<span className="sr-only">. Shift Tab unindents. Control M returns to answer format.</span></>
+            : "Shift+Enter adds a line · Enter reveals"}
+        </span>
+      </div>
+      {hint && <p id={hintId} hidden={!showHint} className="border-b border-line bg-brand-soft/30 px-3 py-2 text-xs leading-relaxed">{hint}</p>}
+      <Textarea
+        ref={inputRef}
+        aria-label="Recall attempt from memory"
+        aria-describedby={shortcuts}
+        rows={code ? 5 : 3}
+        value={attempt}
+        spellCheck={!code}
+        autoCapitalize={code ? "off" : "sentences"}
+        autoCorrect={code ? "off" : "on"}
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          const mod = event.metaKey || event.ctrlKey;
+          if (code && event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "m") {
+            event.preventDefault();
+            modeGroup.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+          } else if (code && event.key === "Tab" && !mod && !event.altKey) {
+            event.preventDefault();
+            const field = event.currentTarget;
+            const edit = indentSketch(field.value, field.selectionStart, field.selectionEnd, event.shiftKey);
+            field.value = edit.text;
+            field.setSelectionRange(edit.start, edit.end);
+            onChange(edit.text);
+          } else if (event.key === "Enter" && !event.shiftKey && !event.altKey && (!code || mod)) {
+            event.preventDefault();
+            onReveal();
+          }
+        }}
+        placeholder={code ? "Sketch the function, key invariant, or test structure…" : "Explain the idea or give an example from memory…"}
+        className={cn(
+          "field-sizing-fixed resize-none rounded-none border-0 px-3 py-2.5 text-[13px] leading-5 text-ink placeholder:text-dim/70 focus-visible:ring-0 md:text-[13px] dark:bg-transparent",
+          code && "min-h-28 flex-1 font-mono [tab-size:2]",
+        )}
+      />
+    </div>
+  );
+}
+
 export function MicroDrillSurface({
   projectId, onPause,
   initialTab = "drill",
@@ -96,7 +187,7 @@ export function MicroDrillSurface({
   const [savingCapture, setSavingCapture] = React.useState(false);
 
   const surface = React.useRef<HTMLDivElement>(null);
-  const attemptInputRef = React.useRef<HTMLInputElement>(null);
+  const attemptInputRef = React.useRef<HTMLTextAreaElement>(null);
   const captureInputRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
@@ -123,6 +214,7 @@ export function MicroDrillSurface({
       setTriage(data.triage);
       setBatch(resumeBatch(data.triage, saved));
       setFinished(false);
+      if (restart) setLastFireNotice(null);
       setFailure("");
       setTotalConcepts(data.totalConcepts);
     } catch {
@@ -157,7 +249,8 @@ export function MicroDrillSurface({
     void loadCaptures();
   }, [loadTriage, loadCaptures]);
 
-  const { isDesktop } = useDesktopPlatform();
+  const { isDesktop, isMacDesktop } = useDesktopPlatform();
+  const modifier = isMacDesktop || (!isDesktop && typeof navigator !== "undefined" && /Mac/.test(navigator.platform)) ? "⌘" : "Ctrl+";
   const nativeWindow = isDesktop && !inDialog;
 
   // Refresh quietly when the warm Electron popover is re-focused.
@@ -172,6 +265,15 @@ export function MicroDrillSurface({
   }, [nativeWindow, loadTriage, loadCaptures, grading]);
 
   const currentTarget = triage?.targets.find(t => t.conceptId === batch.remaining[0]);
+
+  const implementation = currentTarget && isImplementationPrompt(currentTarget.prompt.question, currentTarget.label);
+  const mode = batch.mode ?? (implementation ? "code" : "prose");
+
+  const fireNotice = lastFireNotice && (
+    <span role="status" className="inline-flex items-center gap-1 rounded-full bg-ok/10 px-2 py-0.5 text-[11px] text-ink">
+      <CheckCircle2 className="size-3 text-ok" aria-hidden />FIRe · {lastFireNotice}
+    </span>
+  );
 
   const openWorkspace = React.useCallback(
     (prompt?: string) => {
@@ -232,7 +334,7 @@ export function MicroDrillSurface({
         const ko = data.knockedOutIds?.length ?? 0;
         if (ko > 0) {
           setLastFireNotice(
-            `Your grade refreshed ${ko} overdue prerequisite${ko === 1 ? "" : "s"}.`,
+            `${ko} prerequisite${ko === 1 ? "" : "s"} refreshed`,
           );
         } else {
           setLastFireNotice(null);
@@ -288,15 +390,18 @@ export function MicroDrillSurface({
 
       if (mod && event.key.toLowerCase() === "o") {
         event.preventDefault();
-        openWorkspace(
-          `/quiz Test my recall and transfer on ${currentTarget.label}: ${currentTarget.prompt.question}`,
-        );
+        openWorkspace(workspacePromptForDrill(currentTarget));
         return;
       }
 
+      if (mod && event.key === "Enter" && !revealed) {
+        event.preventDefault();
+        setRevealed(true);
+        return;
+      }
       if (mod || editable) return;
       if (!revealed) {
-        if (event.key === "Enter") {
+        if (event.key === "Enter" && mode === "prose") {
           event.preventDefault();
           setRevealed(true);
           return;
@@ -317,7 +422,7 @@ export function MicroDrillSurface({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inDialog, nativeWindow, tab, currentTarget, loading, revealed, openWorkspace, setConfidence, setRevealed]);
+  }, [inDialog, nativeWindow, mode, tab, currentTarget, loading, revealed, openWorkspace, setConfidence, setRevealed]);
 
   const handleSaveCapture = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -465,26 +570,22 @@ export function MicroDrillSurface({
         <>
           <div
             key={currentTarget?.conceptId}
-            className="flex min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere] [scrollbar-width:thin]"
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere] [scrollbar-width:thin]"
           >
             {failure && <p role="alert" className="mb-2 text-xs text-danger">{failure}
               <button type="button" onClick={() => void loadTriage()} className="ml-2 underline">Reload queue</button>
             </p>}
-            {lastFireNotice && (
-              <div className="mb-2.5 rounded-md border border-ok/35 bg-ok/10 px-2.5 py-1.5 text-[11.5px] font-medium text-ink">
-                {lastFireNotice}
-              </div>
-            )}
-
             {loading ? (
               <div className="py-8 text-center text-xs text-dim">Loading questions…</div>
             ) : currentTarget ? (
-              <div className="space-y-3">
-                <div className="flex items-baseline justify-between gap-2">
+              <div className="flex grow flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {implementation && <span className="inline-flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand"><Code2 className="size-3" aria-hidden />Implementation</span>}
                   <span className="text-[12px] font-semibold tracking-tight text-brand">
                     {currentTarget.label}
                   </span>
-                  <span className="text-xs text-dim sm:hidden">{batch.size - batch.remaining.length + 1} of {batch.size}</span>
+                  {fireNotice}
+                  <span className="ml-auto text-xs text-dim sm:hidden">{batch.size - batch.remaining.length + 1} of {batch.size}</span>
                 </div>
 
                 <p className="text-[15px] font-medium leading-snug text-ink">
@@ -493,47 +594,46 @@ export function MicroDrillSurface({
 
                 {revealed ? (
                   <div className="space-y-2" role="status">
-                    <p className="text-xs text-dim">Press 1–4 to choose a rating, then Enter to save. A transfer check needs a new example.</p>
-                    {attempt.trim() && (
-                      <div className="pl-2.5 text-[12.5px] text-dim">
-                        <span className="font-medium text-ink">You: </span>
-                        <span className="whitespace-pre-wrap">{attempt}</span>
+                    {attempt.trim() && (mode === "code" || attempt.includes("\n") ? (
+                      <div className="overflow-hidden rounded-md border border-line bg-canvas">
+                        <p className="border-b border-line bg-panel-2/50 px-3 py-1.5 text-xs font-medium text-dim">Your sketch</p>
+                        <pre tabIndex={0} className="max-h-40 overflow-auto px-3 py-2 font-mono text-[13px] leading-5 [tab-size:2]">{attempt}</pre>
                       </div>
-                    )}
+                    ) : (
+                      <p className="text-[13px] text-dim"><span className="font-medium text-ink">You: </span>{attempt}</p>
+                    ))}
                     <div className="rounded-md border border-brand/25 bg-brand-soft/30 px-3 py-2">
-                      <p className="text-[13px] leading-relaxed text-ink">
+                      <p className="mb-1 text-xs font-medium text-brand">Expected invariant</p>
+                      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
                         {currentTarget.prompt.expectedInvariant ||
                           currentTarget.summary ||
                           "Check whether your answer explained both the invariant and a concrete failure case."}
                       </p>
                     </div>
+                    <p className="text-xs text-dim">Press 1–4 to choose a rating, then Enter to save. A transfer check needs a new example.</p>
                   </div>
                 ) : (
-                  <label className="grid gap-1.5 text-xs text-dim">Recall attempt from memory
-                    <Input
-                    ref={attemptInputRef}
-                    value={attempt}
-                    onChange={(e) => { const text = e.target.value; setBatch(prev => ({...prev, attempt: text})); }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        setRevealed(true);
-                      }
-                    }}
-                    aria-label="Recall attempt from memory"
-                    placeholder="Explain the idea or give an example"
-                    className="h-9 border-line/80 bg-canvas px-3 text-[13px] text-ink placeholder:text-dim/70 focus-visible:border-brand/60"
+                  <DrillEditor
+                    inputRef={attemptInputRef}
+                    mode={mode}
+                    modifier={modifier}
+                    hint={currentTarget.prompt.hint}
+                    attempt={attempt}
+                    onModeChange={next => setBatch(prev => ({ ...prev, mode: next }))}
+                    onChange={text => setBatch(prev => ({ ...prev, attempt: text }))}
+                    onReveal={() => setRevealed(true)}
                   />
-                  </label>
                 )}
               </div>
             ) : finished && triage?.totalDue ? (
               <div className="space-y-3 text-sm">
+                {fireNotice}
                 <p>Batch complete. {triage.totalDue} still due. {nextReview && `Next up now: ${nextReview.label}`}</p>
                 <Button variant="outline" onClick={() => void loadTriage(false, true)}>Start next batch</Button>
               </div>
             ) : failure ? null : (
               <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-canvas/40 px-5 py-7 text-center">
+                {fireNotice}
                 <CheckCircle2 className="h-6 w-6 text-ok" />
                 <p className="mt-2 text-[13.5px] font-semibold text-ink">
                   {totalConcepts === 0 ? "No concepts tracked yet" : "All caught up"}
@@ -597,14 +697,13 @@ export function MicroDrillSurface({
                     <button
                       type="button"
                       onClick={() =>
-                        openWorkspace(
-                          `/quiz Test my recall and transfer on ${currentTarget.label}: ${currentTarget.prompt.question}`,
-                        )
+                        openWorkspace(workspacePromptForDrill(currentTarget))
                       }
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                     >
-                      <span>Deep quiz</span>
-                      <Kbd className="hidden sm:inline-flex">⌘O</Kbd>
+                      {implementation && <Code2 className="size-3.5" aria-hidden />}
+                      <span>{implementation ? "Open in /code" : "Deep quiz"}</span>
+                      <Kbd className="hidden sm:inline-flex">{modifier}O</Kbd>
                     </button>
                     <button
                       type="button"
@@ -614,6 +713,7 @@ export function MicroDrillSurface({
                     >
                       <span>Reveal</span>
                       <Kbd className="border-brand/30 text-brand">
+                        {mode === "code" && modifier}
                         <CornerDownLeft className="h-2.5 w-2.5" aria-hidden />
                       </Kbd>
                     </button>
