@@ -16,6 +16,14 @@ on:
           - mac
           - windows
           - all
+      bump:
+        description: "Version bump override (patch forces e.g. 0.8.1)"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
   # push:
   #   branches: [main]
 
@@ -112,6 +120,7 @@ jobs:
         run: node scripts/release-plan.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MELLON_RELEASE_BUMP: ${{ inputs.bump || 'auto' }}
 
   build:
     needs: [plan, verify]
@@ -273,6 +282,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MELLON_PREBUILT: "1"
+          MELLON_RELEASE_BUMP: ${{ inputs.bump || 'auto' }}
           MELLON_EXPECTED_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           GIT_AUTHOR_NAME: mellon-release-bot
           GIT_AUTHOR_EMAIL: release@users.noreply.github.com

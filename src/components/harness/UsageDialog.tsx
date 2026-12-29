@@ -376,7 +376,7 @@ export function UsageDialog({
                               className="h-2 w-2 rounded-full"
                               style={{ backgroundColor: p.color }}
                             />
-                            {ACP_AGENTS[p.agentId].shortLabel}
+                            {ACP_AGENTS[p.agentId]?.shortLabel ?? p.agentId}
                           </span>
                           <span className="font-mono tabular-nums text-ink">
                             {formatCompactTokens(p.tokens)}

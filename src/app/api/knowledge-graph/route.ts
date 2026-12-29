@@ -46,7 +46,10 @@ export async function POST(req: NextRequest) {
         nodes: Array.isArray(graph.nodes) ? graph.nodes : [],
         edges: Array.isArray(graph.edges) ? graph.edges : [],
       } as unknown as KnowledgeGraphData,
-      { deletedNodeIds: parsed.data.deletedNodeIds },
+      {
+        deletedNodeIds: parsed.data.deletedNodeIds,
+        deletedEdgeKeys: parsed.data.deletedEdgeKeys,
+      },
     );
     return NextResponse.json({ ok: true, graph: next });
   } catch (err) {

@@ -117,3 +117,33 @@ test("saved first-turn gaps can be restored without replaying a review twice", (
   assert.equal(recovered.nodes[0].mastery, "gap");
   assert.deepEqual(recoverAssessments(recovered, { t: [turn] }), recovered);
 });
+
+import { normalizeWorkspaceSnapshot } from "@/lib/client-runtime/reconcile";
+import { ACP_AGENTS } from "@/lib/acp/protocol";
+test("normalizeWorkspaceSnapshot falls back to a valid agentId for drafts, sessions, and turns", () => {
+  const normalized = normalizeWorkspaceSnapshot({
+    sessions: [
+      { id: "s1", title: "Legacy", agentId: "removed-agent", updatedAt: "now" },
+      { id: "s2", title: "Valid", agentId: "claude", updatedAt: "now" },
+    ],
+    turnsByTrack: {
+      s1: [{ ...makeTurn({ id: "t1" }), agentId: "unknown-agent" as unknown as "claude" }],
+    },
+    drafts: [
+      { id: "d1", text: "notes", updatedAt: "now" },
+      { id: "d2", text: "with unknown", agentId: "ghost", updatedAt: "now" },
+      { id: "d3", text: "with valid", agentId: "codex", updatedAt: "now" },
+    ],
+  });
+
+  assert.equal(normalized.sessions[0].agentId, "opencode");
+  assert.equal(normalized.sessions[1].agentId, "claude");
+  assert.equal(normalized.turnsByTrack.s1[0].agentId, "opencode");
+  assert.equal(normalized.drafts.length, 3);
+  assert.equal(normalized.drafts[0].agentId, "opencode");
+  assert.equal(normalized.drafts[1].agentId, "opencode");
+  assert.equal(normalized.drafts[2].agentId, "codex");
+  for (const draft of normalized.drafts) {
+    assert.ok(ACP_AGENTS[draft.agentId]?.shortLabel);
+  }
+});

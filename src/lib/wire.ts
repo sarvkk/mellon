@@ -262,6 +262,7 @@ export const knowledgeGraphPostRequestSchema = z.object({
     edges: z.array(conceptEdgePayloadSchema).optional(),
   }),
   deletedNodeIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+  deletedEdgeKeys: z.array(z.string().min(1).max(300)).max(200).optional(),
 });
 
 export const projectBrowseRequestSchema = z.object({

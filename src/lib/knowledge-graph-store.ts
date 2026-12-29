@@ -7,6 +7,7 @@ import { ensureStartupMaintenance, getMellonHome } from "./backup";
 import { writeFileAtomic } from "./fs-atomic";
 import {
   EMPTY_KNOWLEDGE_GRAPH,
+  canonicalEdgeKey,
   consolidateConcepts,
   ensureNodeFsrs,
   getNodePrimaryPrompt,
@@ -27,6 +28,7 @@ const GRAPH_META_KEYS = [
   "knowledge_graph_updated_at",
   "knowledge_graph_revision",
   "knowledge_graph_tombstones",
+  "knowledge_graph_edge_tombstones",
 ] as const;
 
 interface ConceptRow {
@@ -179,23 +181,27 @@ function readGraphMeta(db: LocalDb): {
   updatedAt: string | undefined;
   revision: string | undefined;
   tombstones: Record<string, string> | undefined;
+  edgeTombstones: Record<string, string> | undefined;
 } {
   const rows = db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM app_state WHERE key IN (?, ?, ?)",
+    "SELECT key, value FROM app_state WHERE key IN (?, ?, ?, ?)",
     [...GRAPH_META_KEYS],
   );
   let rawUpdatedAt: string | undefined;
   let rawRevision: string | undefined;
   let rawTombstones: string | undefined;
+  let rawEdgeTombstones: string | undefined;
   for (const row of rows) {
     if (row.key === "knowledge_graph_updated_at") rawUpdatedAt = row.value;
     else if (row.key === "knowledge_graph_revision") rawRevision = row.value;
     else if (row.key === "knowledge_graph_tombstones") rawTombstones = row.value;
+    else if (row.key === "knowledge_graph_edge_tombstones") rawEdgeTombstones = row.value;
   }
   return {
     updatedAt: parseMetaString(rawUpdatedAt),
     revision: parseMetaString(rawRevision),
     tombstones: parseTombstones(rawTombstones),
+    edgeTombstones: parseTombstones(rawEdgeTombstones),
   };
 }
 
@@ -212,8 +218,8 @@ function readEdgeRows(db: LocalDb): EdgeRow[] {
 function readGraphSnapshotFromDb(db: LocalDb): GraphDbSnapshot {
   const conceptRows = readConceptRows(db);
   const edgeRows = readEdgeRows(db);
-  const { updatedAt, revision, tombstones } = readGraphMeta(db);
-  if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt && !tombstones) {
+  const { updatedAt, revision, tombstones, edgeTombstones } = readGraphMeta(db);
+  if (conceptRows.length === 0 && edgeRows.length === 0 && !updatedAt && !tombstones && !edgeTombstones) {
     return { graph: null, conceptRows, edgeRows };
   }
 
@@ -245,6 +251,7 @@ function readGraphSnapshotFromDb(db: LocalDb): GraphDbSnapshot {
       updatedAt: updatedAt ?? "",
       revision,
       ...(tombstones ? { tombstones } : {}),
+      ...(edgeTombstones ? { edgeTombstones } : {}),
       nodes,
       edges,
     },
@@ -470,7 +477,8 @@ function writeGraphToDb(
         `INSERT INTO app_state (key, value, updated_at) VALUES
            ('knowledge_graph_updated_at', ?, ?),
            ('knowledge_graph_revision', ?, ?),
-           ('knowledge_graph_tombstones', ?, ?)
+           ('knowledge_graph_tombstones', ?, ?),
+           ('knowledge_graph_edge_tombstones', ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         [
           JSON.stringify(updatedAt),
@@ -478,6 +486,8 @@ function writeGraphToDb(
           JSON.stringify(revision),
           updatedAt,
           JSON.stringify(graph.tombstones ?? {}),
+          updatedAt,
+          JSON.stringify(graph.edgeTombstones ?? {}),
           updatedAt,
         ],
       );
@@ -500,6 +510,9 @@ async function loadJsonGraph(jsonPath: string): Promise<KnowledgeGraphData | nul
     revision: typeof fromJson.revision === "string" ? fromJson.revision : undefined,
     ...(fromJson.tombstones && typeof fromJson.tombstones === "object"
       ? { tombstones: fromJson.tombstones }
+      : {}),
+    ...(fromJson.edgeTombstones && typeof fromJson.edgeTombstones === "object"
+      ? { edgeTombstones: fromJson.edgeTombstones }
       : {}),
     nodes: Array.isArray(fromJson.nodes) ? fromJson.nodes : [],
     edges: Array.isArray(fromJson.edges) ? fromJson.edges : [],
@@ -539,16 +552,27 @@ function normalizeForStore(
   for (const [id, ts] of Object.entries(graph.tombstones ?? fallbackTombstones ?? {})) {
     if (!presentIds.has(id)) preservedTombstones[id] = ts;
   }
+  const nextEdges = Array.isArray(graph.edges) ? graph.edges : [];
+  const presentEdgeKeys = new Set(
+    nextEdges.map((e) => canonicalEdgeKey(e.source, e.target, e.relation)),
+  );
+  const preservedEdgeTombstones: Record<string, string> = {};
+  for (const [key, ts] of Object.entries(graph.edgeTombstones ?? {})) {
+    if (!presentEdgeKeys.has(key)) preservedEdgeTombstones[key] = ts;
+  }
   return {
     version: SCHEMA_VERSIONS.knowledgeGraph,
     updatedAt: new Date(nowMs).toISOString(),
     revision: randomUUID(),
     ...(Object.keys(preservedTombstones).length > 0 ? { tombstones: preservedTombstones } : {}),
+    ...(Object.keys(preservedEdgeTombstones).length > 0
+      ? { edgeTombstones: preservedEdgeTombstones }
+      : {}),
     nodes: nextNodes.map((node) => ({
       ...node,
       fsrs: ensureNodeFsrs(node, nowMs),
     })),
-    edges: Array.isArray(graph.edges) ? graph.edges : [],
+    edges: nextEdges,
   };
 }
 
@@ -640,7 +664,11 @@ export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData>
  */
 export async function saveKnowledgeGraphToStore(
   graph: KnowledgeGraphData,
-  options?: { deletedNodeIds?: readonly string[]; replace?: boolean },
+  options?: {
+    deletedNodeIds?: readonly string[];
+    deletedEdgeKeys?: readonly string[];
+    replace?: boolean;
+  },
 ): Promise<KnowledgeGraphData> {
   ensureStartupMaintenance();
   const nowMs = Date.now();
@@ -657,6 +685,7 @@ export async function saveKnowledgeGraphToStore(
             consolidatedInput,
             options?.deletedNodeIds ?? [],
             nowMs,
+            options?.deletedEdgeKeys ?? [],
           )
         : {
             version: SCHEMA_VERSIONS.knowledgeGraph,
