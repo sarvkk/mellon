@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
   const rawAgent = parsed.data.agentId as AcpAgentId | undefined;
   const agentId: AcpAgentId = rawAgent && VALID_AGENTS.has(rawAgent) ? rawAgent : "agy";
   const cwd = parsed.data.cwd || undefined;
+  const refresh = parsed.data.refresh === "1";
   if (cwd && !isAllowedProjectPath(cwd)) {
     return NextResponse.json({ error: "Project directory is not registered." }, { status: 403 });
   }
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const session = await probeAcpSessionInfo(agentId, cwd);
+    const session = await probeAcpSessionInfo(agentId, cwd, { refresh });
     return NextResponse.json({ agentId, session });
   } catch (err) {
     return NextResponse.json(

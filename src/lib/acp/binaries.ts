@@ -4,7 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ACP_AGENT_IDS, ACP_AGENTS, acpInstallHint, type AcpAgentId, type AcpBinaryStatus } from "./protocol";
-import { probeGrokSdkBinaryStatus } from "./grok-sdk-runtime";
+import {
+  clearGrokProbeCache,
+  grokProbeRevision,
+  probeGrokSdkBinaryStatus,
+} from "./grok-sdk-runtime";
 import { getAcpAgentConfig } from "./registry";
 import {
   buildWslCommandPrefix,
@@ -284,8 +288,19 @@ export interface ResolvedAcpBinary {
   prefixArgs?: string[];
 }
 
-const binaryCache = new Map<AcpAgentId, { at: number; value: ResolvedAcpBinary }>();
-const inFlightProbes = new Map<AcpAgentId, Promise<ResolvedAcpBinary>>();
+interface BinaryCacheEntry {
+  at: number;
+  value: ResolvedAcpBinary;
+  revision?: string;
+}
+
+const binaryCache = new Map<AcpAgentId, BinaryCacheEntry>();
+const inFlightProbes = new Map<
+  AcpAgentId,
+  { promise: Promise<ResolvedAcpBinary>; revision?: string }
+>();
+const codexDirectCache = new Map<string, { at: number; value: ResolvedAcpBinary | undefined }>();
+const codexDirectInFlight = new Map<string, Promise<ResolvedAcpBinary | undefined>>();
 const CACHE_TTL_MS = 30_000;
 const LOCAL_HTTP_CACHE_TTL_MS = 15_000;
 
@@ -331,16 +346,16 @@ export async function resolveAcpBinary(
         return cached.value;
       }
       const existing = inFlightProbes.get("local");
-      if (existing) return existing;
+      if (existing) return existing.promise;
       const promise = probeLocalHttpEndpoint()
         .then((value) => {
           binaryCache.set("local", { at: Date.now(), value });
           return value;
         })
         .finally(() => {
-          if (inFlightProbes.get("local") === promise) inFlightProbes.delete("local");
+          if (inFlightProbes.get("local")?.promise === promise) inFlightProbes.delete("local");
         });
-      inFlightProbes.set("local", promise);
+      inFlightProbes.set("local", { promise });
       return promise;
     }
     const hasEnvKey = Boolean(
@@ -358,19 +373,27 @@ export async function resolveAcpBinary(
   }
 
   if (agentId === "grok") {
+    const revision = grokProbeRevision();
     const cached = binaryCache.get("grok");
-    if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+    if (
+      useCache &&
+      cached &&
+      cached.revision === revision &&
+      Date.now() - cached.at < CACHE_TTL_MS
+    ) {
+      return cached.value;
+    }
     const existing = useCache ? inFlightProbes.get("grok") : undefined;
-    if (existing) return existing;
+    if (existing?.revision === revision) return existing.promise;
     const promise = probeGrokSdkBinaryStatus()
       .then((value) => {
-        binaryCache.set("grok", { at: Date.now(), value });
+        binaryCache.set("grok", { at: Date.now(), value, revision });
         return value;
       })
       .finally(() => {
-        if (inFlightProbes.get("grok") === promise) inFlightProbes.delete("grok");
+        if (inFlightProbes.get("grok")?.promise === promise) inFlightProbes.delete("grok");
       });
-    inFlightProbes.set("grok", promise);
+    inFlightProbes.set("grok", { promise, revision });
     return promise;
   }
 
@@ -378,7 +401,7 @@ export async function resolveAcpBinary(
   if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
   const existing = useCache ? inFlightProbes.get(agentId) : undefined;
-  if (existing) return existing;
+  if (existing) return existing.promise;
 
   const probePromise = (async (): Promise<ResolvedAcpBinary> => {
     const cfg = getAcpAgentConfig(agentId);
@@ -415,37 +438,86 @@ export async function resolveAcpBinary(
     binaryCache.set(agentId, { at: Date.now(), value: resolved });
     return resolved;
   })().finally(() => {
-    if (inFlightProbes.get(agentId) === probePromise) inFlightProbes.delete(agentId);
+    if (inFlightProbes.get(agentId)?.promise === probePromise) {
+      inFlightProbes.delete(agentId);
+    }
   });
 
-  inFlightProbes.set(agentId, probePromise);
+  inFlightProbes.set(agentId, { promise: probePromise });
   return probePromise;
 }
 
 export function clearAcpBinaryCache(agentId?: AcpAgentId): void {
-  if (agentId) binaryCache.delete(agentId);
-  else binaryCache.clear();
+  if (agentId) {
+    binaryCache.delete(agentId);
+    if (agentId === "codex") {
+      codexDirectCache.clear();
+      codexDirectInFlight.clear();
+    }
+    if (agentId === "grok") clearGrokProbeCache();
+    return;
+  }
+  binaryCache.clear();
+  codexDirectCache.clear();
+  codexDirectInFlight.clear();
+  clearGrokProbeCache();
 }
 
-export async function resolveCodexBinary(): Promise<ResolvedAcpBinary | undefined> {
+function codexDirectCacheKey(): string {
+  const wsl = getWslTarget();
+  return JSON.stringify([
+    process.platform,
+    process.env.CODEX_PATH ?? "",
+    process.env.PATH ?? "",
+    process.env.Path ?? "",
+    process.env.PATHEXT ?? "",
+    process.env.MELLON_CODEX_TRANSPORT ?? "",
+    process.env.MELLON_USE_WSL ?? "",
+    process.env.MELLON_WSL_DISTRO ?? "",
+    process.env.MELLON_WSL_BIN ?? "",
+    wsl?.distro ?? "",
+    wsl?.wslBin ?? "",
+  ]);
+}
+
+export async function resolveCodexBinary(
+  useCache = true,
+): Promise<ResolvedAcpBinary | undefined> {
   if (getWslTarget() || process.env.MELLON_CODEX_TRANSPORT === "acp") return;
-  for (const candidate of [process.env.CODEX_PATH, "~/.local/bin/codex",
-    "~/.codex/packages/standalone/current/bin/codex", "codex"]) {
-    if (!candidate) continue;
-    const bin = await resolveOnPath(expandHome(candidate));
-    if (!bin) continue;
-    const version = await probeVersion(bin);
-    if (version && /^\d+\.\d+/.test(version)) return {bin,path:bin,version,installed:true};
-  }
+  const key = codexDirectCacheKey();
+  const cached = codexDirectCache.get(key);
+  if (useCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+  const existing = useCache ? codexDirectInFlight.get(key) : undefined;
+  if (existing) return existing;
+  const promise = (async (): Promise<ResolvedAcpBinary | undefined> => {
+    for (const candidate of [process.env.CODEX_PATH, "~/.local/bin/codex",
+      "~/.codex/packages/standalone/current/bin/codex", "codex"]) {
+      if (!candidate) continue;
+      const bin = await resolveOnPath(expandHome(candidate));
+      if (!bin) continue;
+      const version = await probeVersion(bin);
+      if (version && /^\d+\.\d+/.test(version)) return {bin,path:bin,version,installed:true};
+    }
+  })()
+    .then((value) => {
+      codexDirectCache.set(key, { at: Date.now(), value });
+      return value;
+    })
+    .finally(() => {
+      if (codexDirectInFlight.get(key) === promise) codexDirectInFlight.delete(key);
+    });
+  codexDirectInFlight.set(key, promise);
+  return promise;
 }
 
 export async function detectInstalledAcpAgents(options?: {
   refresh?: boolean;
 }): Promise<AcpBinaryStatus[]> {
   const useCache = options?.refresh !== true;
+  if (!useCache) clearGrokProbeCache();
   return Promise.all(
     ACP_AGENT_IDS.map(async (id) => {
-      const direct = id === "codex" ? await resolveCodexBinary() : undefined;
+      const direct = id === "codex" ? await resolveCodexBinary(useCache) : undefined;
       const resolved = direct ?? await resolveAcpBinary(id, useCache);
       return {
         id,
