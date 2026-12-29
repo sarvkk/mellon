@@ -214,6 +214,63 @@ test("study graph recovers ordered evidence across many tracks", async (t) => {
   });
 });
 
+test("loadStudyGraph caches unchanged recovery scans and invalidates on local or external DB writes", async (t) => {
+  await withTempEnv(async () => {
+    const graph = mergeConceptsIntoGraph(
+      EMPTY_KNOWLEDGE_GRAPH,
+      { concepts: [{ label: "WAL" }], edges: [] },
+      { trackId: "track-1", turnId: "turn-1", mode: "explain" },
+    );
+    await saveKnowledgeGraphToStore(graph);
+    const db = await getLocalDatabase();
+    db.run(
+      "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+      ["track-1", "turn-1", 0, JSON.stringify(makeTurn({ id: "turn-1", isStreaming: false }))],
+    );
+
+    const reads = t.mock.method(db, "all");
+    const countTurnReads = () =>
+      reads.mock.calls.filter(({ arguments: [sql] }) => /\bFROM turns\b/.test(sql)).length;
+
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 0);
+
+    const epochBefore = db.writeEpoch;
+    db.run(
+      "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+      ["track-1", "turn-2", 1, JSON.stringify(makeTurn({ id: "turn-2", isStreaming: false }))],
+    );
+    assert.ok(db.writeEpoch > epochBefore);
+
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 0);
+
+    if (db.kind === "node:sqlite") {
+      const otherDb = await openLocalDatabase({ dbPath: db.dbPath });
+      try {
+        otherDb.run(
+          "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+          ["track-1", "turn-3", 2, JSON.stringify(makeTurn({ id: "turn-3", isStreaming: false }))],
+        );
+      } finally {
+        otherDb.close();
+      }
+      reads.mock.resetCalls();
+      await loadStudyGraph();
+      assert.equal(countTurnReads(), 1);
+    }
+  });
+});
+
 function makeNode(id: string, tsIso: string, overrides?: Partial<ConceptNode>): ConceptNode {
   const tsMs = Date.parse(tsIso);
   return {
