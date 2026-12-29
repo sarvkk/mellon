@@ -311,22 +311,61 @@ export async function gradeConceptInStore(input: {
   };
 }
 
+// Stay below SQLite's legacy 999-variable limit on either driver.
+const STUDY_TRACK_BATCH_SIZE = 500;
+
 // Run on graph hydration, not on the per-prompt memory read.
 export async function loadStudyGraph() {
-  const graph=await loadKnowledgeGraphFromStore();
-  const db=await getLocalDatabase();
-  const tracks:Record<string,HarnessTurn[]>=Object.create(null);
-  const candidates=new Set(graph.nodes.flatMap(n=>n.evidence.filter(e=>!e.outcome).map(e=>e.trackId)));
-  for(const id of candidates) {
-    const rows=db.all<{data:string}>("SELECT data FROM turns WHERE track_id = ? ORDER BY seq",[id]);
-    for(const row of rows) {
-      try {
-        const turn=JSON.parse(row.data);
-        if(typeof turn?.prompt==="string" && typeof turn.answerMarkdown==="string") (tracks[id]??=[]).push(turn);
-      } catch { /* Leave invalid persisted records untouched. */ }
+  const graph = await loadKnowledgeGraphFromStore();
+  const db = await getLocalDatabase();
+  const tracks: Record<string, HarnessTurn[]> = Object.create(null);
+  const candidates = new Set(graph.nodes.flatMap((node) =>
+    node.evidence.filter((evidence) => !evidence.outcome).map((evidence) => evidence.trackId),
+  ));
+
+  const addTurn = (id: string, data: string) => {
+    try {
+      const turn = JSON.parse(data);
+      if (typeof turn?.prompt === "string" && typeof turn.answerMarkdown === "string") {
+        (tracks[id] ??= []).push(turn);
+      }
+    } catch {
+      // Leave invalid persisted records untouched.
     }
+  };
+
+  const batch: string[] = [];
+  const readBatch = () => {
+    if (batch.length === 0) return;
+    const placeholders = batch.map(() => "?").join(", ");
+    // The original (track_id, seq) index scan breaks sequence ties by rowid.
+    const rows = db.all<{ track_id: string; data: string }>(
+      `SELECT track_id, data FROM turns WHERE track_id IN (${placeholders})
+       ORDER BY track_id, seq, rowid`,
+      batch,
+    );
+    for (const row of rows) addTurn(row.track_id, row.data);
+    batch.length = 0;
+  };
+
+  for (const id of candidates) {
+    if (typeof id === "string" && !id.includes("\0") && id.isWellFormed()) {
+      batch.push(id);
+      if (batch.length === STUDY_TRACK_BATCH_SIZE) readBatch();
+      continue;
+    }
+
+    // Keep the original lookup and evidence key for IDs that cannot round-trip.
+    readBatch();
+    const rows = db.all<{ data: string }>(
+      "SELECT data FROM turns WHERE track_id = ? ORDER BY seq",
+      [id],
+    );
+    for (const row of rows) addTurn(id, row.data);
   }
-  const next=consolidateConcepts(recoverAssessments(graph,tracks));
-  if(next===graph) return graph;
+  readBatch();
+
+  const next = consolidateConcepts(recoverAssessments(graph, tracks));
+  if (next === graph) return graph;
   return saveKnowledgeGraphToStore(next);
 }
