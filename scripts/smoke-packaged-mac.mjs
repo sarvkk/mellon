@@ -53,6 +53,43 @@ function verifySignature(appPath) {
   });
 }
 
+function verifyNativeModules(appPath) {
+  const binary = path.join(appPath, "Contents", "MacOS", "Mellon");
+  const standaloneDir = path.join(appPath, "Contents", "Resources", "app", ".next", "standalone");
+  if (!fs.existsSync(standaloneDir)) {
+    throw new Error(`Standalone directory not found inside bundle: ${standaloneDir}`);
+  }
+  const probe = [
+    'const { createRequire } = require("node:module");',
+    'const path = require("node:path");',
+    'const req = createRequire(path.join(process.cwd(), "package.json"));',
+    'const tryResolve = (r, id) => {',
+    "  try { return r.resolve(id); } catch (err) {",
+    '    if (err && err.code === "MODULE_NOT_FOUND") return null;',
+    "    throw err;",
+    "  }",
+    "};",
+    "(async () => {",
+    '  const sdk = await import("@cursor/sdk");',
+    '  if (typeof sdk.Cursor !== "function") throw new Error("@cursor/sdk did not export Cursor");',
+    '  const loaded = ["@cursor/sdk"];',
+    '  const nextPkg = tryResolve(req, "next/package.json");',
+    '  const sharpPath = tryResolve(req, "sharp") || (nextPkg && tryResolve(createRequire(nextPkg), "sharp"));',
+    "  if (sharpPath) {",
+    "    const sharp = req(sharpPath);",
+    '    if (typeof sharp !== "function") throw new Error("sharp did not export a function");',
+    '    loaded.push("sharp");',
+    "  }",
+    '  console.log(`[smoke:mac] Verified native standalone modules (${loaded.join(", ")})`);',
+    "})().catch((err) => { console.error(err); process.exit(1); });",
+  ].join("\n");
+  execFileSync(binary, ["-e", probe], {
+    cwd: standaloneDir,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    stdio: "inherit",
+  });
+}
+
 async function launchReadOnlyBundle(appPath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-mac-smoke-"));
   const readonlyApp = path.join(tempRoot, "Mellon.app");
@@ -85,6 +122,8 @@ async function launchReadOnlyBundle(appPath) {
       throw new Error(`Executable not found inside bundle: ${binary}`);
     }
 
+    verifyNativeModules(readonlyApp);
+
     await runElectronSmoke(binary, [`--user-data-dir=${userDataDir}`], {
       cwd: tempRoot,
       label: "Packaged macOS",
@@ -104,7 +143,9 @@ async function main() {
   const appPath = findPackagedMacApp();
   verifySignature(appPath);
   await launchReadOnlyBundle(appPath);
-  console.log("[smoke:mac] Packaged Mellon.app passed signature verification and read-only launch smoke.");
+  console.log(
+    "[smoke:mac] Packaged Mellon.app passed signature verification, native module probe, and read-only launch smoke.",
+  );
 }
 
 main().catch((err) => {
