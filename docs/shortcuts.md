@@ -28,3 +28,18 @@ switch learning modes, or switch runtimes.
 
 You can also pick any of the six modes directly from the **Study mode** button
 in the composer; switching modes keeps your current draft topic intact.
+
+## Micro-drill shortcuts
+
+| Action | Default |
+| --- | --- |
+| Switch to **Drill** / **Capture** tab | `⌘/Ctrl + 1` / `⌘/Ctrl + 2` |
+| Indent / outdent 2 spaces (Code mode) | `Tab` / `Shift + Tab` |
+| Focus **Answer format** toggle (Code mode) | `Ctrl + M` |
+| Reveal invariant (Code mode) | `⌘/Ctrl + Enter` |
+| Reveal invariant (Prose mode) | `Enter` (`Shift + Enter` adds a newline) |
+| Open prompt in `/code` or `/quiz` | `⌘/Ctrl + O` |
+| Select confidence before reveal (outside editor) | `1` – `4` |
+| Focus FSRS rating after reveal (`Enter` saves) | `1` – `4` |
+| Save captured snippet (Capture tab) | `⌘/Ctrl + Enter` |
+| Close Electron Micro-Drill popover | `Esc` |
