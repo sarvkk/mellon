@@ -79,10 +79,20 @@ function insertTrackRow(db: LocalDb, trackId: string, title: string, extraText =
   insertRow(db, "track", trackId, trackId, title, compactBody(extraText || title));
 }
 
-function insertTurnRow(db: LocalDb, trackId: string, turn: FtsTurnLike): void {
+export function deriveTurnSearchFields(
+  turn: Omit<FtsTurnLike, "id"> & { answer?: unknown },
+): { title: string; body: string } {
   const prompt = asText(turn.prompt);
   const answer = visibleAnswerMarkdown(asText(turn.answerMarkdown ?? turn.answer));
-  insertRow(db, "turn", turn.id, trackId, prompt || "Untitled turn", compactBody(`${prompt}\n${answer}`));
+  return {
+    title: (prompt || "Untitled turn").slice(0, 500),
+    body: compactBody(`${prompt}\n${answer}`),
+  };
+}
+
+function insertTurnRow(db: LocalDb, trackId: string, turn: FtsTurnLike): void {
+  const { title, body } = deriveTurnSearchFields(turn);
+  insertRow(db, "turn", turn.id, trackId, title, body);
 }
 
 type IndexedDocument = Pick<SearchDocument, "kind" | "title"> & { ref_id: string; body: string };
