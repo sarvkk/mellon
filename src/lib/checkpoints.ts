@@ -167,31 +167,27 @@ function parseCheckpointMeta(message: string): SnapshotMeta {
 export async function listWorkspaceCheckpoints(
   cwd: string,
   limit = 25,
+  options?: { skipRepoCheck?: boolean },
 ): Promise<WorkspaceCheckpoint[]> {
   const resolved = path.resolve(cwd);
-  if (!(await isGitRepository(resolved))) return [];
+  if (!options?.skipRepoCheck && !(await isGitRepository(resolved))) return [];
+  const count = Math.max(1, Math.trunc(limit) || 25);
   const raw = await gitText(resolved, [
     "for-each-ref",
+    `--count=${count}`,
     "--sort=-creatordate",
-    "--format=%(refname)%09%(objectname)%09%(creatordate:iso-strict)",
+    "--format=%1e%(refname)%00%(objectname)%00%(creatordate:iso-strict)%00%(contents)",
     REF_PREFIX,
   ]);
-  const lines = raw
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const records = raw.split("\x1e");
   const checkpoints: WorkspaceCheckpoint[] = [];
-  for (const line of lines.slice(0, Math.max(1, limit))) {
-    const [ref, commit, createdRaw] = line.split("\t");
+  for (let i = 1; i < records.length; i++) {
+    const record = records[i].replace(/\r?\n$/, "");
+    if (!record) continue;
+    const [ref, commit, createdRaw, ...messageParts] = record.split("\0");
     if (!ref || !commit) continue;
     const id = ref.slice(REF_PREFIX.length);
-    let meta: SnapshotMeta = {};
-    try {
-      const message = await gitText(resolved, ["log", "-1", "--format=%B", commit]);
-      meta = parseCheckpointMeta(message);
-    } catch {
-      // ignore metadata failures
-    }
+    const meta = parseCheckpointMeta(messageParts.join("\0"));
     checkpoints.push({
       id,
       ref,
