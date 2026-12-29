@@ -21,7 +21,7 @@ Visit [mellonlab.space](https://mellonlab.space/) for the project website.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.png" />
-    <img src="docs/images/workspace-light.png" width="840" alt="Mellon asks why deleting pear breaks a lookup for plum, with a table showing the two keys colliding at slot 4." />
+    <img src="docs/images/workspace-light.png" width="840" alt="A learner proposes clearing slot 4 to empty in a linear-probing hash table; Codex shows why lookup for plum breaks or degrades to O(n), asks for the third slot state, and schedules Tombstones for review." />
   </picture>
 </p>
 
@@ -40,7 +40,18 @@ Visit [mellonlab.space](https://mellonlab.space/) for the project website.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-graph-dark.png" />
-    <img src="docs/images/knowledge-graph-light.png" width="840" alt="The knowledge graph connects linear probing to open addressing, tombstones and clustering. The review panel shows two concepts due." />
+    <img src="docs/images/knowledge-graph-light.png" width="840" alt="The knowledge graph connects nine hash-table concepts with Tombstones selected as a due gap, showing the recorded misconception evidence, FSRS recall stats, and next exercise." />
+  </picture>
+</p>
+
+## Split-Pane Mnemonic Reader
+
+Open **Reader** to study papers, local code files, or pasted notes side-by-side with section-anchored `/quiz`, `/feynman`, and `/crucible` checkpoints.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/reader-dark.png" />
+    <img src="docs/images/reader-light.png" width="840" alt="The split-pane Mnemonic Reader displays Raft §5.4 sections beside a /feynman teach-back turn where Claude Code corrects a misconception about committing entries from previous terms." />
   </picture>
 </p>
 
@@ -57,22 +68,29 @@ See [Runtimes & Providers](docs/runtimes.md) for install commands, command overr
 
 ## Study Packs and live labs
 
-Open **Tools → Study &amp; Crucible Packs** to pick a challenge. In Tiled SRAM Attention, the goal is to compute attention without storing the full score matrix.
+Open **Tools → Study packs** to start with a 5-minute Starter exercise (*Will everyone fit?*) or jump into a deep Crucible challenge (*Tiled SRAM Attention*, *Replicated State Log*).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/study-packs-dark.png" />
-    <img src="docs/images/study-packs-light.png" width="840" alt="The Tiled SRAM Attention study pack lists allowed operations, memory limits and numerical stability checks." />
+    <img src="docs/images/study-packs-light.png" width="840" alt="The Study packs dialog lists Starter, Practitioner, Deep, and Research packs with Will everyone fit? selected alongside its task specification and Open live lab button." />
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-lab-dark.png" />
+    <img src="docs/images/live-lab-light.png" width="840" alt="Mellon’s sandboxed live lab for Will everyone fit? shows all three boundary tests passing after fixing < 12 to <= 12, with Compare last two runs expanded and a Scar-Tissue share prompt." />
   </picture>
 </p>
 
 <details>
-<summary>See the Python starter code and the checks it needs to pass</summary>
+<summary>See a Python Crucible lab (Tiled SRAM Attention) running numerical-stability checks</summary>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/python-lab-dark.png" />
-    <img src="docs/images/python-lab-light.png" width="840" alt="Mellon’s live Python lab shows the initial tiled attention implementation beside checks for accuracy, memory use and overflow." />
+    <img src="docs/images/python-lab-light.png" width="840" alt="Mellon’s Python 3 lab for Tiled SRAM Attention shows 1 of 3 tests passed, with OverflowError on the +1000 outlier check and ZeroDivisionError on the -1000 underflow check." />
   </picture>
 </p>
 

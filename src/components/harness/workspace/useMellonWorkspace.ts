@@ -6,7 +6,7 @@ import { activeTrack, trackContext } from "@/lib/track-context";
 import { useContinuation } from "./useContinuation";
 import type { StudyStarter } from "@/lib/study-starters";
 import {toast} from "sonner";
-import {ACP_AGENTS} from "@/lib/acp/protocol";
+import {ACP_AGENTS, type AcpAgentId} from "@/lib/acp/protocol";
 import type {SidebarNav} from "@/components/beautiful-ui/SidebarNav";
 import type {PromptBar} from "@/components/beautiful-ui/PromptBar";
 import {createClientRuntime} from "@/lib/client-runtime/runtime";
@@ -523,6 +523,22 @@ export function useMellonWorkspace() {
     turnsVirtualizer: feedScroll.turnsVirtualizer,
   };
 
+  const agentIdsByTrack = React.useMemo(() => {
+    const map: Record<string, AcpAgentId[]> = {};
+    for (const track of orderedSessions) {
+      const turns = rs.turnsByTrack[track.id] ?? [];
+      const ids: AcpAgentId[] = [];
+      for (const turn of turns) {
+        if (turn.agentId) ids.push(turn.agentId);
+      }
+      if (track.agentId && ids[ids.length - 1] !== track.agentId) {
+        ids.push(track.agentId);
+      }
+      map[track.id] = ids.length > 0 ? ids : [track.agentId];
+    }
+    return map;
+  }, [orderedSessions, rs.turnsByTrack]);
+
   const closeMobileSidebar = () => {
     if (ui.narrow) ui.setSidebarCollapsed(true);
   };
@@ -533,6 +549,7 @@ export function useMellonWorkspace() {
       prepareStarter({ prompt: topic, mode: workspace.learnerProfile.defaultMode });
     },
     sessions: orderedSessions,
+    agentIdsByTrack,
     trackContexts: contexts,
     keybinds: workspace.keybinds,
     filterOpen,
