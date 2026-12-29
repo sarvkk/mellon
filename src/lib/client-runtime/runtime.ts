@@ -58,6 +58,22 @@ export interface DraftPayload {
   composerDraft: string;
 }
 
+function draftSignature(
+  payload: Pick<WorkspaceSnapshotPayload, "drafts" | "draftsByTrack" | "composerDraft">,
+): string {
+  const sortedDraftsByTrack: Record<string, string> = {};
+  if (payload.draftsByTrack) {
+    for (const key of Object.keys(payload.draftsByTrack).sort()) {
+      sortedDraftsByTrack[key] = payload.draftsByTrack[key];
+    }
+  }
+  return JSON.stringify({
+    drafts: payload.drafts ?? [],
+    draftsByTrack: sortedDraftsByTrack,
+    composerDraft: payload.composerDraft ?? "",
+  });
+}
+
 /**
  * Framework-agnostic client store: owns workspace state, transport calls,
  * turn stream reconciliation/resume, and debounced persistence. React (or any
@@ -74,7 +90,9 @@ export class ClientRuntime {
   private draftRevision: string | null = null;
   private workspaceWrites = Promise.resolve();
   private draftWrites = Promise.resolve();
+  private draftSavesInFlight = 0;
   private lastDraftPayload: DraftPayload | null = null;
+  private lastSavedDraftSig: string | null = null;
   private hydrateStarted = false;
   private disposed = false;
   private readonly activeTurns = new Map<string, ActiveTurnEntry>();
@@ -132,7 +150,11 @@ export class ClientRuntime {
     const current = this.state[key];
     const next = resolveUpdater(current, value);
     if (next === current) return;
-    const persist = key !== "pendingPermissions" && key !== "serverHydrated";
+    const persist =
+      key !== "pendingPermissions" &&
+      key !== "serverHydrated" &&
+      key !== "drafts" &&
+      key !== "draftsByTrack";
     this.setState({ [key]: next } as Partial<RuntimeState>, { persist });
   }
 
@@ -223,6 +245,7 @@ export class ClientRuntime {
   private enqueueSave(scope: "workspace" | "draft", snapshot: () => WorkspaceSnapshotPayload): Promise<void> {
     const drafts = scope === "draft";
     const queue = drafts ? this.draftWrites : this.workspaceWrites;
+    if (drafts) this.draftSavesInFlight += 1;
     const next = queue.then(async () => {
       const payload = snapshot();
       const result = await this.transport.saveWorkspace({
@@ -237,11 +260,21 @@ export class ClientRuntime {
           if (payload.draftsByTrack !== undefined) this.draftRevision = result.revision;
         }
       }
+      if (
+        drafts ||
+        payload.drafts !== undefined ||
+        payload.draftsByTrack !== undefined ||
+        payload.composerDraft !== undefined
+      ) {
+        this.lastSavedDraftSig = draftSignature(payload);
+      }
       this.hooks.onSaveStatus?.(scope, null);
     }).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "Could not save changes.";
       if (this.hooks.onSaveStatus) this.hooks.onSaveStatus(scope, message);
       else this.hooks.onToast?.(message, "error");
+    }).finally(() => {
+      if (drafts) this.draftSavesInFlight -= 1;
     });
     if (drafts) this.draftWrites = next;
     else this.workspaceWrites = next;
@@ -257,6 +290,10 @@ export class ClientRuntime {
     if (this.disposed) return;
     this.lastDraftPayload = payload;
     if (this.draftTimer !== null) clearTimeout(this.draftTimer);
+    this.draftTimer = null;
+    if (this.draftSavesInFlight === 0 && draftSignature(payload) === this.lastSavedDraftSig) {
+      return;
+    }
     this.draftTimer = setTimeout(() => {
       this.draftTimer = null;
       if (!this.state.serverHydrated) return;
@@ -318,6 +355,7 @@ export class ClientRuntime {
         if (this.draftTimer !== null) clearTimeout(this.draftTimer);
         this.draftTimer = null;
         this.lastDraftPayload = { drafts: state.drafts, draftsByTrack: state.draftsByTrack, composerDraft };
+        if (!migrate) this.lastSavedDraftSig = draftSignature(this.lastDraftPayload);
         this.hooks.onWorkspaceHydrated?.(snapshot);
         if (migrate) await this.enqueueSave("workspace", () => snapshot);
       }
