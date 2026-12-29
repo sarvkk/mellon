@@ -1,6 +1,5 @@
 "use client";
 
-import { AnalyticsConsent } from "../AnalyticsConsent";
 import { recordLearning } from "@/lib/learning-insights";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +12,7 @@ type Attempt =
   | { step: "apply"; found: boolean }
   | { step: "feedback"; found: boolean; keepLooking: boolean };
 
-export function OfflineExercise({ onClose, firstRun }: { onClose: () => void; firstRun?:boolean }) {
+export function OfflineExercise({ onClose }: { onClose: () => void }) {
   const [attempt, setAttempt] = React.useState<Attempt>({ step: "predict" });
   const [explanation, setExplanation] = React.useState("");
   const steps = ["Predict", "Explain", "Apply", "Reflect"];
@@ -90,8 +89,6 @@ export function OfflineExercise({ onClose, firstRun }: { onClose: () => void; fi
             <Button variant="accent" onClick={onClose}>Back to studying</Button>
           </>
         )}
-        {firstRun && attempt.step === "predict" && <Button variant="ghost" onClick={onClose}>Skip exercise</Button>}
-        {firstRun && <AnalyticsConsent />}
       </DialogContent>
     </Dialog>
   );

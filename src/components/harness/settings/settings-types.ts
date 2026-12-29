@@ -146,6 +146,7 @@ export interface SettingsPanelContext {
   setTestingProvider: (id: HttpProviderId | null) => void;
   showApiKey: boolean;
   setShowApiKey: (updater: boolean | ((show: boolean) => boolean)) => void;
+  currentModelFor: (id: AcpAgentId) => string | undefined;
   liveModelsFor: (id: AcpAgentId) => AcpConfigOptionValue[];
   liveEffortsFor: (id: AcpAgentId) => AcpConfigOptionValue[];
   setSection: (value: SettingsSection | ((prev: SettingsSection) => SettingsSection)) => void;

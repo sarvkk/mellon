@@ -389,9 +389,9 @@ export default function ProfilePanel({ ctx }: { ctx: SettingsPanelContext }) {
             });
           }}
           className={cn(
-            "w-full rounded-lg border border-line p-3 font-mono text-[11px] leading-relaxed outline-none",
+            "w-full rounded-lg border border-line p-3 font-mono text-[11px] leading-relaxed",
             isPromptEditable
-              ? "bg-canvas text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+              ? "bg-canvas text-ink focus-visible:outline-hidden focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
               : "bg-canvas/55 text-dim cursor-default",
           )}
         />

@@ -21,13 +21,58 @@ test.beforeEach(async ({ request }) => {
   expect(res.ok()).toBeTruthy();
 });
 
-test("first run starts offline and skip persists", async ({page,request}) => {
+test("first run offers three editable examples without prompting for setup", async ({ page, request }) => {
+  await request.post("/api/profile", {data: {profile: {onboardingCompleted: false, focusTopics: []}}});
+  await request.post("/api/workspace", {data: {sessions: [], drafts: [], draftsByTrack: {}, composerDraft: "", selectedModels: {}}});
+  await page.route("**/api/knowledge-graph", route => route.fulfill({ json: { graph: {version: 1, nodes: [], edges: []} } }));
+  await page.goto("/");
+  await expectComposer(page);
+  const examples = page.getByRole("region", {name: "Example prompts"});
+  await expect(examples.getByRole("button")).toHaveCount(3);
+  await expect(page.getByRole("button", {name: "Choose model, currently Auto"})).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Study packs"})).toBeHidden();
+  await expect(page.getByText("Link a project folder")).toBeHidden();
+  const prompt = page.getByLabel("Study prompt");
+  await prompt.fill("Protect this thought");
+  await examples.getByText("Learn calculus from first principles").click();
+  await expect(prompt).toHaveValue(/calculus/);
+  await expect(prompt).toBeFocused();
+  await expect(page.getByLabel(/Study mode:.*plan/)).toBeVisible();
+  await expect(page.getByRole("button", {name: /Unsaved draft.*Protect this thought/})).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await page.getByText("Try an offline exercise").click();
+  await expect(page.getByRole("dialog")).toContainText("Will the lookup find B?");
+  await page.keyboard.press("Escape");
+  await expect(prompt).toHaveValue(/calculus/);
+  await page.reload();
+  await expectComposer(page);
+});
+
+test("focus topics and project linking stay available outside the launch content", async ({ page, request }) => {
+  await request.post("/api/profile", {data: {profile: {focusTopics: ["Ocean currents"], defaultMode: "quiz"}}});
+  await page.goto("/");
+  await expectComposer(page);
+  const sidebar = page.locator("aside");
+  await sidebar.getByText("Focus topics").click();
+  await sidebar.getByRole("button", {name: "Ocean currents"}).click();
+  await expect(page.getByLabel("Study prompt")).toHaveValue("Ocean currents");
+  await expect(page.getByLabel(/Study mode:.*quiz/)).toBeVisible();
+  await page.getByRole("button", {name:"Attachments and projects"}).click();
+  await page.getByRole("menuitem", {name: "Link a project folder"}).click();
+  await expect(page.getByRole("dialog", {name:"Add project"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Study prompt")).toHaveValue("Ocean currents");
+});
+
+test("first run onboarding can be skipped across reloads", async ({page,request}) => {
   await request.post("/api/profile", {data:{profile:{onboardingCompleted:false}}});
   await page.goto("/");
-  await expect(page.getByRole("heading",{name:"Will the lookup find B?"})).toBeVisible();
-  await expect(page.getByRole("checkbox", {name:/Share app analytics/})).not.toBeChecked();
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Take a tour" }).click();
+  await expect(page.getByRole("heading", { name: "How do you want to study?" })).toBeVisible();
   const saved = page.waitForResponse(r => r.url().endsWith("/api/profile") && r.request().method() === "POST");
-  await page.getByRole("button",{name:"Skip exercise"}).click();
+  await page.getByRole("button",{name:"Set up later"}).click();
   await saved;
   await page.reload();
   await expectComposer(page);
@@ -41,7 +86,7 @@ test("first launch: composer, streaming replay turn, and track creation", async 
   await page.goto("/");
   await expectComposer(page);
 
-  await expect(page.getByRole("heading", { name: /I want to/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What do you want to learn?" })).toBeVisible();
 
   await sendPrompt(page, "Explain closures in JavaScript");
 
@@ -352,37 +397,6 @@ test("replay adapters preserve a track across Claude Code and Codex handoffs", a
   await expect(page.getByText(/Continue with scope examples/).first()).toBeVisible();
 });
 
-test("offline exercise waits for a prediction and revision, then checks transfer", async ({ page }) => {
-  await page.route("**/api/acp/status*", route => route.fulfill({ json: {
-    agents: [{ id: "api", installed: true, version: "custom" }], cwd: "/server",
-  }}));
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/");
-  await expectComposer(page);
-  await expect(page.getByText(/OpenCode is not installed/i)).toBeVisible();
-  await page.getByLabel("Study prompt").fill("Graph traversal");
-  const exercise = page.getByRole("button", { name: "Try an offline exercise" });
-  await expect(exercise).toBeInViewport();
-  await page.context().setOffline(true);
-  await exercise.click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Will the lookup find B?");
-  await expect(dialog).not.toContainText("The search stops too soon");
-  await dialog.getByText("It finds B in slot 3").click();
-  await expect(dialog).toContainText("The search stops too soon");
-  const next = dialog.getByRole("button", { name: "Try another case" });
-  await expect(next).toBeDisabled();
-  await dialog.getByRole("textbox").fill("A gap stops the search. Mark it deleted.");
-  await next.click();
-  await dialog.getByText(/Skip the deleted slot/).click();
-  await expect(dialog).toContainText("You expected B to be found");
-  await expect(dialog).toContainText("You kept searching");
-  await expect(dialog).toContainText("A gap stops the search");
-  await dialog.getByText("Back to studying").click();
-  await expect(page.getByLabel("Study prompt")).toHaveValue("Graph traversal");
-  await page.context().setOffline(false);
-});
-
 test("tour is optional and restores the topic even if the last track was deleted", async ({ page, request }) => {
   expect((await request.post("/api/workspace", {
     data: { sessions: [], activeSessionId: "deleted-track", composerDraft: "" },
@@ -393,15 +407,37 @@ test("tour is optional and restores the topic even if the last track was deleted
   await topic.fill("Tree rotations");
   const tour = page.getByRole("button", { name: "Take a tour" });
   await tour.click();
-  await expect(page.getByRole("dialog").locator("dt")).toHaveCount(6);
-  await page.getByText("Back to studying").click();
+  await expect(page.getByRole("dialog").locator("button[aria-pressed]")).toHaveCount(6);
+  await page.getByText("Set up later").click();
   await expect(topic).toHaveValue("Tree rotations");
   await expect.poll(async () => (await (await page.request.get("/api/workspace")).json()).workspace.composerDraft).toBe("Tree rotations");
   await page.reload();
   await expectComposer(page);
   await expect(topic).toHaveValue("Tree rotations");
   await tour.click();
-  await expect(page.getByRole("dialog")).toContainText("How to study in Mellon");
+  await expect(page.getByRole("dialog")).toContainText("How do you want to study?");
+});
+
+test("Agents settings copies the Codex install command for the host", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route("**/api/acp/status*", async (route) => {
+    const response = await route.fetch();
+    const data: { agents: { id: string; installed: boolean }[] } = await response.json();
+    await route.fulfill({ response, json: {
+      ...data,
+      agents: data.agents.map((agent) => agent.id === "codex" ? { ...agent, installed: false } : agent),
+    } });
+  });
+  await page.goto("/");
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: /^Agents\b/ }).click();
+  const command = process.platform === "linux"
+    ? 'npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp'
+    : "npm install --global @agentclientprotocol/codex-acp";
+  const row = page.getByText(command, { exact: true }).locator("..");
+  await row.getByRole("button", { name: "Copy install command" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
 });
 
 test("failed sign-in keeps a topic through model selection and retry", async ({ page }) => {
@@ -470,20 +506,47 @@ test("study actions and keyboard shortcuts keep the same topic", async ({ page }
   await expect(topic).toHaveValue("Ocean tides");
 });
 
-test("narrow first run can predict and retry without a provider", async ({request,page})=>{
-  await request.post("/api/profile",{data:{profile:{onboardingCompleted:false}}});
-  await page.setViewportSize({width:375,height:740});
-  await page.emulateMedia({reducedMotion:"reduce"});
+test("onboarding fits a narrow window", async ({ request, page }) => {
+  await request.post("/api/profile", { data: { profile: { onboardingCompleted: false } } });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const dialog=page.getByRole("dialog");
-  await expect(dialog.getByText("Will the lookup find B?")).toBeVisible();
-  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
-  await dialog.getByText("It finds B in slot 3").click();
-  await expect(dialog.getByText("Try another case")).toBeDisabled();
-  await dialog.getByRole("textbox").fill("Mark deletions to continue the search");
-  await dialog.getByText("Try another case").click();
-  await dialog.getByText("Skip the deleted slot and check slot 4").click();
-  await expect(dialog.getByText(/You kept searching/)).toBeVisible();
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Take a tour" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "How do you want to study?" })).toBeVisible();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await dialog.getByRole("button", { name: "Set up later" }).click();
+  await expectComposer(page);
+});
+
+test("the reminder time picker preserves arbitrary minutes and converts noon correctly", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("mellon:review-time")) {
+      localStorage.setItem("mellon:review-time", "00:37");
+    }
+    Object.defineProperty(window, "Notification", {
+      value: class {
+        static permission = "granted";
+        static async requestPermission() { return "granted"; }
+      },
+    });
+  });
+  await page.route("**/api/review/triage*", route => route.fulfill({
+    json: { totalConcepts: 0, triage: { totalDue: 0, targets: [], frontier: [] } },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Tools & Info" }).click();
+  const time = page.getByLabel("Daily reminder time");
+  await expect(time).toHaveValue("12:37 AM");
+  await time.fill("17:08");
+  await time.press("Tab");
+  await expect(time).toHaveValue("5:08 PM");
+  await time.fill("12:42 pm");
+  await time.press("Enter");
+  await expect(time).toHaveValue("12:42 PM");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("mellon:review-time"))).toBe("12:42");
 });
 
 test("a daily browser reminder opens Micro-Drill once across reloads",async ({page})=>{
@@ -592,4 +655,61 @@ test("a busy reminder lock queues the next tab instead of skipping it", async ({
   await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).pending?.some(lock => lock.name === "mellon-review"))).toBe(true);
   await other.evaluate(() => window.dispatchEvent(new Event("release-lock")));
   await expect.poll(() => page.evaluate(() => localStorage.getItem("reminder-message"))).toBe("2 concepts due");
+});
+
+test("first run saves study preferences and offers a workspace tour", async ({ page, request }) => {
+  await request.post("/api/profile", { data: { profile: { onboardingCompleted: false } } });
+  await page.goto("/");
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Take a tour" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("test what I remember", { exact: false }).click();
+  await page.keyboard.press("Control+Enter");
+  await dialog.getByRole("button", { name: /Codex/i }).click();
+  await dialog.getByText("Continue").click();
+  await dialog.getByText("Ocean", { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ocean");
+  await dialog.getByText("Continue").click();
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await dialog.getByText("Take tour").click();
+  const prompt = page.getByLabel("Study prompt");
+  await prompt.click();
+  await prompt.fill("Explain closures");
+  await expect(prompt).toBeFocused();
+  await expect(dialog).toContainText("Start with a question");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: /Choose model, currently/ }).click();
+  const search = page.getByPlaceholder("Search models");
+  await search.fill("sad");
+  await expect(dialog).toContainText("No models match");
+  await expect(search).toHaveCSS("outline-style", "none");
+  await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(dialog.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toContainText("Choose your agent and model");
+  await expect(prompt).toHaveValue("Explain closures");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByText("Finish").click();
+  await page.reload();
+  await expectComposer(page);
+  await expect(page.getByLabel(/Study mode:.*quiz/)).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ocean");
+});
+
+test("custom theme accepts typed hex and ignores invalid input", async ({ page }) => {
+  await page.goto("/");
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Custom", exact: true }).first().click();
+  const field = page.getByLabel("Accent hex");
+  await field.fill("#abcdef");
+  await expect(page.getByLabel("Accent color picker")).toHaveValue("#abcdef");
+  await field.fill("invalid");
+  await field.press("Tab");
+  await expect(field).toHaveValue("#abcdef");
+  await field.fill("123");
+  await field.press("Enter");
+  await expect(field).toHaveValue("#112233");
 });

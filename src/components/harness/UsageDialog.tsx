@@ -241,7 +241,7 @@ export function UsageDialog({
               aria-label="Filter by provider"
               value={providerFilter}
               onChange={(e) => setProviderFilter(e.target.value as "all" | AcpAgentId)}
-              className="rounded bg-transparent px-1 py-0.5 font-medium text-ink outline-none transition-colors hover:bg-panel-2"
+              className="rounded bg-transparent px-1 py-0.5 font-medium text-ink transition-colors hover:bg-panel-2"
             >
               <option value="all">All providers</option>
               {ACP_AGENT_IDS.map((id) => (

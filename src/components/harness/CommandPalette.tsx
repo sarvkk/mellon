@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import * as React from "react";
 import {
   ArrowRightLeft,
@@ -158,7 +159,7 @@ export function CommandPalette({
           turnId: t.id,
           trackTitle: s.title,
           prompt: t.prompt.slice(0, 120),
-          snippet: t.answerMarkdown.replace(/\s+/g, " ").slice(0, 160),
+          snippet: visibleAnswerMarkdown(t.answerMarkdown).trim().replace(/\s+/g, " ").slice(0, 160),
         });
       }
     }

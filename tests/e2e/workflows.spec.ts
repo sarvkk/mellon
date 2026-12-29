@@ -506,7 +506,15 @@ test("narrow packs separate authoring, restore edits and run a starter without a
   await dialog.getByRole("button",{name:"Open live lab"}).click();
   await dialog.getByRole("button",{name:/Run tests/}).click();
   await expect(dialog.getByText("1 of 3 tests passed")).toBeVisible();
-  await dialog.getByLabel("Crucible implementation editor").fill("function total(prices) { return prices.reduce((sum, price) => sum + price, 0); }");
+  const editor = page.getByLabel("Crucible implementation editor");
+  const editorFrame = dialog.locator("div.resize-y").filter({ has: editor });
+  await expect(editorFrame).toBeVisible();
+  const borderBeforeFocus = await editorFrame.evaluate((el) => getComputedStyle(el).borderTopColor);
+  await editor.focus();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveCSS("outline-style", "none");
+  await expect(editorFrame).not.toHaveCSS("border-top-color", borderBeforeFocus);
+  await editor.fill("function total(prices) { return prices.reduce((sum, price) => sum + price, 0); }");
   await dialog.getByRole("button",{name:/Run tests/}).click();
   await expect(dialog.getByText("All tests passed")).toBeVisible();
 });
@@ -519,10 +527,11 @@ test("weekly review distinguishes attempts from self-ratings and resets counts o
       {turnId:"review-1", trackId:"t", timestamp:now, mode:"quiz", outcome:"transferred", note:"Self-rated example"},
     ]};
   await request.post("/api/knowledge-graph", {data:{graph:{version:1,updatedAt:now,nodes:[node],edges:[]}}});
+  await page.addInitScript(() => {
+    const day = Math.floor(Date.now() / 86_400_000);
+    localStorage.setItem("mellon-learning-counts:v1", JSON.stringify([{ day, attempts: 1 }]));
+  });
   await page.goto("/");
-  await page.getByRole("button",{name:/Try an offline exercise/i}).click();
-  await page.getByText("It finds B in slot 3").click();
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Alt+t");
   await page.getByRole("button",{name:/Study tools/i}).click();
   await page.getByRole("button",{name:"Weekly review"}).click();

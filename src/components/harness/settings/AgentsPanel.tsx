@@ -142,7 +142,7 @@ export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
           const needsAuth = probeErrorNeedsAuth(error);
           const models = liveModelsFor(id);
           const efforts = liveEffortsFor(id);
-          const commandToCopy = needsAuth ? base.loginHint : base.installHint;
+          const commandToCopy = needsAuth ? base.loginHint : status?.installHint ?? base.installHint;
           const isCopied = copiedCmd === commandToCopy;
           const isEditing = editingId === id;
           const isSaving = savingId === id;
@@ -220,7 +220,7 @@ export default function AgentsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                     {models.length > 0 ? (
                       <StyledSelect
                         ariaLabel={`${agent.shortLabel} model`}
-                        value={selectedModels[id] || models[0]?.value || ""}
+                        value={selectedModels[id] || ctx.currentModelFor(id) || models[0]?.value || ""}
                         options={models.map((m) => ({
                           value: m.value,
                           label: m.name || m.value,

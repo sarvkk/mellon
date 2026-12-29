@@ -5,8 +5,7 @@ import dynamic from "next/dynamic";
 import { Check, Copy, CornerDownRight, X } from "lucide-react";
 import { toast } from "sonner";
 import type { SourceLink } from "@/lib/acp/protocol";
-import { stripConceptsBlock } from "@/lib/knowledge-graph";
-import { stripAgentControlTags } from "@/lib/markdown-preprocess";
+import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 
 const MarkdownBody = dynamic(() => import("./MarkdownRenderer"), {
   ssr: false,
@@ -43,7 +42,7 @@ export const StreamingAnswer = React.memo(function StreamingAnswer({
   };
 
   const handleCopyAnswer = () => {
-    navigator.clipboard.writeText(stripAgentControlTags(stripConceptsBlock(markdown))).then(
+    navigator.clipboard.writeText(visibleAnswerMarkdown(markdown, isStreaming)).then(
       () => {
         setCopiedAnswer(true);
         toast.success("Lesson copied as Markdown.");

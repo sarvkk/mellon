@@ -5,10 +5,12 @@ import NumberFlow from "@number-flow/react";
 
 export function LoadingState({
   label = "Working",
+  waitingForText = false,
   elapsedSeconds,
   createdAt,
 }: {
   label?: string;
+  waitingForText?: boolean;
   elapsedSeconds: number;
   createdAt?: string;
 }) {
@@ -31,7 +33,7 @@ export function LoadingState({
 
   return (
     <span className="inline-flex shrink-0 items-center gap-2 text-xs text-dim">
-      <span>{label}</span>
+      <span>{waitingForText && liveElapsed >= 12 ? "Still waiting for first text" : label}</span>
       <span className="font-mono text-[11px] tabular-nums">
         <NumberFlow value={Number(liveElapsed.toFixed(1))} format={{ minimumFractionDigits: 1 }} />s
       </span>

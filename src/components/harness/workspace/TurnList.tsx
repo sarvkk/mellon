@@ -6,7 +6,7 @@ import { reviewQueue, nextReview } from "@/lib/knowledge-graph";
 import { toast } from "sonner";
 import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
-import { formatCost, formatTokens } from "@/lib/acp/usage-analytics";
+import { formatCost, turnUsageLabel } from "@/lib/acp/usage-analytics";
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
 import { ContextCards } from "@/components/beautiful-ui/ContextCards";
@@ -114,13 +114,14 @@ const TurnItem = React.memo(function TurnItem({
     turn.sessionMode !== "default" ? turn.sessionMode : null,
     turnModelLabel || null,
     turn.usage
-      ? `${formatTokens(turn.usage.totalTokens)} tok${
+      ? `${turnUsageLabel(turn.usage)}${
           turn.usage.costUsd > 0 ? ` · ${formatCost(turn.usage.costUsd)}` : ""
         }`
       : null,
     !turn.isStreaming && turn.elapsedSeconds > 0 && !hasActivity
       ? formatTurnDuration(turn.elapsedSeconds)
       : null,
+    !turn.isStreaming && turn.firstTextMs != null ? `first text ${formatTurnDuration(turn.firstTextMs / 1000)}` : null,
     timestamp?.short ?? null,
   ].filter(Boolean);
   const metaLine = metaParts.join(" · ");
@@ -158,7 +159,7 @@ const TurnItem = React.memo(function TurnItem({
             onClick={() => setPromptExpanded((expanded) => !expanded)}
             aria-controls={promptId}
             aria-expanded={promptExpanded}
-            className="mt-1 ml-auto flex items-center gap-1 rounded-md px-1 py-1 text-xs font-medium hover:bg-ink/10 focus-visible:ring-2 focus-visible:ring-brand"
+            className="mt-1 ml-auto flex items-center gap-1 rounded-md px-1 py-1 text-xs font-medium hover:bg-ink/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
           >
             {promptExpanded ? "Show less" : "Show full message"}
             {promptExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -214,7 +215,7 @@ const TurnItem = React.memo(function TurnItem({
               {metaLine && (
                 <span
                   title={metaTitle}
-                  className="min-w-0 truncate font-mono text-[11px] tabular-nums text-dim/85"
+                  className="min-w-0 whitespace-normal font-mono text-[11px] tabular-nums text-dim/85"
                 >
                   {metaLine}
                 </span>
@@ -265,7 +266,7 @@ const TurnItem = React.memo(function TurnItem({
                   {toolFailed && <span className="shrink-0 text-danger">Tool failed</span>}
                   {turn.taskPlan && <span className="shrink-0">Plan</span>}
                   {turn.isStreaming ?
-                    <LoadingState label="" elapsedSeconds={turn.elapsedSeconds} createdAt={turn.createdAt} /> :
+                    <LoadingState label="" waitingForText={!turn.answerMarkdown && !turnPermissions.length && !turn.toolCalls.length} elapsedSeconds={turn.elapsedSeconds} createdAt={turn.createdAt} /> :
                     <span className="shrink-0 tabular-nums">{formatTurnDuration(turn.elapsedSeconds)}</span>}
                 </span>
               </summary>

@@ -214,6 +214,7 @@ export function useSettingsSheetController({
     testingProvider,
     updateStatus,
     liveModelsFor,
+    currentModelFor: (id: AcpAgentId) => modelConfigFor(agentSessions[id])?.currentValue,
     liveEffortsFor,
     handleModelChange,
     handleEffortChange,

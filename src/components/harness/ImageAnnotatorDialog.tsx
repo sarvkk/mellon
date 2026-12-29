@@ -866,7 +866,7 @@ export function ImageAnnotatorDialog({
                 }
               }}
               placeholder="Optional question about your annotations…"
-              className="h-8 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-xs text-white outline-none placeholder:text-white/40"
+              className="h-8 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-xs text-white placeholder:text-white/40"
             />
 
             <button

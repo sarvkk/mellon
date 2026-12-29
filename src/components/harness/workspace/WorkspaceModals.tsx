@@ -1,6 +1,7 @@
 "use client";
 
-import { OfflineExercise } from "./OfflineExercise";
+import { WorkspaceTour } from "./WorkspaceTour";
+import { analyticsNoticeKey } from "../AnalyticsConsent";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import { mergeConceptsIntoGraph } from "@/lib/knowledge-graph";
@@ -195,13 +196,16 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         )
       : [];
 
-  const [skipped, setSkipped] = React.useState(false);
+  const [tour, setTour] = React.useState(false);
+  const complete = (defaultMode = learnerProfile.defaultMode) => {
+    setOnboardingOpen(false);
+    if (!learnerProfile.onboardingCompleted || defaultMode !== learnerProfile.defaultMode) {
+      handleLearnerProfileChange({ ...learnerProfile, defaultMode, onboardingCompleted: true });
+    }
+  };
   return (
     <>
-      {ctx.firstRun && !skipped && <OfflineExercise firstRun onClose={() => {
-        setSkipped(true);
-        handleLearnerProfileChange({...learnerProfile, onboardingCompleted:true});
-      }} />}
+      {tour && <WorkspaceTour paused={ctx.modelPickerOpen} onClose={() => setTour(false)} />}
       {cmdOpen && (
         <CommandPalette
           open={cmdOpen}
@@ -267,13 +271,21 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
 
       {onboardingOpen && (
         <OnboardingModal
-          open={onboardingOpen}
-          onOpenChange={setOnboardingOpen}
-          onComplete={() => {
-            if (!learnerProfile.onboardingCompleted) {
-              handleLearnerProfileChange({ ...learnerProfile, onboardingCompleted: true });
+          defaultMode={learnerProfile.defaultMode}
+          agentId={agentId}
+          statuses={agentStatuses}
+          statusKnown={ctx.statusKnown}
+          onFinish={(showTour, mode, agent) => {
+            if (mode) {
+              try { localStorage.setItem(analyticsNoticeKey, "seen"); } catch { /* Storage unavailable */ }
+              setLearningMode(mode);
             }
-            setOnboardingOpen(false);
+            if (agent) {
+              try { localStorage.setItem("mellon:default-agent", agent); } catch { /* Session only */ }
+              if (agent !== agentId) handleAgentChange(agent);
+            }
+            complete(mode);
+            setTour(showTour);
           }}
         />
       )}

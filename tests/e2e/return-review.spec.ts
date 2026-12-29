@@ -2,6 +2,34 @@ import { expect, test } from "@playwright/test";
 
 const old = new Date(Date.now() - 15 * 86400000).toISOString();
 
+test("the continuation highlights the question and formats inline code", async ({ page, request }) => {
+  expect((await request.post("/api/profile", {
+    data: { profile: { onboardingCompleted: true } },
+  })).ok()).toBeTruthy();
+  const id = "token-generation";
+  expect((await request.post("/api/workspace", { data: {
+    sessions: [{ id, title: "Token generation", updatedAt: old, agentId: "opencode" }],
+    activeSessionId: id,
+    turnsByTrack: { [id]: [{
+      id: "token-question", role: "assistant", agentId: "opencode",
+      sessionMode: "default", learningMode: "explain", prompt: "Explain generation",
+      answerMarkdown: 'Question: Why must the model choose `"on"` before continuing?',
+      createdAt: old, elapsedSeconds: 1, isStreaming: false,
+      thinkingSteps: [], toolCalls: [], rawWireEvents: [], sources: [],
+      followUps: [], contextChunks: [],
+    }] },
+  } })).ok()).toBeTruthy();
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Continue studying" });
+  const button = card.getByRole("button", { name: /Answer question.*Token generation/ });
+  await expect(button).toContainText('Why must the model choose "on" before continuing?');
+  await expect(button).not.toContainText("Question:");
+  await expect(button.locator("code")).toHaveText('"on"');
+  const idleBackground = await button.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await button.hover();
+  await expect(button).not.toHaveCSS("background-color", idleBackground);
+});
+
 test("return to the open question without losing either draft", async ({page, request}) => {
   const sessions = ["Archived", "Snoozed", "Causality", "Complete"].map((title, i) => ({
     title, id: "return-" + i, updatedAt: old, agentId: "opencode", archived: i === 0,
@@ -21,14 +49,15 @@ test("return to the open question without losing either draft", async ({page, re
   }})).ok()).toBeTruthy();
   await page.goto("/");
   const card = page.getByRole("region", {name:"Continue studying"});
-  await expect(card).toContainText("What changes after an intervention?");
+  await expect(card).toContainText("Causality");
+  await expect(card).not.toContainText("What changes after an intervention?");
   await page.setViewportSize({width:390,height:800});
   await page.keyboard.press("Alt+t");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.setViewportSize({width:1280,height:800});
   const prompt = page.getByLabel("Study prompt");
   await prompt.fill("Another idea");
-  await card.getByRole("button", {name:/Finish draft.*Causality/}).click();
+  await card.getByRole("button", {name:/Continue studying.*Causality/}).click();
   await expect(prompt).toHaveValue("Intervene on the cause");
   await expect(page.getByRole("article")).toContainText("What changes after an intervention?");
   await expect(page.getByRole("button", {name:/Unsaved draft.*Another idea/})).toBeVisible();
@@ -64,6 +93,7 @@ test("scoped review pauses across reload and grades update the workspace, queue 
   await page.goto("/");
   const banner = page.getByRole("region",{name:"Due recall review"});
   await expect(banner).toContainText("2 due, 2 questions");
+  await expect(page.getByRole("button", {name: /^Study tools$/i})).toBeVisible();
   await banner.getByRole("button").click();
   const dialog = page.getByRole("dialog");
   const attempt = page.getByLabel("Recall attempt from memory");
