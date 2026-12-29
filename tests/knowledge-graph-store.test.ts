@@ -13,6 +13,7 @@ import {
   type KnowledgeGraphData,
 } from "@/lib/knowledge-graph";
 import {
+  gradeConceptInStore,
   loadKnowledgeGraphFromStore,
   loadStudyGraph,
   saveKnowledgeGraphToStore,
@@ -636,5 +637,144 @@ test("study graph filters out tracks without outcomes in SQL while keeping conte
     for (const trackId of emptyTrackIds) {
       assert.equal(recovered.nodes[0].evidence.find((ev) => ev.trackId === trackId)?.outcome, undefined);
     }
+  });
+});
+
+test("gradeConceptInStore runs 1 transaction with 0 JSON reads when warm, enforces projectId, grades legacy synonyms, and refreshes cache", async (t) => {
+  await withTempEnv(async (tmp) => {
+    const t0 = "2026-01-01T00:00:00.000Z";
+    const jsonPath = path.join(tmp, "knowledge-graph.json");
+    const saved = await saveKnowledgeGraphToStore(
+      {
+        version: 1,
+        updatedAt: t0,
+        nodes: [makeNode("target", t0, { projectIds: ["proj-a"] })],
+        edges: [],
+      },
+      { replace: true },
+    );
+
+    const db = await getLocalDatabase();
+    let topLevelTx = 0;
+    const origTx = db.transaction.bind(db);
+    t.mock.method(db, "transaction", <T>(fn: () => T): T => {
+      if (!db.inTransaction) topLevelTx += 1;
+      return origTx(fn);
+    });
+    const readFileSyncMock = t.mock.method(fs, "readFileSync");
+    const readFileAsyncMock = t.mock.method(fs.promises, "readFile");
+    const countJsonReads = () =>
+      [...readFileSyncMock.mock.calls, ...readFileAsyncMock.mock.calls].filter(
+        ({ arguments: [p] }) => {
+          const file = String(p);
+          return file === jsonPath || file === `${jsonPath}.bak`;
+        },
+      ).length;
+
+    // Cross-project grade is rejected without mutating DB or JSON.
+    const rejected = await gradeConceptInStore({
+      conceptId: "target",
+      rating: 4,
+      projectId: "proj-b",
+    });
+    assert.equal(rejected.updatedNode, null);
+    assert.equal(countJsonReads(), 0);
+    assert.equal(JSON.parse(fs.readFileSync(jsonPath, "utf8")).revision, saved.revision);
+
+    // Warm grade runs 1 top-level transaction, 0 JSON reads, and forwards all fields.
+    topLevelTx = 0;
+    readFileSyncMock.mock.resetCalls();
+    readFileAsyncMock.mock.resetCalls();
+    const graded = await gradeConceptInStore({
+      conceptId: "target",
+      rating: 4,
+      verifiedTransfer: true,
+      projectId: "proj-a",
+      note: "Verified transfer check",
+      confidence: 4,
+    });
+    assert.equal(topLevelTx, 1);
+    assert.equal(countJsonReads(), 0);
+    assert.ok(graded.updatedNode);
+    assert.equal(graded.updatedNode.mastery, "mastered");
+    assert.equal(graded.updatedNode.fsrs?.reps, 1);
+    assert.equal(graded.updatedNode.evidence.at(-1)?.note, "Verified transfer check");
+    assert.equal(graded.updatedNode.evidence.at(-1)?.confidence, 4);
+    assert.equal(graded.updatedNode.evidence.at(-1)?.outcome, "transferred");
+    assert.equal(JSON.parse(fs.readFileSync(jsonPath, "utf8")).revision, graded.graph.revision);
+
+    // graphCache is refreshed immediately after warm grade.
+    const allMock = t.mock.method(db, "all");
+    readFileSyncMock.mock.resetCalls();
+    readFileAsyncMock.mock.resetCalls();
+    const cached = await loadKnowledgeGraphFromStore();
+    assert.equal(cached.revision, graded.graph.revision);
+    assert.equal(cached.nodes[0].fsrs?.reps, 1);
+    assert.equal(
+      allMock.mock.calls.filter(({ arguments: [sql] }) =>
+        /\bFROM (knowledge_concepts|knowledge_edges)\b/.test(sql),
+      ).length,
+      0,
+    );
+    assert.equal(countJsonReads(), 0);
+    allMock.mock.restore();
+
+    // Cold grade (invalidated JSON mtime) still runs 1 top-level transaction and 1 JSON read.
+    topLevelTx = 0;
+    readFileSyncMock.mock.resetCalls();
+    readFileAsyncMock.mock.resetCalls();
+    const st = fs.statSync(jsonPath);
+    const bumped = new Date(st.mtimeMs + 1000);
+    fs.utimesSync(jsonPath, bumped, bumped);
+    const coldGraded = await gradeConceptInStore({
+      conceptId: "target",
+      rating: 3,
+      projectId: "proj-a",
+    });
+    assert.equal(topLevelTx, 1);
+    assert.equal(countJsonReads(), 1);
+    assert.equal(coldGraded.updatedNode?.fsrs?.reps, 2);
+
+    // Legacy synonym ID ("key-value-cache") still grades before post-grade consolidation.
+    const synonymNode = makeNode("key-value-cache", t0, {
+      label: "Key-Value Cache",
+      projectIds: ["proj-a"],
+      fsrs: {
+        ...createInitialFsrsState(Date.parse(t0)),
+        state: "review",
+        reps: 5,
+        stability: 12,
+      },
+    });
+    db.run(
+      `INSERT INTO knowledge_concepts
+        (id, label, summary, mastery, stability, difficulty, reps, lapses, due_at, updated_at, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        synonymNode.id,
+        synonymNode.label,
+        synonymNode.summary,
+        synonymNode.mastery,
+        synonymNode.fsrs!.stability,
+        synonymNode.fsrs!.difficulty,
+        synonymNode.fsrs!.reps,
+        synonymNode.fsrs!.lapses,
+        synonymNode.fsrs!.dueAt,
+        synonymNode.updatedAt,
+        JSON.stringify(synonymNode),
+      ],
+    );
+    topLevelTx = 0;
+    const synonymGraded = await gradeConceptInStore({
+      conceptId: "key-value-cache",
+      rating: 4,
+      projectId: "proj-a",
+    });
+    assert.equal(topLevelTx, 1);
+    assert.ok(synonymGraded.updatedNode);
+    assert.equal(synonymGraded.updatedNode.fsrs?.reps, 6);
+    assert.equal(synonymGraded.graph.nodes.some((n) => n.id === "key-value-cache"), false);
+    assert.equal(synonymGraded.graph.nodes.find((n) => n.id === "kv-cache")?.fsrs?.reps, 6);
+    assert.equal(db.get("SELECT id FROM knowledge_concepts WHERE id = 'key-value-cache'"), null);
   });
 });

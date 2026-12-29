@@ -575,6 +575,20 @@ async function persistJsonAndRefreshCache(
   }
 }
 
+function getFreshGraphCache(
+  db: LocalDb,
+  jsonPath: string,
+  bakPath: string,
+): GraphCacheEntry | null {
+  const cached = graphCache.get(db);
+  if (!cached || cached.jsonPath !== jsonPath) return null;
+  if (cached.dataVersion !== readDataVersion(db)) return null;
+  if (cached.revision !== readRevisionFromDb(db)) return null;
+  if (!sameStat(cached.jsonStat, statSignature(jsonPath))) return null;
+  if (!sameStat(cached.bakStat, statSignature(bakPath))) return null;
+  return cached;
+}
+
 /**
  * Loads the authoritative knowledge graph from SQLite, lazily importing legacy
  * `~/.mellon/knowledge-graph.json` when SQLite has no graph yet (or when the
@@ -585,20 +599,9 @@ export async function loadKnowledgeGraphFromStore(): Promise<KnowledgeGraphData>
   const db = await getLocalDatabase();
   const jsonPath = graphJsonPath();
   const bakPath = `${jsonPath}.bak`;
-  const dataVersion = readDataVersion(db);
-  const revision = readRevisionFromDb(db);
-  const jsonStat = statSignature(jsonPath);
-  const bakStat = statSignature(bakPath);
 
-  const cached = graphCache.get(db);
-  if (
-    cached &&
-    cached.jsonPath === jsonPath &&
-    cached.dataVersion === dataVersion &&
-    cached.revision === revision &&
-    sameStat(cached.jsonStat, jsonStat) &&
-    sameStat(cached.bakStat, bakStat)
-  ) {
+  const cached = getFreshGraphCache(db, jsonPath, bakPath);
+  if (cached) {
     return cloneGraph(cached.graph);
   }
 
@@ -773,13 +776,42 @@ export async function gradeConceptInStore(input: {
   knockedOutIds: string[];
   propagatedIds: string[];
 }> {
-  const current = await loadKnowledgeGraphFromStore();
-  const result = gradeConceptInGraph(current, input);
-  if (!result.updatedNode) return result;
-  const saved = await saveKnowledgeGraphToStore(result.graph);
+  ensureStartupMaintenance();
+  const nowMs = Date.now();
+  const db = await getLocalDatabase();
+  const jsonPath = graphJsonPath();
+  const jsonGraph = getFreshGraphCache(db, jsonPath, `${jsonPath}.bak`)
+    ? null
+    : await loadJsonGraph(jsonPath);
+
+  const outcome = db.transaction(() => {
+    const snapshot = readGraphSnapshotFromDb(db);
+    const { graph: current } = resolveGraphWithJson(snapshot.graph, jsonGraph, nowMs);
+    const graded = gradeConceptInGraph(current, {
+      conceptId: input.conceptId,
+      rating: input.rating,
+      verifiedTransfer: input.verifiedTransfer,
+      projectId: input.projectId,
+      nowMs,
+      note: input.note,
+      confidence: input.confidence,
+    });
+    if (!graded.updatedNode) {
+      return { graded, normalized: null as KnowledgeGraphData | null };
+    }
+
+    // Consolidate after grading so legacy synonym IDs (e.g. "key-value-cache") still grade.
+    const consolidated = consolidateConcepts(graded.graph);
+    const normalized = normalizeForStore(consolidated, nowMs, current.tombstones);
+    writeGraphToDb(db, normalized, nowMs, snapshot);
+    return { graded, normalized };
+  });
+
+  if (!outcome.normalized) return outcome.graded;
+  await persistJsonAndRefreshCache(db, jsonPath, outcome.normalized);
   return {
-    ...result,
-    graph: saved,
+    ...outcome.graded,
+    graph: outcome.normalized,
   };
 }
 
