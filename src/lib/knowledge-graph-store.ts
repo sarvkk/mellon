@@ -1,4 +1,4 @@
-import { recoverAssessments } from "./recover-assessments";
+import { recoverAssessments, unassessedEvidenceDigest } from "./recover-assessments";
 import type { HarnessTurn, LearningMode } from "./acp/protocol";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -12,6 +12,7 @@ import {
   getNodePrimaryPrompt,
   gradeConceptInGraph,
   mergeConceptsIntoGraph,
+  needsConceptConsolidation,
   reconcileKnowledgeGraphs,
   type ConceptEdge,
   type ConceptNode,
@@ -86,6 +87,7 @@ interface StudyGraphCacheEntry {
   dataVersion: number | null;
   turnsWriteEpoch: number;
   graphRevision: string;
+  unassessedDigest: string | undefined;
 }
 
 const graphCache = new WeakMap<LocalDb, GraphCacheEntry>();
@@ -827,17 +829,30 @@ export async function loadStudyGraph() {
   const graphRevision = graph.revision;
   const canCache = !db.inTransaction && (db.kind === "sql.js" || startVersion !== null);
 
+  let unassessedDigest: string | undefined;
   if (canCache && graphRevision !== undefined) {
     const cached = studyGraphCache.get(db);
-    if (
-      cached &&
-      cached.dataVersion === startVersion &&
-      cached.turnsWriteEpoch === startEpoch &&
-      cached.graphRevision === graphRevision &&
-      readDataVersion(db) === startVersion &&
-      db.turnsWriteEpoch === startEpoch
-    ) {
-      return graph;
+    if (cached?.dataVersion === startVersion && cached.turnsWriteEpoch === startEpoch) {
+      if (
+        cached.graphRevision === graphRevision &&
+        readDataVersion(db) === startVersion &&
+        db.turnsWriteEpoch === startEpoch
+      ) {
+        return graph;
+      }
+
+      if (cached.graphRevision !== graphRevision && cached.unassessedDigest !== undefined) {
+        unassessedDigest = unassessedEvidenceDigest(graph);
+        if (
+          unassessedDigest === cached.unassessedDigest &&
+          !needsConceptConsolidation(graph) &&
+          readDataVersion(db) === startVersion &&
+          db.turnsWriteEpoch === startEpoch
+        ) {
+          studyGraphCache.set(db, { ...cached, graphRevision });
+          return graph;
+        }
+      }
     }
   }
 
@@ -910,6 +925,7 @@ export async function loadStudyGraph() {
         dataVersion: startVersion,
         turnsWriteEpoch: startEpoch,
         graphRevision,
+        unassessedDigest: unassessedDigest ?? unassessedEvidenceDigest(graph),
       });
     }
     return graph;

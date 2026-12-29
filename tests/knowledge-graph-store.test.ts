@@ -355,6 +355,125 @@ test("studyGraphCache stays warm across non-turns writes and invalidates on turn
   });
 });
 
+test("study graph skips turn scans after an unrelated grade and returns the new revision", async (t) => {
+  await withTempEnv(async () => {
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const pending = makeNode("wal", timestamp, {
+      evidence: [{ trackId: "track-1", turnId: "turn-1", mode: "explain", timestamp }],
+    });
+    const reviewed = makeNode("mvcc", timestamp);
+    const original = await saveKnowledgeGraphToStore({
+      ...EMPTY_KNOWLEDGE_GRAPH,
+      nodes: [pending, reviewed],
+    });
+    const db = await getLocalDatabase();
+    db.run(
+      "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+      ["track-1", "turn-1", 0, JSON.stringify(makeTurn({ id: "turn-1", isStreaming: false }))],
+    );
+    const reads = t.mock.method(db, "all");
+    const countTurnReads = () =>
+      reads.mock.calls.filter(({ arguments: [sql] }) => /\bFROM turns\b/.test(sql)).length;
+
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+    const graded = await gradeConceptInStore({ conceptId: reviewed.id, rating: 3 });
+    assert.notEqual(graded.graph.revision, original.revision);
+    assert.equal(graded.updatedNode?.fsrs?.reps, 1);
+
+    reads.mock.resetCalls();
+    assert.deepEqual(await loadStudyGraph(), graded.graph);
+    assert.deepEqual(await loadStudyGraph(), graded.graph);
+    assert.equal(countTurnReads(), 0);
+  });
+});
+
+test("study graph rechecks recovery when pending evidence inputs change", async (t) => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const note = "Missed crash-recovery replay step";
+  const evidence: ConceptEvidence = { trackId: "track-1", turnId: "attempt", mode: "quiz", timestamp };
+  const pending = makeNode("wal", timestamp, { label: "WAL", evidence: [evidence] });
+  const cases = [
+    { input: "label", before: { ...pending, label: "MVCC" } },
+    { input: "track ID", before: { ...pending, evidence: [{ ...evidence, trackId: "other-track" }] } },
+    { input: "turn ID", before: { ...pending, evidence: [{ ...evidence, turnId: "other-turn" }] } },
+    { input: "existing note", before: { ...pending, evidence: [{ ...evidence, note }] } },
+    { input: "assessed status", before: { ...pending, evidence: [{ ...evidence, outcome: "recalled" }] } },
+    {
+      input: "mode",
+      before: { ...pending, evidence: [{ ...evidence, mode: "explain", note }] },
+      after: { ...pending, evidence: [{ ...evidence, note }] },
+    },
+  ] satisfies Array<{ input: string; before: ConceptNode; after?: ConceptNode }>;
+
+  for (const { input, before, after = pending } of cases) {
+    await t.test(input, async (caseTest) => {
+      await withTempEnv(async () => {
+        const original = await saveKnowledgeGraphToStore({
+          ...EMPTY_KNOWLEDGE_GRAPH,
+          nodes: [before],
+        });
+        const db = await getLocalDatabase();
+        const attempt = makeTurn({
+          id: "attempt",
+          isStreaming: false,
+          prompt: "My answer is that WAL writes data pages first.",
+          answerMarkdown: `<mellon-concepts>${JSON.stringify({
+            concepts: [{ label: "WAL", outcome: "gap", evidence: note }],
+          })}</mellon-concepts>`,
+        });
+        db.run(
+          "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+          ["track-1", attempt.id, 0, JSON.stringify(attempt)],
+        );
+        assert.equal((await loadStudyGraph()).revision, original.revision);
+        await saveKnowledgeGraphToStore({ ...original, nodes: [after] }, { replace: true });
+
+        const reads = caseTest.mock.method(db, "all");
+        const loaded = await loadStudyGraph();
+        assert.equal(
+          reads.mock.calls.filter(({ arguments: [sql] }) => /\bFROM turns\b/.test(sql)).length,
+          1,
+        );
+        assert.deepEqual(loaded.nodes[0].evidence, after.evidence[0].note === note
+          ? after.evidence
+          : [{ ...evidence, outcome: "gap", note }]);
+      });
+    });
+  }
+});
+
+test("study graph consolidates legacy synonym IDs even when pending evidence is unchanged", async () => {
+  await withTempEnv(async () => {
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const pending = makeNode("wal", timestamp, {
+      evidence: [{ trackId: "track-1", turnId: "turn-1", mode: "explain", timestamp }],
+    });
+    const original = await saveKnowledgeGraphToStore({
+      ...EMPTY_KNOWLEDGE_GRAPH,
+      nodes: [pending, makeNode("kv-cache", timestamp)],
+    });
+    assert.equal((await loadStudyGraph()).revision, original.revision);
+
+    // Seed a legacy SQLite snapshot. The public save path consolidates IDs before writing.
+    const db = await getLocalDatabase();
+    const legacy = makeNode("key-value-cache", timestamp);
+    db.transaction(() => {
+      db.run("UPDATE knowledge_concepts SET data = ? WHERE id = ?", [
+        JSON.stringify(legacy), "kv-cache",
+      ]);
+      db.run("UPDATE app_state SET value = ? WHERE key = 'knowledge_graph_revision'", [
+        JSON.stringify("legacy-revision"),
+      ]);
+    });
+    assert.ok((await loadKnowledgeGraphFromStore()).nodes.some((node) => node.id === legacy.id));
+
+    const loaded = await loadStudyGraph();
+    assert.notEqual(loaded.revision, "legacy-revision");
+    assert.deepEqual(loaded.nodes.map((node) => node.id).sort(), ["kv-cache", "wal"]);
+  });
+});
+
 function makeNode(id: string, tsIso: string, overrides?: Partial<ConceptNode>): ConceptNode {
   const tsMs = Date.parse(tsIso);
   return {

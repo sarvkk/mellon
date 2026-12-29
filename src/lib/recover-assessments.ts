@@ -9,6 +9,29 @@ import {
 } from "./knowledge-graph";
 import { assessConcept } from "./tutor-assessment";
 
+// With the same turn rows, these fields decide whether recovery makes any repair.
+// Mastery, manual overrides, and assessed evidence only affect an actual repair.
+export function unassessedEvidenceDigest(graph: KnowledgeGraphData): string | undefined {
+  const entries: Array<[label: string, trackId: string, turnId: string, mode: string, note?: string]> = [];
+  for (const node of graph.nodes) {
+    if (!Array.isArray(node.evidence)) return;
+    for (const ev of node.evidence) {
+      if (!ev) return;
+      if (ev.outcome) continue;
+      if (
+        typeof node.label !== "string" ||
+        typeof ev.trackId !== "string" ||
+        typeof ev.turnId !== "string" ||
+        typeof ev.mode !== "string" ||
+        (ev.note !== undefined && typeof ev.note !== "string")
+      ) return;
+      entries.push([node.label, ev.trackId, ev.turnId, ev.mode, ev.note]);
+    }
+  }
+  // Use exact serialized tuples so distinct recovery inputs cannot collide.
+  return JSON.stringify(entries);
+}
+
 // Repair existing evidence in place by identity. Never create nodes, restore deleted
 // work, or award historical mastery based on a model's retrospective assertion.
 export function recoverAssessments(
