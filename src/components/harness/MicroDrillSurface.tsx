@@ -92,7 +92,7 @@ function DrillEditor({
           className="inline-flex rounded-full border border-line bg-canvas p-0.5"
         >
           {(["code", "prose"] as const).map(value => (
-            <Toggle key={value} value={value} className="rounded-full px-2.5 py-0.5 font-medium transition-colors hover:text-ink data-pressed:bg-brand-soft data-pressed:text-brand">
+            <Toggle key={value} value={value} className="rounded-full px-2.5 py-0.5 font-medium transition-colors hover:text-ink data-pressed:bg-brand-soft data-pressed:text-ink">
               {value === "code" ? "Code" : "Prose"}
             </Toggle>
           ))}

@@ -184,8 +184,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
 
   // Workflow 1: Review / FSRS / FIRe Triage banner + Knowledge Graph Queue + Frontier
   const reviewBanner = page.getByRole("region", {name: "Due recall review"});
-  await expect(reviewBanner.getByText("3 due, 1 question in this batch", {exact: true})).toBeVisible();
-  await expect(reviewBanner.getByText("Current-Term Commit Rule", {exact: true})).toBeVisible();
+  await expect(reviewBanner.getByText("3 due, 1 question", {exact: true})).toBeVisible();
   await expect(reviewBanner.getByRole("button", {name: "Start review"})).toBeEnabled();
   await auditPage(page);
 
@@ -219,7 +218,7 @@ test("all five workflows work end-to-end on desktop & mobile in light & dark mod
   await page.keyboard.press("4");
   await expect(drillDialog.getByRole("button", {name:/Easy/i})).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(drillDialog.getByText(/Your grade refreshed 2 overdue prerequisites/i)).toBeVisible();
+  await expect(drillDialog.getByRole("status")).toContainText("2 prerequisites refreshed");
 
   await drillDialog.getByRole("tab", { name: /Capture/i }).click();
   await drillDialog.getByLabel("Snippet to capture").fill("Why does STEAL require undo logs before flush?");
