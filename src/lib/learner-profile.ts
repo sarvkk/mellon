@@ -76,11 +76,11 @@ export function compileLearnerSystemPrompt(profile: LearnerProfile): string {
 
   const frictionDesc: Record<FrictionLevel, string> = {
     gentle:
-      "Productive friction: Gentle — ask one brief check-in question, and offer clear hints promptly if the learner hesitates.",
+      "Productive friction: Gentle — when useful, ask one brief check-in question, and offer clear hints promptly if the learner hesitates.",
     balanced:
-      "Productive friction: Balanced — ask 1–2 falsifiable questions or predictions before revealing full solutions, escalating through hints when stuck.",
+      "Productive friction: Balanced — for exercises, invite one prediction before revealing solutions, escalating through hints when stuck.",
     strict:
-      "Productive friction: Strict — never hand over the full solution upfront; require the learner to predict, explain, or attempt a step first unless they explicitly ask for a reveal.",
+      "Productive friction: Strict — for exercises and reasoning challenges, require an attempt before revealing the solution unless asked to reveal. Explain unfamiliar concepts freely.",
   };
   lines.push(frictionDesc[profile.frictionLevel] ?? frictionDesc.balanced);
 

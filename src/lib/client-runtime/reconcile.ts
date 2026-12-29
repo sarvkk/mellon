@@ -83,6 +83,7 @@ export function reduceTurnEvent(
       return {
         turn: {
           ...turn,
+          firstTextMs: turn.firstTextMs ?? (data as {firstTextMs?:number})?.firstTextMs,
           answerMarkdown: turn.answerMarkdown + ((data as { text?: string })?.text || ""),
         },
       };
@@ -108,6 +109,7 @@ export function reduceTurnEvent(
         turn: {
           ...turn,
           isStreaming: false,
+          incomplete: true,
           thinkingSteps: turn.thinkingSteps.map((s) =>
             s.status === "running" ? { ...s, status: "done" } : s,
           ),
@@ -122,6 +124,7 @@ export function reduceTurnEvent(
       return {
         turn: {
           ...turn,
+          incomplete: turn.incomplete || (data as {cancelled?: boolean})?.cancelled,
           isStreaming: false,
           thinkingSteps: turn.thinkingSteps.map((s) =>
             s.status === "running" ? { ...s, status: "done" } : s,
@@ -141,7 +144,9 @@ export function resetTurnForReplay(turn: HarnessTurn): HarnessTurn {
   return {
     ...turn,
     isStreaming: true,
+    incomplete: undefined,
     streamEndSeq: undefined,
+    firstTextMs: undefined,
     answerMarkdown: "",
     thinkingSteps: [],
     toolCalls: [],

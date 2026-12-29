@@ -1,9 +1,8 @@
-import { stripConceptsBlock } from "./knowledge-graph";
-import { stripAgentControlTags } from "./markdown-preprocess";
+import { visibleAnswerMarkdown } from "./answer-markdown";
 
 // Require an explicit question format. Ordinary numbered explanations stay inert.
 export function quizChoices(markdown: string) {
-  const lines = stripAgentControlTags(stripConceptsBlock(markdown)).trim().split(/\r?\n/);
+  const lines = visibleAnswerMarkdown(markdown).trim().split(/\r?\n/);
   const start = lines.findLastIndex(line => /^\s*Choices:\s*$/i.test(line));
   if (start < 0) return [];
   const options = lines.slice(start + 1).filter(line => line.trim());

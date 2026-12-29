@@ -1,9 +1,12 @@
+import { recoverAssessments } from "./recover-assessments";
+import type { HarnessTurn } from "./acp/protocol";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ensureStartupMaintenance, getMellonHome } from "./backup";
 import { writeFileAtomic } from "./fs-atomic";
 import {
   EMPTY_KNOWLEDGE_GRAPH,
+  consolidateConcepts,
   ensureNodeFsrs,
   getNodePrimaryPrompt,
   gradeConceptInGraph,
@@ -239,9 +242,10 @@ export async function saveKnowledgeGraphToStore(
   const db = await getLocalDatabase();
   const current = readGraphFromDb(db);
 
+  graph = consolidateConcepts(graph);
   const baseGraph =
     current && !options?.replace
-      ? reconcileKnowledgeGraphs(current, graph, options?.deletedNodeIds ?? [], nowMs)
+      ? reconcileKnowledgeGraphs(consolidateConcepts(current), graph, options?.deletedNodeIds ?? [], nowMs)
       : (() => {
           const nextNodes = Array.isArray(graph.nodes) ? graph.nodes : [];
           const presentIds = new Set(nextNodes.map((n) => n.id));
@@ -305,4 +309,24 @@ export async function gradeConceptInStore(input: {
     ...result,
     graph: saved,
   };
+}
+
+// Run on graph hydration, not on the per-prompt memory read.
+export async function loadStudyGraph() {
+  const graph=await loadKnowledgeGraphFromStore();
+  const db=await getLocalDatabase();
+  const tracks:Record<string,HarnessTurn[]>=Object.create(null);
+  const candidates=new Set(graph.nodes.flatMap(n=>n.evidence.filter(e=>!e.outcome).map(e=>e.trackId)));
+  for(const id of candidates) {
+    const rows=db.all<{data:string}>("SELECT data FROM turns WHERE track_id = ? ORDER BY seq",[id]);
+    for(const row of rows) {
+      try {
+        const turn=JSON.parse(row.data);
+        if(typeof turn?.prompt==="string" && typeof turn.answerMarkdown==="string") (tracks[id]??=[]).push(turn);
+      } catch { /* Leave invalid persisted records untouched. */ }
+    }
+  }
+  const next=consolidateConcepts(recoverAssessments(graph,tracks));
+  if(next===graph) return graph;
+  return saveKnowledgeGraphToStore(next);
 }

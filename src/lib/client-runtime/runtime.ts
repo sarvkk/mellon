@@ -354,7 +354,7 @@ export class ClientRuntime {
           const next = prev.map((t) => {
             if (t.isStreaming && !serverIds.has(t.id)) {
               changed = true;
-              return { ...t, isStreaming: false };
+              return { ...t, isStreaming: false, incomplete: true };
             }
             return t;
           });
@@ -441,7 +441,7 @@ export class ClientRuntime {
       const next = prev.map((t) => {
         if (t.id === turnId && t.isStreaming) {
           changed = true;
-          return { ...t, isStreaming: false };
+          return { ...t, isStreaming: false, incomplete: true };
         }
         return t;
       });
@@ -730,6 +730,7 @@ export class ClientRuntime {
             ? {
                 ...t,
                 isStreaming: false,
+                incomplete: true,
                 answerMarkdown: t.answerMarkdown || `Error: ${message}`,
               }
             : t,

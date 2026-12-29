@@ -1,3 +1,4 @@
+import { stripConceptsBlock, visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import type { HarnessTurn, LearningMode } from "@/lib/acp/protocol";
 
 export interface ScarTissueStep {
@@ -35,9 +36,7 @@ function parseLab(prompt: string) {
 }
 
 function withoutBlocks(markdown: string) {
-  return markdown
-    .replace(/<mellon-concepts>[\s\S]*?<\/mellon-concepts>/gi, "\n")
-    .replace(/^[ \t]*`{3}[\s\S]*?(?:^[ \t]*`{3}|(?![\s\S]))/gm, "\n");
+  return markdown.replace(/^[ \t]*`{3}[\s\S]*?(?:^[ \t]*`{3}|(?![\s\S]))/gm, "\n");
 }
 
 function cleanLine(line: string) {
@@ -80,7 +79,7 @@ export function extractScarTissueFromTurns(
     const prompt = turn.prompt.trim();
     if (turn.isStreaming || !turn.answerMarkdown?.trim() || !prompt) continue;
     const lab = parseLab(prompt);
-    const answer = withoutBlocks(turn.answerMarkdown);
+    const answer = withoutBlocks(visibleAnswerMarkdown(turn.answerMarkdown));
     if (!lab && !generations.length && /survival spec|day zero|call for `?v0`?/i.test(answer)) continue;
 
     let verdict: ScarTissueStep["verdict"] = "probed";
@@ -98,7 +97,7 @@ export function extractScarTissueFromTurns(
     genIndex = Math.max(genIndex, lab?.index ?? 0);
     const attempt = lab
       ? [lab.name || "Lab submission", prose && lab.summary].filter(Boolean).join(", ")
-      : cleanLine(withoutBlocks(prompt)) || "Code submission";
+      : cleanLine(withoutBlocks(stripConceptsBlock(prompt))) || "Code submission";
     generations.push({
       generation: `v${genIndex++}`,
       attempt,

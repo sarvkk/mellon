@@ -1,3 +1,4 @@
+import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import { ACP_AGENTS, type HarnessTurn } from "@/lib/acp/protocol";
 
 export function slugifyFilename(title: string): string {
@@ -23,7 +24,7 @@ export function formatTrackAsMarkdown(title: string, turns: HarnessTurn[]): stri
     lines.push(
       `### ${label}${turn.model ? ` (${turn.model})` : ""} · /${turn.learningMode}`,
       "",
-      turn.answerMarkdown.trim() || "_(no response)_",
+      visibleAnswerMarkdown(turn.answerMarkdown).trim() || "_(no response)_",
       "",
       "---",
       "",

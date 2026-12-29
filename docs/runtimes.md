@@ -19,10 +19,14 @@ extensions in `PATHEXT` order.
 | --- | --- | --- | --- | --- |
 | **Antigravity** | `agy acp` | Install Antigravity CLI (`agy` on `PATH`) | `agy acp --login` | `AGY_BIN` |
 | **Claude Code** | `claude-agent-acp` | `npm i -g @zed-industries/claude-agent-acp` | `claude login` | `CLAUDE_ACP_BIN` |
-| **OpenAI Codex** | `codex-acp` | `npm i -g @zed-industries/codex-acp` | `codex login` | `CODEX_ACP_BIN` |
+| **OpenAI Codex** | `codex-acp` | `npm install --global @agentclientprotocol/codex-acp` | `codex login` | `CODEX_ACP_BIN` |
 | **OpenCode** | `opencode acp` | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | `OPENCODE_BIN` |
 | **GitHub Copilot** | `copilot --acp` | `npm i -g @github/copilot` | `copilot`, then `/login` | `COPILOT_BIN` |
 | **Grok Build** | `@cursor/sdk` (bundled) | Bundled with Mellon — no separate CLI | `GROK_BUILD_API_KEY`, `CURSOR_API_KEY`, or browser sign-in (`POST /api/acp/grok-login`) | `GROK_BUILD_API_KEY` |
+
+On Linux, use `npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp`.
+Mellon finds the adapter in `~/.local/bin`. Add that directory to your shell's
+`PATH` if you also want to run `codex-acp` from a terminal.
 
 ### Custom Agent Registry and Command Overrides
 

@@ -1,3 +1,5 @@
+import { assessConcept, MASTERY_RANK, type AssessmentContext } from "./tutor-assessment";
+import { CONCEPTS_BLOCK_RE, stripConceptsBlock } from "./answer-markdown";
 import type { LearningMode } from "@/lib/acp/protocol";
 import {
   DAY_MS,
@@ -78,25 +80,13 @@ export const EMPTY_KNOWLEDGE_GRAPH: KnowledgeGraphData = {
 };
 
 export const KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION = [
-  "At the very end of substantive tutoring turns, append a single compact hidden metadata block so Mellon can update the learner's study knowledge graph (never mention this block in prose):",
-  '<mellon-concepts>{"concepts":[{"label":"Concept Name","summary":"One-line invariant","mastery":"introduced|practiced|mastered|gap","outcome":"recalled|transferred|gap","evidence":"What the learner demonstrated","prompt":"Crisp 1-sentence recall question to test this later"}],"edges":[{"from":"Concept A","to":"Concept B","relation":"prerequisite|relates_to|part_of|contrasts_with"}]}</mellon-concepts>',
-  "Ground explanations in any project files actually inspected, using file and line references when available.",
-  "Include outcome and evidence only after the learner actually attempts a quiz. Use recalled for unaided retrieval, transferred for successful use in a new example, and gap for a specific misconception or recall failure. Describe what the learner did in evidence. Withhold the answer until the learner attempts the quiz.",
-  'Rules: include 1–4 key concepts max; use "introduced" when explaining/planning, "practiced" after a teach-back or code exercise, "mastered" ONLY after the learner passes a quiz/transfer check, and "gap" if a misconception or recall failure surfaced. Omit the block on trivial/meta replies.',
+  'For substantive teaching end with one exact tag, no commentary about formatting. Omit it for simple repetition. Include only changed concepts (1–3): <mellon-concepts>{"concepts":[{"label":"Name","summary":"short invariant"}]}</mellon-concepts>.',
+  'Only for an actual learner attempt add fields INSIDE the corresponding concepts[] item: "outcome" (practice for assisted/repeated, recalled for independent reasoning, transferred for a new application with reasoning, gap for a specific error) and short "evidence". For transfer only, quote the learner’s words showing the new use in "application". Never grade your own example or assign mastery.',
+  'Optional recall "prompt" or top-level "edges":[{"from":"A","to":"B","relation":"prerequisite"}]. Cite inspected files with lines where relevant.',
 ].join("\n");
 
-const CONCEPTS_BLOCK_RE = /<mellon-concepts>\s*([\s\S]*?)\s*<\/mellon-concepts>/gi;
-const OPEN_CONCEPTS_TAIL_RE = /<mellon-concepts>[\s\S]*$/i;
-
-export function stripConceptsBlock(markdown: string): string {
-  return markdown
-    .replace(CONCEPTS_BLOCK_RE, "")
-    .replace(OPEN_CONCEPTS_TAIL_RE, "")
-    .trimEnd();
-}
-
 export function slugifyConceptId(label: string): string {
-  return (
+  const slug = (
     label
       .toLowerCase()
       .replace(/\+\+/g, "-plus-plus")
@@ -106,6 +96,18 @@ export function slugifyConceptId(label: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 64) || "concept"
   );
+  return canonicalConceptId(slug);
+}
+
+// Use only explicit synonyms. Related systems (engine, stack, pipeline) stay distinct.
+function canonicalConceptId(id:string) {
+  switch (id) {
+    case "forward-pass": case "forward-propagation": return "inference-forward-pass";
+    case "ai-inference": case "model-inference": return "inference";
+    case "key-value-cache": case "kv-caching": return "kv-cache";
+    case "autoregressive-decoding": return "autoregressive-generation";
+    default: return id;
+  }
 }
 
 export interface ExtractedConceptsPayload {
@@ -114,6 +116,9 @@ export interface ExtractedConceptsPayload {
     summary?: string;
     mastery?: MasteryLevel;
     outcome?: ReviewOutcome;
+    inherited?: boolean;
+    assisted?: boolean;
+    application?: string;
     evidence?: string;
     prompt?: string;
   }>;
@@ -142,13 +147,17 @@ export function extractConceptsFromAnswer(markdown: string): {
     if (!rawJson) continue;
     try {
       const parsed = JSON.parse(rawJson) as {
+        outcome?: unknown; evidence?: unknown; application?: unknown;
         concepts?: unknown;
         edges?: unknown;
       };
       if (Array.isArray(parsed.concepts)) {
         for (const item of parsed.concepts) {
           if (!item || typeof item !== "object") continue;
-          const obj = item as Record<string, unknown>;
+          const fields = item as Record<string, unknown>;
+          // Never guess which of several concepts a block-level grade refers to.
+          const inherited = parsed.concepts.length === 1 && fields.outcome === undefined && fields.evidence === undefined && typeof parsed.outcome === "string" && typeof parsed.evidence === "string";
+          const obj: Record<string, unknown> = inherited ? {...fields,outcome:parsed.outcome,evidence:parsed.evidence,application:parsed.application} : fields;
           const label = typeof obj.label === "string" ? obj.label.trim() : "";
           if (!label || label.length > 80) continue;
           const summary = typeof obj.summary === "string" ? obj.summary.trim().slice(0, 220) : undefined;
@@ -164,7 +173,8 @@ export function extractConceptsFromAnswer(markdown: string): {
             ? obj.outcome : undefined;
           const evidence = typeof obj.evidence === "string" ? obj.evidence.trim().slice(0, 220) : undefined;
           const prompt = typeof obj.prompt === "string" ? obj.prompt.trim().slice(0, 280) : undefined;
-          concepts.push({ label, summary, mastery, outcome, evidence, prompt });
+          const application = typeof obj.application === "string" ? obj.application.trim().slice(0, 220) : undefined;
+          concepts.push({ label, summary, mastery, outcome, evidence, prompt, application, inherited, assisted: obj.outcome === "practice" });
         }
       }
       if (Array.isArray(parsed.edges)) {
@@ -194,36 +204,6 @@ export function extractConceptsFromAnswer(markdown: string): {
     return { cleanMarkdown, extracted: null };
   }
   return { cleanMarkdown, extracted: { concepts, edges } };
-}
-
-const MASTERY_RANK: Record<MasteryLevel, number> = {
-  gap: 0,
-  introduced: 1,
-  practiced: 2,
-  mastered: 3,
-};
-
-/**
- * Productive-friction mastery cap: reading an explanation (/explain, /plan)
- * caps automatic mastery at "introduced"; /feynman, /code, or /crucible can
- * reach "practiced"; "mastered" requires quiz evidence of transfer. Any mode
- * may flag a "gap".
- */
-function capMasteryForMode(
-  requested: MasteryLevel | undefined,
-  mode: LearningMode,
-  outcome?: ReviewOutcome,
-): MasteryLevel {
-  if (requested === "gap" || outcome === "gap") return "gap";
-  const maxForMode: MasteryLevel =
-    outcome === "transferred"
-      ? "mastered"
-      : outcome === "recalled" || mode === "feynman" || mode === "code" || mode === "crucible"
-        ? "practiced"
-        : "introduced";
-
-  const candidate = requested ?? maxForMode;
-  return MASTERY_RANK[candidate] <= MASTERY_RANK[maxForMode] ? candidate : maxForMode;
 }
 
 function cloneGraphNodeMap(nodes: ConceptNode[], nowMs: number): Map<string, ConceptNode> {
@@ -402,7 +382,7 @@ export function gradeConceptInGraph(
 export function mergeConceptsIntoGraph(
   graph: KnowledgeGraphData,
   extracted: ExtractedConceptsPayload,
-  meta: { trackId: string; turnId: string; mode: LearningMode; projectId?: string; nowMs?: number },
+  meta: AssessmentContext & { trackId: string; turnId: string; projectId?: string; nowMs?: number },
 ): KnowledgeGraphData {
   const nowMs = meta.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
@@ -413,13 +393,12 @@ export function mergeConceptsIntoGraph(
 
   for (const c of extracted.concepts.slice(0, 6)) {
     const id = slugifyConceptId(c.label);
-    const outcome = meta.mode === "quiz" && c.evidence ? c.outcome : undefined;
-    const nextMastery = capMasteryForMode(c.mastery, meta.mode, outcome);
+    const existing = nodeMap.get(id);
+    const {mastery: nextMastery, outcome, note} = assessConcept(c, meta, existing);
     const evidence: ConceptEvidence = {
       trackId: meta.trackId, turnId: meta.turnId, mode: meta.mode,
-      timestamp: now, note: c.evidence || c.summary, outcome,
+      timestamp: now, note: note || c.summary, outcome,
     };
-    const existing = nodeMap.get(id);
     if (existing) {
       if (existing.evidence.some(e => e.turnId === meta.turnId && e.trackId === meta.trackId)) continue;
       if (!existing.trackIds.includes(meta.trackId)) existing.trackIds.push(meta.trackId);
@@ -432,7 +411,8 @@ export function mergeConceptsIntoGraph(
       if (!existing.manualOverride) {
         if (nextMastery === "gap") {
           existing.mastery = "gap";
-        } else if (MASTERY_RANK[nextMastery] > MASTERY_RANK[existing.mastery]) {
+        } else if ((existing.mastery !== "gap" || outcome) &&
+          MASTERY_RANK[nextMastery] > MASTERY_RANK[existing.mastery]) {
           existing.mastery = nextMastery;
         }
       }
@@ -803,7 +783,10 @@ function mergeTwoConceptNodes(
 
   const evByTurn = new Map<string, ConceptEvidence>();
   for (const ev of server.evidence) evByTurn.set(`${ev.trackId}:${ev.turnId}`, ev);
-  for (const ev of incoming.evidence) evByTurn.set(`${ev.trackId}:${ev.turnId}`, ev);
+  for (const ev of incoming.evidence) {
+    const key = `${ev.trackId}:${ev.turnId}`;
+    if (!evByTurn.get(key)?.outcome || ev.outcome) evByTurn.set(key,ev);
+  }
   const evidence = Array.from(evByTurn.values()).toSorted(
     (a, b) => Date.parse(a.timestamp || "") - Date.parse(b.timestamp || ""),
   );
@@ -968,3 +951,32 @@ export const MASTERY_COLOR_VARS: Record<MasteryLevel, string> = {
   introduced: "var(--kg-introduced)",
   gap: "var(--kg-gap)",
 };
+
+export function consolidateConcepts(graph:KnowledgeGraphData): KnowledgeGraphData {
+  if (!graph.nodes.some(n=>canonicalConceptId(n.id)!==n.id)) return graph;
+  const nodes = new Map<string,ConceptNode>();
+  for (const node of graph.nodes) {
+    const id = canonicalConceptId(node.id);
+    const prior = nodes.get(id);
+    const next = {...node,id};
+    if (!prior) { nodes.set(id,next); continue; }
+    const merged = mergeTwoConceptNodes(prior,next,Date.now());
+    const manual = [prior,next].filter(n=>n.manualOverride).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
+    const outcomes = merged.evidence.filter(e=>e.outcome);
+    if (outcomes.length > Math.max(prior.evidence.filter(e=>e.outcome).length,next.evidence.filter(e=>e.outcome).length))
+      merged.fsrs = ensureNodeFsrs({...merged,fsrs:undefined});
+    merged.mastery = manual?.mastery ?? (outcomes.at(-1)?.outcome==="gap" ? "gap" :
+      MASTERY_RANK[prior.mastery] > MASTERY_RANK[next.mastery] ? prior.mastery : next.mastery);
+    nodes.set(id,merged);
+  }
+  const edges = new Map<string,ConceptEdge>();
+  for(const edge of graph.edges) {
+    const source=canonicalConceptId(edge.source),target=canonicalConceptId(edge.target);
+    if(source===target) continue;
+    const key=source+"|"+target;
+    const prior=edges.get(key);
+    edges.set(key,{...edge,source,target,relation:prior?.relation==="prerequisite"?"prerequisite":edge.relation,
+      weight:Math.max(prior?.weight??0,edge.weight),trackIds:[...new Set([...(prior?.trackIds??[]),...edge.trackIds])]});
+  }
+  return {...graph,nodes:[...nodes.values()],edges:[...edges.values()]};
+}
