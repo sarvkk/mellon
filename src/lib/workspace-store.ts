@@ -5,11 +5,14 @@ import { loadVersionedJson } from "./store-schema";
 import type { LocalDb } from "./local-db";
 import { listRegisteredProjectPaths } from "./project-registry";
 import {
+  applyPendingFtsTurnChanges,
   deriveTurnSearchFields,
   ftsDeleteTrack,
   ftsDeleteTurn,
   ftsIndexTrack,
   ftsIndexTurn,
+  readPendingFtsState,
+  rememberPendingFtsEmpty,
 } from "./search-fts";
 
 const MAX_FTS_DIFF_TURN_BYTES = 262_144;
@@ -212,6 +215,9 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
     typeof input.composerDraft === "string";
   const scope = hasSessions || !hasDrafts ? "revision" : "draftRevision";
 
+  let pendingDataVersion: number | null = null;
+  let pendingEmptyAfterTx = false;
+
   db.transaction(() => {
     if (hasSessions && hasDrafts && input.expectedRevision === null &&
         db.get("SELECT 1 FROM app_state WHERE key = 'draftRevision'")) {
@@ -224,7 +230,23 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
         throw new WorkspaceConflictError();
       }
     }
+    const pendingState = readPendingFtsState(db);
+    pendingDataVersion = pendingState.dataVersion;
+    pendingEmptyAfterTx = pendingState.knownEmpty;
     if (hasSessions) {
+      const pendingAdd = new Map<string, [string, string]>();
+      const pendingRemove = new Map<string, [string, string]>();
+      const pendingClearTracks = new Set<string>();
+      const markTurnPending = (trackId: string, turnId: string) => {
+        const key = JSON.stringify([trackId, turnId]);
+        pendingRemove.delete(key);
+        pendingAdd.set(key, [trackId, turnId]);
+      };
+      const clearTurnPending = (trackId: string, turnId: string) => {
+        const key = JSON.stringify([trackId, turnId]);
+        pendingAdd.delete(key);
+        pendingRemove.set(key, [trackId, turnId]);
+      };
       const searchVersionRow = db.get<{ value: string }>(
         "SELECT value FROM app_state WHERE key = 'workspaceSearchVersion'",
       );
@@ -254,6 +276,7 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
         db.run("DELETE FROM tracks WHERE id = ?", [staleId]);
         db.run("DELETE FROM turns WHERE track_id = ?", [staleId]);
         ftsDeleteTrack(db, staleId);
+        pendingClearTracks.add(staleId);
       }
 
       sessions.forEach((session, index) => {
@@ -316,6 +339,7 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
               [session.id, turn.id, seq, createdAt, serializedTurn],
             );
             ftsIndexTurn(db, session.id, turn);
+            clearTurnPending(session.id, turn.id);
             priorTurns.set(turn.id, { seq, data: serializedTurn });
           } else if (prior.data !== serializedTurn) {
             db.run(
@@ -339,7 +363,10 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
                 priorFields.body !== nextFields.body
               ) {
                 ftsIndexTurn(db, session.id, turn);
+                clearTurnPending(session.id, turn.id);
               }
+            } else {
+              markTurnPending(session.id, turn.id);
             }
             priorTurns.set(turn.id, { seq, data: serializedTurn });
           } else if (prior.seq !== seq) {
@@ -354,9 +381,20 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
           if (!keepTurnIds.has(oldTurnId)) {
             db.run("DELETE FROM turns WHERE track_id = ? AND id = ?", [session.id, oldTurnId]);
             ftsDeleteTurn(db, session.id, oldTurnId);
+            clearTurnPending(session.id, oldTurnId);
           }
         }
       });
+
+      pendingEmptyAfterTx = applyPendingFtsTurnChanges(
+        db,
+        {
+          add: pendingAdd.values(),
+          remove: pendingRemove.values(),
+          clearTracks: pendingClearTracks,
+        },
+        { knownEmpty: pendingState.knownEmpty, updatedAt: savedAt },
+      );
     }
 
     if (input.draftsByTrack && typeof input.draftsByTrack === "object") {
@@ -428,6 +466,10 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
     upsertState(scope, revision);
     if (hasDrafts && hasSessions) upsertState("draftRevision", revision);
   });
+
+  if (pendingEmptyAfterTx && !db.inTransaction) {
+    rememberPendingFtsEmpty(db, pendingDataVersion);
+  }
 
   return { savedAt, revision };
 }
