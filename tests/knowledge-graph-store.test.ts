@@ -272,6 +272,89 @@ test("loadStudyGraph caches unchanged recovery scans and invalidates on local or
   });
 });
 
+test("studyGraphCache stays warm across non-turns writes and invalidates on turns writes or db.exec", async (t) => {
+  await withTempEnv(async () => {
+    const graph = mergeConceptsIntoGraph(
+      EMPTY_KNOWLEDGE_GRAPH,
+      { concepts: [{ label: "MVCC" }], edges: [] },
+      { trackId: "track-1", turnId: "turn-1", mode: "explain" },
+    );
+    await saveKnowledgeGraphToStore(graph);
+    const db = await getLocalDatabase();
+    db.run(
+      "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+      ["track-1", "turn-1", 0, JSON.stringify(makeTurn({ id: "turn-1", isStreaming: false }))],
+    );
+
+    const reads = t.mock.method(db, "all");
+    const countTurnReads = () =>
+      reads.mock.calls.filter(({ arguments: [sql] }) => /\bFROM turns\b/.test(sql)).length;
+
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    // Same-connection writes to drafts, app_state, and tracks bump writeEpoch only.
+    const writeEpochBefore = db.writeEpoch;
+    const turnsEpochBefore = db.turnsWriteEpoch;
+    const now = new Date().toISOString();
+    db.run(
+      "INSERT INTO drafts (track_id, text, updated_at) VALUES (?, ?, ?)",
+      ["track-1", "draft text", now],
+    );
+    db.run(
+      "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)",
+      ["preferences", "{}", now],
+    );
+    db.run(
+      "INSERT INTO tracks (id, title, updated_at, sort_order, data) VALUES (?, ?, ?, ?, ?)",
+      ["track-1", "Track 1", now, 0, "{}"],
+    );
+    assert.equal(db.writeEpoch, writeEpochBefore + 3);
+    assert.equal(db.turnsWriteEpoch, turnsEpochBefore);
+
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 0);
+
+    // INSERT / UPDATE / DELETE on turns bump turnsWriteEpoch and invalidate the cache.
+    const turn2Data = JSON.stringify(makeTurn({ id: "turn-2", isStreaming: false }));
+    let prevTurnsEpoch = db.turnsWriteEpoch;
+    db.run(
+      "INSERT INTO turns (track_id, id, seq, data) VALUES (?, ?, ?, ?)",
+      ["track-1", "turn-2", 1, turn2Data],
+    );
+    assert.equal(db.turnsWriteEpoch, prevTurnsEpoch + 1);
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    prevTurnsEpoch = db.turnsWriteEpoch;
+    db.run(
+      "UPDATE turns SET data = ? WHERE track_id = ? AND id = ?",
+      [turn2Data, "track-1", "turn-2"],
+    );
+    assert.equal(db.turnsWriteEpoch, prevTurnsEpoch + 1);
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    prevTurnsEpoch = db.turnsWriteEpoch;
+    db.run("DELETE FROM turns WHERE track_id = ? AND id = ?", ["track-1", "turn-2"]);
+    assert.equal(db.turnsWriteEpoch, prevTurnsEpoch + 1);
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+
+    // db.exec bumps turnsWriteEpoch unconditionally (fail-closed).
+    prevTurnsEpoch = db.turnsWriteEpoch;
+    db.exec("SELECT 1");
+    assert.equal(db.turnsWriteEpoch, prevTurnsEpoch + 1);
+    reads.mock.resetCalls();
+    await loadStudyGraph();
+    assert.equal(countTurnReads(), 1);
+  });
+});
+
 function makeNode(id: string, tsIso: string, overrides?: Partial<ConceptNode>): ConceptNode {
   const tsMs = Date.parse(tsIso);
   return {

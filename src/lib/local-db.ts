@@ -35,6 +35,7 @@ export interface LocalDb {
   readonly dbPath: string;
   readonly schemaVersion: number;
   readonly writeEpoch: number;
+  readonly turnsWriteEpoch: number;
   readonly inTransaction: boolean;
   exec(sql: string): void;
   run(sql: string, params?: SqlParam[]): void;
@@ -374,6 +375,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
   let transactionDepth = 0;
   let txDirty = false;
   let writeEpoch = 0;
+  let turnsWriteEpoch = 0;
   const persist = () => {
     if (inMemory || driver.kind !== "sql.js") return;
     const bytes = driver.exportBytes?.();
@@ -392,6 +394,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       if (durableBytes && driver.restoreBytes) {
         driver.restoreBytes(durableBytes);
         writeEpoch += 1;
+        turnsWriteEpoch += 1;
       }
       throw err;
     }
@@ -404,6 +407,9 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     get writeEpoch() {
       return writeEpoch;
     },
+    get turnsWriteEpoch() {
+      return turnsWriteEpoch;
+    },
     get inTransaction() {
       return transactionDepth > 0;
     },
@@ -412,6 +418,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       else {
         txDirty = true;
         writeEpoch += 1;
+        turnsWriteEpoch += 1;
         driver.exec(sql);
       }
     },
@@ -420,6 +427,7 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
       else {
         txDirty = true;
         writeEpoch += 1;
+        if (/\bturns\b/i.test(sql)) turnsWriteEpoch += 1;
         driver.run(sql, params);
       }
     },
