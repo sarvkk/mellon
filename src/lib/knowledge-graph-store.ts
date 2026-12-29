@@ -82,7 +82,15 @@ interface GraphCacheEntry {
   graph: KnowledgeGraphData;
 }
 
+interface StudyGraphCacheEntry {
+  dataVersion: number | null;
+  writeEpoch: number;
+  graphRevision: string;
+}
+
 const graphCache = new WeakMap<LocalDb, GraphCacheEntry>();
+// Metadata-only marker: never cache the graph object here or populate it from loadKnowledgeGraphFromStore().
+const studyGraphCache = new WeakMap<LocalDb, StudyGraphCacheEntry>();
 
 function graphJsonPath(): string {
   return path.join(getMellonHome(), "knowledge-graph.json");
@@ -780,8 +788,27 @@ const STUDY_TRACK_BATCH_SIZE = 500;
 
 // Run on graph hydration, not on the per-prompt memory read.
 export async function loadStudyGraph() {
-  const graph = await loadKnowledgeGraphFromStore();
   const db = await getLocalDatabase();
+  const startVersion = readDataVersion(db);
+  const startEpoch = db.writeEpoch;
+  const graph = await loadKnowledgeGraphFromStore();
+  const graphRevision = graph.revision;
+  const canCache = !db.inTransaction && (db.kind === "sql.js" || startVersion !== null);
+
+  if (canCache && graphRevision !== undefined) {
+    const cached = studyGraphCache.get(db);
+    if (
+      cached &&
+      cached.dataVersion === startVersion &&
+      cached.writeEpoch === startEpoch &&
+      cached.graphRevision === graphRevision &&
+      readDataVersion(db) === startVersion &&
+      db.writeEpoch === startEpoch
+    ) {
+      return graph;
+    }
+  }
+
   const tracks: Record<string, HarnessTurn[]> = Object.create(null);
   const candidates = new Set(graph.nodes.flatMap((node) =>
     node.evidence.filter((evidence) => !evidence.outcome).map((evidence) => evidence.trackId),
@@ -839,6 +866,21 @@ export async function loadStudyGraph() {
   readBatch();
 
   const next = consolidateConcepts(recoverAssessments(graph, tracks));
-  if (next === graph) return graph;
+  if (next === graph) {
+    if (
+      canCache &&
+      graphRevision !== undefined &&
+      !db.inTransaction &&
+      readDataVersion(db) === startVersion &&
+      db.writeEpoch === startEpoch
+    ) {
+      studyGraphCache.set(db, {
+        dataVersion: startVersion,
+        writeEpoch: startEpoch,
+        graphRevision,
+      });
+    }
+    return graph;
+  }
   return saveKnowledgeGraphToStore(next);
 }
