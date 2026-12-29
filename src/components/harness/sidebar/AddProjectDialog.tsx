@@ -218,7 +218,7 @@ export function AddProjectDialog({
               onChange={(event) => setBrowseFilter(event.target.value)}
               aria-label="Filter folders"
               placeholder="Filter folders…"
-              className="h-7 w-full rounded-md bg-transparent pl-8 pr-2 text-[12px] text-ink outline-none placeholder:text-dim/70"
+              className="h-7 w-full rounded-md bg-transparent pl-8 pr-2 text-[12px] text-ink placeholder:text-dim/70"
             />
           </div>
           <button

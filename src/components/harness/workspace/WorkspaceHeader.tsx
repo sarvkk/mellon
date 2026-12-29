@@ -169,11 +169,6 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden />
             <span className="sr-only">Study </span>
             <span className="sr-only sm:not-sr-only">Tools</span>
-            {dueTargetCount > 0 && (
-              <span className="rounded-full bg-brand-soft px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-brand">
-                {dueTargetCount}
-              </span>
-            )}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">

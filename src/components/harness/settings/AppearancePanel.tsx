@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Check, Monitor, Moon, Plus, Sun, Trash2 } from "lucide-react";
 import { Switch } from "@base-ui/react/switch";
@@ -215,21 +216,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                             ["Your messages", details.message, (v: string) => setDetail("message", v)],
                           ] as const
                         ).map(([label, value, setter]) => (
-                          <label
-                            key={label}
-                            className="flex items-center justify-between gap-3 rounded-md border border-line bg-panel px-2.5 py-1.5"
-                          >
-                            <span className="text-[11.5px] text-dim">{label}</span>
-                            <span className="flex items-center gap-2">
-                              <span className="font-mono text-[10.5px] text-dim">{value}</span>
-                              <input
-                                type="color"
-                                value={value}
-                                onChange={(event) => setter(event.target.value)}
-                                className="h-6 w-6 cursor-pointer rounded border border-line bg-transparent p-0"
-                              />
-                            </span>
-                          </label>
+                          <ThemeColor key={label} label={label} value={value} onChange={setter} />
                         ))}
                         <div className="grid rounded-md border border-line bg-panel p-2 sm:col-span-2">
                           <ThemePreviewSwatch
@@ -465,7 +452,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           aria-pressed={chatLayout === layout}
                           onClick={() => setChatLayout(layout)}
                           className={cn(
-                            "min-w-0 rounded-lg border p-2 text-left text-[11.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+                            "min-w-0 rounded-lg border p-2 text-left text-[11.5px] font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand",
                             chatLayout === layout
                               ? "border-brand bg-brand-soft text-ink"
                               : "border-line text-dim hover:border-brand/60 hover:text-ink",
@@ -717,5 +704,49 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                 </section>
               </div>
     </>
+  );
+}
+
+function ThemeColor({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const hex = draft?.trim().replace(/^#/, "") ?? "";
+  const short = /^[a-f0-9]{3}$/i.test(hex);
+  const valid = /^[a-f0-9]{6}$/i.test(hex);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-line bg-panel px-2.5 py-1.5">
+      <span className="text-[11.5px] text-dim">{label}</span>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label={label + " hex"}
+          aria-invalid={draft !== null && !short && !valid}
+          className="h-7 w-20 rounded-md px-1.5 font-mono text-xs md:text-xs"
+          spellCheck={false}
+          value={draft ?? value}
+          onFocus={event => event.currentTarget.select()}
+          onChange={event => {
+            const text = event.target.value;
+            setDraft(text);
+            if (/^#?[a-f0-9]{6}$/i.test(text.trim())) onChange("#" + text.trim().slice(-6));
+          }}
+          onBlur={() => {
+            if (short) onChange("#" + [...hex].map(c => c + c).join(""));
+            setDraft(null);
+          }}
+          onKeyDown={event => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        <input type="color" aria-label={label + " color picker"} value={value}
+          onChange={event => onChange(event.target.value)}
+          className="h-6 w-6 cursor-pointer rounded border border-line bg-transparent p-0" />
+      </div>
+    </div>
   );
 }

@@ -116,6 +116,7 @@ export function ModelPickerDialog({
   onOpenSettings,
 }: ModelPickerDialogProps) {
   const browsedRow = React.useRef<HTMLButtonElement>(null);
+  const searchInput = React.useRef<HTMLInputElement>(null);
   const [browsedId, setBrowsedId] = React.useState<AcpAgentId>(agentId);
   const [search, setSearch] = React.useState("");
   const [copied, setCopied] = React.useState(false);
@@ -180,6 +181,9 @@ export function ModelPickerDialog({
 
   const activeMeta = getRuntimeMeta(browsedId);
   const activeAgentCfg = ACP_AGENTS[browsedId];
+  const runtimeCommand = activeMeta.needsAuth
+    ? activeAgentCfg.loginHint
+    : activeMeta.status?.installHint ?? activeAgentCfg.installHint;
 
   React.useEffect(() => {
     if (!open || !onProbeAgent) return;
@@ -189,6 +193,7 @@ export function ModelPickerDialog({
   const currentModelValue =
     selectedModels[browsedId] ||
     (browsedId === agentId ? model : undefined) ||
+    modelConfigFor(agentSessions[browsedId])?.currentValue ||
     activeMeta.models[0]?.value ||
     "";
   const currentEffortValue =
@@ -368,15 +373,11 @@ export function ModelPickerDialog({
 
               <div className="mt-4 flex w-full max-w-sm items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
                 <code className="truncate font-mono text-[11.5px] text-ink">
-                  {activeMeta.needsAuth ? activeAgentCfg.loginHint : activeAgentCfg.installHint}
+                  {runtimeCommand}
                 </code>
                 <button
                   type="button"
-                  onClick={() =>
-                    copyText(
-                      activeMeta.needsAuth ? activeAgentCfg.loginHint : activeAgentCfg.installHint,
-                    )
-                  }
+                  onClick={() => copyText(runtimeCommand)}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
                 >
                   {copied ? (
@@ -396,23 +397,31 @@ export function ModelPickerDialog({
           ) : (
             <CommandPrimitive
               key={browsedId}
+              label="Search models"
+              filter={(value, query) => {
+                const text = value.toLowerCase();
+                return query.toLowerCase().trim().split(/\s+/).every(term => text.includes(term)) ? 1 : 0;
+              }}
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               <div className="shrink-0 border-b border-line px-3 py-2">
-                <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 transition-colors focus-within:border-line-strong">
+                <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
                   <Search className="h-3.5 w-3.5 shrink-0 text-dim" />
-                  <label htmlFor="model-search" className="shrink-0 text-xs text-dim">Search models</label>
                   <CommandPrimitive.Input
-                    id="model-search"
+                    ref={searchInput}
+                    placeholder="Search models"
                     autoFocus
                     value={search}
                     onValueChange={setSearch}
-                    className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-dim"
+                    className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink focus-visible:outline-none! placeholder:text-dim"
                   />
                   {search && (
                     <button
                       type="button"
-                      onClick={() => setSearch("")}
+                      onClick={() => {
+                        setSearch("");
+                        searchInput.current?.focus();
+                      }}
                       className="text-[11px] text-dim hover:text-ink"
                     >
                       Clear

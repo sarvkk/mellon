@@ -6,7 +6,7 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, PenTool } from "lucide-react";
 import { toast } from "sonner";
-import { stripConceptsBlock } from "@/lib/knowledge-graph";
+import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import { openImageAnnotator } from "@/lib/image-annotator-bus";
 import {
   extractLocalImagePath,
@@ -17,7 +17,6 @@ import {
 import {
   preprocessStreamingMarkdown,
   splitMarkdownBlocks,
-  stripAgentControlTags,
 } from "@/lib/markdown-preprocess";
 import { hasHumanTodoMarkers, parseCrucibleLabBlock } from "@/lib/interactive-labs";
 import { SandboxedMicroSim } from "./SandboxedMicroSim";
@@ -34,7 +33,7 @@ const CodeMarkdownBlock = dynamic(() => import("./CodeMarkdownBlock"), {
 });
 
 function preprocessMarkdown(raw: string, isStreaming: boolean): string {
-  return preprocessStreamingMarkdown(stripAgentControlTags(stripConceptsBlock(raw)), isStreaming);
+  return preprocessStreamingMarkdown(visibleAnswerMarkdown(raw, isStreaming), isStreaming);
 }
 
 function extractText(node: React.ReactNode): string {

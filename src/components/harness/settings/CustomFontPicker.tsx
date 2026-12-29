@@ -206,7 +206,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
             onChange={(event) => onChange(event.target.value)}
             onFocus={() => setPickerOpen(true)}
             placeholder="Type a font name or browse installed fonts…"
-            className="h-8 w-full rounded-md border border-line bg-panel pr-8 pl-2.5 text-[12px] text-ink outline-none placeholder:text-dim focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+            className="h-8 w-full rounded-md border border-line bg-panel pr-8 pl-2.5 text-[12px] text-ink placeholder:text-dim focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
           />
           <button
             type="button"
@@ -232,7 +232,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
                       ? `Search ${systemFonts.length} installed fonts…`
                       : "Filter fonts…"
                   }
-                  className="w-full bg-transparent text-[11.5px] text-ink outline-none placeholder:text-dim"
+                  className="w-full bg-transparent text-[11.5px] text-ink placeholder:text-dim"
                 />
               </div>
               <div className="max-h-56 overflow-y-auto p-1">

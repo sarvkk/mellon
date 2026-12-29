@@ -235,7 +235,7 @@ function LabEditor({ code, python, onChange, onRun }: {
   const metrics = { whiteSpace: "pre", fontSize: "12px", tabSize: width, fontVariantLigatures: "none" } as const;
   return (
     <div
-      className="flex min-h-[260px] h-80 resize-y overflow-hidden rounded-lg border border-line bg-panel font-mono text-[12px] leading-5 text-ink focus-within:border-brand"
+      className="flex min-h-[260px] h-80 resize-y overflow-hidden rounded-lg border border-line bg-panel font-mono text-[12px] leading-5 text-ink focus-within:border-brand forced-colors:focus-within:[border-color:Highlight]"
       style={{ tabSize: width, fontVariantLigatures: "none" }}
     >
       <div aria-hidden className="pointer-events-none shrink-0 select-none overflow-hidden border-r border-line bg-panel-2/50 text-dim">
@@ -253,7 +253,7 @@ function LabEditor({ code, python, onChange, onRun }: {
           autoCorrect="off"
           wrap="off"
           style={metrics}
-          className={cn(layer, "relative h-full resize-none overflow-auto bg-transparent text-transparent caret-ink outline-none selection:bg-brand/25 forced-colors:text-ink")}
+          className={cn(layer, "relative h-full resize-none overflow-auto bg-transparent text-transparent caret-ink outline-hidden selection:bg-brand/25 forced-colors:text-ink")}
           onChange={(event) => onChange(event.target.value)}
           onScroll={({ currentTarget }) => {
             const { scrollLeft, scrollTop } = currentTarget;

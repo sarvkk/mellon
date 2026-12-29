@@ -33,15 +33,15 @@ test("workspace accessibility", async ({ page, request }) => {
     });
     expect.soft(problems).toEqual([]);
   }
-  await expect(page.getByLabel("Study prompt")).toBeEditable();
+  const prompt = page.getByLabel("Study prompt");
+  await expect(prompt).toBeEditable();
+  await prompt.focus();
+  await expect(prompt).toHaveCSS("outline-style", "none");
+  await expect(page.locator(".composer-mode-anchor")).toHaveCSS("box-shadow", /3px/);
   await page.getByRole("button", { name: "Take a tour" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await audit();
-  await page.getByRole("button", { name: "Back to studying" }).click();
-  await page.getByRole("button", { name: "Try an offline exercise" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await audit();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Set up later" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await audit();
   await page.keyboard.press("Control+k");
@@ -52,6 +52,10 @@ test("workspace accessibility", async ({ page, request }) => {
   const settingsTrigger = page.getByRole("button", { name: "Open settings" });
   await settingsTrigger.click();
   await expect(page.getByLabel("Active tutoring system prompt")).toBeVisible();
+  const nameInput = page.getByRole("textbox", { name: "Name (optional)" });
+  await nameInput.focus();
+  await expect(nameInput).toHaveCSS("outline-style", "none");
+  await expect(nameInput).toHaveCSS("box-shadow", /2px/);
   await audit();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
@@ -98,7 +102,6 @@ test("workspace accessibility", async ({ page, request }) => {
   await page.keyboard.press("Alt+t");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await audit();
-  const prompt = page.getByLabel("Study prompt");
   await prompt.fill("Explain closures");
   await prompt.press("Enter");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();

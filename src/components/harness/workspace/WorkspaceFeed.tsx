@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import {PromptBar} from "@/components/beautiful-ui/PromptBar";
 import {TurnMinimap} from "@/components/harness/TurnMinimap";
 import {Continuation} from "./Continuation";
+import {TrackRoadmap} from "./TrackRoadmap";
 import {EmptyStudyState} from "./EmptyStudyState";
 import {WorkspacePromptBar} from "./WorkspacePromptBar";
 import type {WorkspaceShellContext} from "./workspace-types";
@@ -103,6 +104,7 @@ export function WorkspaceFeed({
         showJump={!isNearBottom && turns.length > 0}
         onJumpToLatest={() => scrollToBottom("smooth")}
       >
+        <TrackRoadmap key={ctx.activeSessionId} turns={turns} onSave={ctx.saveRoadmap} />
         {ctx.showReturn && <Continuation ctx={ctx} />}
       </WorkspacePromptBar>
     </div>

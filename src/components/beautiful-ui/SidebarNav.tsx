@@ -52,6 +52,8 @@ export function SidebarNav({
   activeProjectId = null,
   onSelectProject,
   onAddProject,
+  focusTopics = [],
+  onChooseTopic,
   onRemoveProject,
   drafts = [],
   draftsByTrack = {},
@@ -86,6 +88,8 @@ export function SidebarNav({
   projects?: ProjectSummary[];
   activeProjectId?: string | null;
   onSelectProject?: (id: string | null) => void;
+  focusTopics?: string[];
+  onChooseTopic?: (topic: string) => void;
   onAddProject?: (dirPath: string) => Promise<void>;
   onRemoveProject?: (id: string) => void;
   drafts?: UnsavedDraft[];
@@ -315,6 +319,7 @@ export function SidebarNav({
           <button
             type="button"
             onClick={createTrack}
+            data-tour="track"
             aria-label="New track"
             title={`New track (${shortcut("newTrack")})`}
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
@@ -369,6 +374,19 @@ export function SidebarNav({
                 );
               })}
             </div>
+          )}
+          {onChooseTopic && focusTopics.length > 0 && (
+            <details className="mb-2 max-h-[24%] shrink-0 overflow-y-auto text-xs text-dim">
+              <summary className="cursor-pointer rounded-md px-2 py-1.5 font-medium hover:bg-panel-2 hover:text-ink">
+                Focus topics
+              </summary>
+              {focusTopics.map(topic => (
+                <button type="button" key={topic} title={topic} onClick={() => onChooseTopic(topic)}
+                  className="block w-full truncate rounded-md py-1.5 pl-5 pr-2 text-left hover:bg-panel-2 hover:text-ink">
+                  {topic}
+                </button>
+              ))}
+            </details>
           )}
           {projects.length > 0 && (
             <div className="mb-2 max-h-[32%] shrink-0 overflow-y-auto">

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { effortConfigFor, modelConfigFor, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
+import { effortConfigFor, type AcpAgentId, type AcpBinaryStatus, type AcpSessionInfo} from "@/lib/acp/protocol";
 import {isHttpAgentId, type HttpProviderConfig, type HttpProviderId} from "@/lib/llm/providers";
 import {markModelReady} from "@/lib/perf-metrics";
 
@@ -11,7 +11,6 @@ interface UseAgentProbingParams {
   effectiveCwd: string;
   httpProviders: Record<HttpProviderId, HttpProviderConfig>;
   setAgentSessions: React.Dispatch<React.SetStateAction<Partial<Record<AcpAgentId, AcpSessionInfo>>>>;
-  setSelectedModels: (value: Partial<Record<AcpAgentId, string>> | ((prev: Partial<Record<AcpAgentId, string>>) => Partial<Record<AcpAgentId, string>>)) => void;
   setSelectedEfforts: (value: Partial<Record<AcpAgentId, string>> | ((prev: Partial<Record<AcpAgentId, string>>) => Partial<Record<AcpAgentId, string>>)) => void;
   setProbeErrors: React.Dispatch<React.SetStateAction<Partial<Record<AcpAgentId, string>>>>;
   setAgentStatuses: React.Dispatch<React.SetStateAction<AcpBinaryStatus[]>>;
@@ -23,11 +22,11 @@ export function useAgentProbing({
   effectiveCwd,
   httpProviders,
   setAgentSessions,
-  setSelectedModels,
   setSelectedEfforts,
   setProbeErrors,
   setAgentStatuses,
 }: UseAgentProbingParams) {
+  // The live session supplies the default model. Only explicit choices belong in selectedModels.
   const [probingAgent, setProbingAgent] = React.useState<AcpAgentId | null>(null);
   const probedAgentsRef = React.useRef(new Map<AcpAgentId, {cwd: string}>());
 
@@ -62,10 +61,6 @@ export function useAgentProbing({
         if (data?.session) {
           markModelReady(performance.now() - probeStartedAt);
           setAgentSessions((prev) => ({...prev, [id]: data.session!}));
-          const firstModel = modelConfigFor(data.session)?.currentValue;
-          if (firstModel) {
-            setSelectedModels((prev) => (prev[id] ? prev : {...prev, [id]: firstModel}));
-          }
         }
         setAgentStatuses((prev) =>
           prev.map((a) =>
@@ -98,7 +93,7 @@ export function useAgentProbing({
         setProbingAgent((cur) => (cur === id ? null : cur));
       }
     },
-    [httpProviders, setAgentSessions, setSelectedModels, setAgentStatuses, setProbeErrors],
+    [httpProviders, setAgentSessions, setAgentStatuses, setProbeErrors],
   );
 
   const probeAgent = React.useCallback(
@@ -144,10 +139,6 @@ export function useAgentProbing({
           });
           const info = data.session as AcpSessionInfo;
           setAgentSessions((prev) => ({...prev, [targetId]: info}));
-          const currentModel = modelConfigFor(info)?.currentValue;
-          if (currentModel) {
-            setSelectedModels((prev) => (prev[targetId] ? prev : {...prev, [targetId]: currentModel}));
-          }
           const currentEffort = effortConfigFor(info)?.currentValue;
           if (currentEffort) {
             setSelectedEfforts((prev) => (prev[targetId] ? prev : {...prev, [targetId]: currentEffort}));
@@ -162,7 +153,7 @@ export function useAgentProbing({
           }
         });
     },
-    [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedModels, setSelectedEfforts, setProbeErrors],
+    [agentStatuses, effectiveCwd, probeHttpProvider, setAgentSessions, setSelectedEfforts, setProbeErrors],
   );
 
   React.useEffect(() => {

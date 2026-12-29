@@ -360,9 +360,17 @@ pre code {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px var(--brand-soft);
 }
-:is(button, a, input, select, textarea, [role="separator"], [tabindex="0"]):focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
+/* Component focus styles take precedence over this fallback. */
+@layer base {
+  :where(button, a, input, select, textarea, [role="separator"], [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+@media (forced-colors: active) {
+  .composer-mode-anchor:focus-within {
+    border-color: Highlight;
+  }
 }
 .composer-mode-anchor textarea {
   caret-color: var(--mode-accent, var(--brand));

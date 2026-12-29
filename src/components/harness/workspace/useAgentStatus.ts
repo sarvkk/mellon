@@ -47,10 +47,12 @@ export function useAgentStatus(params: {
             const list = data.agents as AcpBinaryStatus[];
             setAgentStatuses(list);
             if (autoPickInstalled) {
+              let preferred: string | null = null;
+              try { preferred = localStorage.getItem("mellon:default-agent"); } catch { /* Session only */ }
               setAgentId((current) => {
                 // The API adapter is always present, even without credentials.
                 const candidates = list.filter(a => a.installed && (a.id !== "api" || a.version === "env key"));
-                return candidates.find(a => a.id === current)?.id ?? candidates[0]?.id ?? current;
+                return candidates.find(a => a.id === preferred)?.id ?? candidates.find(a => a.id === current)?.id ?? candidates[0]?.id ?? current;
               });
             }
           }

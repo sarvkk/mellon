@@ -77,6 +77,7 @@ export function SetupModal({
   const activeStatus = agentStatuses.find((status) => status.id === agentId);
   const installed = Boolean(activeStatus?.installed);
   const agent = ACP_AGENTS[agentId];
+  const installHint = activeStatus?.installHint ?? agent.installHint;
 
   const chooseAnswer = (key: string, label: string) => {
     setAnswers((current) => ({ ...current, [key]: label }));
@@ -170,10 +171,10 @@ export function SetupModal({
                         Install {agent.shortLabel}, or choose another runtime above.
                       </p>
                       <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-panel px-2.5 py-2">
-                        <code className="truncate text-[11px] text-ink">{agent.installHint}</code>
+                        <code className="truncate text-[11px] text-ink">{installHint}</code>
                         <button
                           type="button"
-                          onClick={() => onCopyCommand(agent.installHint)}
+                          onClick={() => onCopyCommand(installHint)}
                           className="shrink-0 text-dim hover:text-ink"
                           aria-label="Copy install command"
                         >
