@@ -17,9 +17,10 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ACP_AGENTS } from "@/lib/acp/protocol";
+import type { AcpAgentId } from "@/lib/acp/protocol";
 import type { ProjectSummary } from "@/lib/projects";
 import type { StudySessionSummary } from "@/components/beautiful-ui/SidebarNav";
+import { AgentAvatarStack } from "@/components/beautiful-ui/AgentAvatar";
 
 const SNOOZE_PRESETS: ReadonlyArray<readonly [label: string, delayMs: number]> = [
   ["Later today", 2 * 60 * 60 * 1000],
@@ -39,7 +40,7 @@ const MENU_ITEM_CLASS =
  * study libraries at 60fps.
  */
 export function TrackTree({
-  tracks, highlightedIndex, onTogglePin,
+  tracks, agentIdsByTrack, highlightedIndex, onTogglePin,
   activeSessionId,
   projects,
   draftsByTrack,
@@ -55,6 +56,7 @@ export function TrackTree({
   onDeleteSession,
 }: {
   tracks: StudySessionSummary[];
+  agentIdsByTrack?: Record<string, AcpAgentId[]>;
   highlightedIndex: number;
   onTogglePin: (id: string) => void;
   activeSessionId: string;
@@ -74,10 +76,19 @@ export function TrackTree({
   "use no memo";
   const parentRef = React.useRef<HTMLDivElement | null>(null);
   const [snoozeMenu, setSnoozeMenu] = React.useState<string | null>(null);
-  const showAgentLabel = React.useMemo(
-    () => new Set(tracks.map((t) => t.agentId)).size > 1,
-    [tracks],
-  );
+  const showAgentLabel = React.useMemo(() => {
+    const distinct = new Set<AcpAgentId>();
+    for (const t of tracks) {
+      const ids = agentIdsByTrack?.[t.id];
+      if (ids && ids.length > 0) {
+        for (const id of ids) distinct.add(id);
+      } else {
+        distinct.add(t.agentId);
+      }
+      if (distinct.size > 1) return true;
+    }
+    return false;
+  }, [tracks, agentIdsByTrack]);
 
   const virtualizer = useVirtualizer({
     count: tracks.length,
@@ -150,8 +161,10 @@ export function TrackTree({
                       )}
                     </span>
                     {(showAgentLabel || (projName && showProjectName)) && (
-                      <span className="flex w-full items-center gap-1.5 text-[11px] leading-4 text-dim">
-                        {showAgentLabel && <span>{ACP_AGENTS[s.agentId].shortLabel}</span>}
+                      <span className="mt-0.5 flex w-full items-center gap-1.5 text-[11px] leading-4 text-dim">
+                        {showAgentLabel && (
+                          <AgentAvatarStack agentIds={agentIdsByTrack?.[s.id] ?? [s.agentId]} />
+                        )}
                         {projName && showProjectName && (
                           <>
                             {showAgentLabel && <span>·</span>}

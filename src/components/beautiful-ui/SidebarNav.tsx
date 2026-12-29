@@ -47,6 +47,7 @@ export function SidebarNav({
   trackContexts = [], keybinds, filterOpen, setFilterOpen,
   onTogglePin,
   sessions,
+  agentIdsByTrack,
   activeSessionId,
   projects = [],
   activeProjectId = null,
@@ -84,6 +85,7 @@ export function SidebarNav({
   setFilterOpen: (open: boolean) => void;
   onTogglePin: (id: string) => void;
   sessions: StudySessionSummary[];
+  agentIdsByTrack?: Record<string, AcpAgentId[]>;
   activeSessionId: string;
   projects?: ProjectSummary[];
   activeProjectId?: string | null;
@@ -455,6 +457,7 @@ export function SidebarNav({
                 )}
                 <TrackTree
                   tracks={visibleTracks}
+                  agentIdsByTrack={agentIdsByTrack}
                   highlightedIndex={filterOpen ? index : -1}
                   onTogglePin={onTogglePin}
                   activeSessionId={activeSessionId}

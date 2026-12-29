@@ -66,7 +66,7 @@ test("sidebar hides repetitive agent labels until multiple runtimes are used", a
   await page.goto("/");
   const sidebar = page.getByRole("complementary");
   await expect(sidebar.getByRole("button", { name: "Hash tables", exact: true })).toBeVisible();
-  await expect(sidebar.getByText("OpenCode")).toHaveCount(0);
+  await expect(sidebar.getByRole("img", { name: "OpenCode" })).toHaveCount(0);
 
   await request.post("/api/workspace", {
     data: {
@@ -78,8 +78,8 @@ test("sidebar hides repetitive agent labels until multiple runtimes are used", a
     },
   });
   await page.reload();
-  await expect(sidebar.getByText("OpenCode")).toBeVisible();
-  await expect(sidebar.getByText("Codex")).toBeVisible();
+  await expect(sidebar.getByRole("img", { name: "OpenCode" })).toBeVisible();
+  await expect(sidebar.getByRole("img", { name: "Codex" })).toBeVisible();
 });
 
 test("URL-backed non-sensitive navigation state restores pack filters and graph queue view", async ({ page, request }) => {
