@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { abortFlightSession } from "@/lib/flight-sim";
 import { lookupFlight } from "../../access";
-import { mergeConceptsIntoGraph, slugifyConceptId } from "@/lib/knowledge-graph";
-import {
-  gradeConceptInStore,
-  loadKnowledgeGraphFromStore,
-  saveKnowledgeGraphToStore,
-} from "@/lib/knowledge-graph-store";
+import { slugifyConceptId } from "@/lib/knowledge-graph";
+import { seedAndGradeConceptInStore } from "@/lib/knowledge-graph-store";
 import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
@@ -44,34 +40,22 @@ export async function POST(
     let updatedGraph;
     if (existing.attempts > 0 || parsed.data.hypothesis?.trim()) {
       const conceptId = slugifyConceptId(session.conceptLabel);
-      const current = await loadKnowledgeGraphFromStore();
-      if (!current.nodes.some((n) => n.id === conceptId)) {
-        const seeded = mergeConceptsIntoGraph(
-          current,
-          {
-            concepts: [
-              {
-                label: session.conceptLabel,
-                summary: `Forfeited ${session.mode} flight on ${session.targetFile}`,
-                mastery: "gap",
-              },
-            ],
-            edges: [],
-          },
-          {
-            trackId: `flight:${id}`,
-            turnId: `flight-forfeit-${id}`,
-            mode: "crucible",
-            projectId: existing.projectId,
-          },
-        );
-        await saveKnowledgeGraphToStore(seeded);
-      }
-      const graded = await gradeConceptInStore({
+      const graded = await seedAndGradeConceptInStore({
         conceptId,
-        rating: 1,
-        confidence: parsed.data.confidence,
-        note: `Forfeited ${session.mode} flight on ${session.targetFile}`,
+        seed: {
+          label: session.conceptLabel,
+          summary: `Forfeited ${session.mode} flight on ${session.targetFile}`,
+          mastery: "gap",
+          trackId: `flight:${id}`,
+          turnId: `flight-forfeit-${id}`,
+          mode: "crucible",
+          projectId: existing.projectId,
+        },
+        grade: {
+          rating: 1,
+          confidence: parsed.data.confidence,
+          note: `Forfeited ${session.mode} flight on ${session.targetFile}`,
+        },
       });
       updatedGraph = graded.graph;
     }
