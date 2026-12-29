@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
   const parsed = parseQuery(req, usageQuerySchema);
   if (!parsed.ok) return parsed.response;
   const days = RANGE_DAYS[parsed.data.range];
-  const payload = await collectLocalUsage(days);
+  const refresh = req.nextUrl.searchParams.get("refresh") === "1";
+  const payload = await collectLocalUsage(days, { refresh });
   return NextResponse.json(payload);
 }
