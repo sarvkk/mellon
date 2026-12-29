@@ -88,6 +88,9 @@ export class ClientRuntime {
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
   private workspaceRevision: string | null = null;
   private draftRevision: string | null = null;
+  private contentGen = 0;
+  private savedContentGen = 0;
+  private pendingMigrationDrafts = false;
   private workspaceWrites = Promise.resolve();
   private draftWrites = Promise.resolve();
   private draftSavesInFlight = 0;
@@ -138,7 +141,13 @@ export class ClientRuntime {
       }
     }
     if (!changed) return;
+    const contentChanged =
+      next.sessions !== this.state.sessions ||
+      next.turnsByTrack !== this.state.turnsByTrack;
     this.state = next;
+    if (contentChanged && options?.persist !== false) {
+      this.contentGen += 1;
+    }
     this.emit();
     if (options?.persist !== false) this.scheduleWorkspaceSave();
   }
@@ -194,18 +203,22 @@ export class ClientRuntime {
     );
   }
 
-  private buildPersistencePayload(): WorkspaceSnapshotPayload {
+  private buildPersistencePayload(options?: { metadataOnly?: boolean }): WorkspaceSnapshotPayload {
+    const metadata: WorkspaceSnapshotPayload = {
+      activeSessionId: this.state.activeSessionId,
+      selectedModels: this.state.selectedModels as Record<string, string>,
+      selectedEfforts: this.state.selectedEfforts as Record<string, string>,
+      showCalibration: this.state.showCalibration,
+    };
+    if (options?.metadataOnly) return metadata;
     const trimmedTurns: Record<string, HarnessTurn[]> = {};
     for (const [trackId, list] of Object.entries(this.state.turnsByTrack)) {
       trimmedTurns[trackId] = list.map(trimTurnForPersistence);
     }
     return {
       sessions: this.state.sessions as unknown as WorkspaceSnapshotPayload["sessions"],
-      activeSessionId: this.state.activeSessionId,
       turnsByTrack: trimmedTurns as unknown as WorkspaceSnapshotPayload["turnsByTrack"],
-      selectedModels: this.state.selectedModels as Record<string, string>,
-      selectedEfforts: this.state.selectedEfforts as Record<string, string>,
-      showCalibration: this.state.showCalibration,
+      ...metadata,
     };
   }
 
@@ -242,31 +255,48 @@ export class ClientRuntime {
     return { ...this.buildPersistencePayload(), ...this.lastDraftPayload };
   }
 
-  private enqueueSave(scope: "workspace" | "draft", snapshot: () => WorkspaceSnapshotPayload): Promise<void> {
+  private enqueueSave(
+    scope: "workspace" | "draft",
+    snapshot: (metadataOnly: boolean) => WorkspaceSnapshotPayload,
+  ): Promise<void> {
     const drafts = scope === "draft";
     const queue = drafts ? this.draftWrites : this.workspaceWrites;
     if (drafts) this.draftSavesInFlight += 1;
     const next = queue.then(async () => {
-      const payload = snapshot();
+      const gen = this.contentGen;
+      const includeMigrationDrafts = !drafts && this.pendingMigrationDrafts && this.lastDraftPayload !== null;
+      const metadataOnly = !drafts && !this.pendingMigrationDrafts && gen === this.savedContentGen;
+      const basePayload = snapshot(metadataOnly);
+      const hasDraftFields =
+        basePayload.drafts !== undefined ||
+        basePayload.draftsByTrack !== undefined ||
+        basePayload.composerDraft !== undefined;
+      const payload =
+        includeMigrationDrafts && !hasDraftFields
+          ? { ...basePayload, ...this.lastDraftPayload }
+          : basePayload;
       const result = await this.transport.saveWorkspace({
         ...payload,
         expectedRevision: drafts ? this.draftRevision : this.workspaceRevision,
       });
       if (!result) throw new Error("Workspace save failed.");
+      const savedDraftFields =
+        payload.drafts !== undefined ||
+        payload.draftsByTrack !== undefined ||
+        payload.composerDraft !== undefined;
       if (result.revision) {
         if (drafts) this.draftRevision = result.revision;
         else {
           this.workspaceRevision = result.revision;
-          if (payload.draftsByTrack !== undefined) this.draftRevision = result.revision;
+          if (savedDraftFields) this.draftRevision = result.revision;
         }
       }
-      if (
-        drafts ||
-        payload.drafts !== undefined ||
-        payload.draftsByTrack !== undefined ||
-        payload.composerDraft !== undefined
-      ) {
+      if (!drafts && gen > this.savedContentGen) {
+        this.savedContentGen = gen;
+      }
+      if (drafts || savedDraftFields) {
         this.lastSavedDraftSig = draftSignature(payload);
+        if (!drafts && savedDraftFields) this.pendingMigrationDrafts = false;
       }
       this.hooks.onSaveStatus?.(scope, null);
     }).catch((error: unknown) => {
@@ -283,7 +313,9 @@ export class ClientRuntime {
 
   private async flushWorkspaceSave(): Promise<void> {
     if (!this.state.serverHydrated) return;
-    await this.enqueueSave("workspace", () => this.buildPersistencePayload());
+    await this.enqueueSave("workspace", (metadataOnly) =>
+      this.buildPersistencePayload({ metadataOnly }),
+    );
   }
 
   saveDraftsNow(payload: DraftPayload): void {
@@ -351,6 +383,15 @@ export class ClientRuntime {
       if (loaded || migrate) {
         const { composerDraft, ...state } = normalizeWorkspaceSnapshot(snapshot);
         this.setState(state, { persist: false });
+        if (migrate) {
+          // Ensure a failed migration save keeps content and drafts dirty so a
+          // later retry or metadata-only mutation cannot stamp revision and drop
+          // migrated data.
+          this.contentGen += 1;
+          this.pendingMigrationDrafts = true;
+        } else if (server.revision) {
+          this.savedContentGen = this.contentGen;
+        }
         // Discard the pre-hydration timer and beacon carrying stale browser data.
         if (this.draftTimer !== null) clearTimeout(this.draftTimer);
         this.draftTimer = null;
