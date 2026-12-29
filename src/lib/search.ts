@@ -4,7 +4,7 @@ import path from "node:path";
 import { getMellonHome } from "./backup";
 import { getLocalDatabase } from "./local-db";
 import { listRegisteredProjectPaths } from "./project-registry";
-import { ensureWorkspaceSearchIndex, isFtsAvailable, searchWorkspaceFts, syncSearchDocuments, type SearchDocument, type SearchHit } from "./search-fts";
+import { ensureWorkspaceSearchIndex, isFtsAvailable, searchWorkspaceFts, searchWorkspaceLike, syncSearchDocuments, type SearchDocument, type SearchHit } from "./search-fts";
 
 const MAX_NOTE_BYTES = 512 * 1024;
 const MAX_NOTES_PER_DIR = 100;
@@ -211,24 +211,28 @@ export async function searchEverything(
 
   try {
     const db = await getLocalDatabase();
-    if (isFtsAvailable(db)) {
-      ensureWorkspaceSearchIndex(db);
-      const hasExplicitScope = Boolean(options.homeDir || options.projectPaths);
-      const projectsKey = (options.projectPaths ?? listRegisteredProjectPaths()).join("\0");
-      const prev = lastDocSync.get(db);
-      const now = Date.now();
-      if (
-        hasExplicitScope ||
-        !prev ||
-        prev.projectsKey !== projectsKey ||
-        now - prev.at >= DOC_SYNC_TTL_MS
-      ) {
-        syncSearchDocuments(db, [...enumerateNotes(options), ...enumerateConcepts(options)]);
-        if (!hasExplicitScope) lastDocSync.set(db, { at: now, projectsKey });
+    try {
+      if (isFtsAvailable(db)) {
+        ensureWorkspaceSearchIndex(db);
+        const hasExplicitScope = Boolean(options.homeDir || options.projectPaths);
+        const projectsKey = (options.projectPaths ?? listRegisteredProjectPaths()).join("\0");
+        const prev = lastDocSync.get(db);
+        const now = Date.now();
+        if (
+          hasExplicitScope ||
+          !prev ||
+          prev.projectsKey !== projectsKey ||
+          now - prev.at >= DOC_SYNC_TTL_MS
+        ) {
+          syncSearchDocuments(db, [...enumerateNotes(options), ...enumerateConcepts(options)]);
+          if (!hasExplicitScope) lastDocSync.set(db, { at: now, projectsKey });
+        }
+        return searchWorkspaceFts(db, query, limit);
       }
-      return searchWorkspaceFts(db, query, limit);
+    } catch {
+      // A failed index update can be retried on the next search.
     }
-    hits.push(...searchWorkspaceFts(db, query, limit));
+    hits.push(...searchWorkspaceLike(db, query, limit));
   } catch {
     // Workspace DB unavailable: still return notes/concepts.
   }

@@ -20,16 +20,18 @@ import {
   getWslTarget,
   windowsPathToWslPath,
 } from "@/lib/acp/wsl";
-import { openLocalDatabase } from "@/lib/local-db";
+import { closeLocalDatabase, getLocalDatabase, openLocalDatabase } from "@/lib/local-db";
 import { writeWorkspace } from "@/lib/workspace-store";
 import {
   buildFtsMatchQuery,
   ensureWorkspaceSearchIndex,
+  ftsDeleteNote,
   isFtsAvailable,
   searchWorkspaceFts,
   syncSearchDocuments,
+  type SearchDocument,
 } from "@/lib/search-fts";
-import { searchConcepts, searchNotes } from "@/lib/search";
+import { searchConcepts, searchEverything, searchNotes } from "@/lib/search";
 import { handleMcpJsonRpc, listMcpTools } from "@/lib/mcp-server";
 import {
   describeDesktopUpdaterState,
@@ -509,4 +511,135 @@ test("the shared search index updates and removes notes and concepts", async () 
   } finally {
     db.close();
   }
+});
+
+test("document sync reuses the connection cache and invalidates it on delete", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    const docs: SearchDocument[] = [
+      { kind: "note", id: "/project/cache.md", title: "Cache guard", text: "watermark token" },
+    ];
+    let scans = 0;
+    const all = db.all.bind(db);
+    db.all = (sql, params) => {
+      if (sql.startsWith("SELECT kind, ref_id, title, body FROM search_fts")) scans += 1;
+      return all(sql, params);
+    };
+    syncSearchDocuments(db, docs);
+    syncSearchDocuments(db, docs);
+    assert.equal(scans, 1);
+
+    ftsDeleteNote(db, docs[0].id);
+    assert.equal(searchWorkspaceFts(db, "watermark").length, 0);
+    syncSearchDocuments(db, docs);
+    assert.equal(scans, 2);
+    assert.equal(searchWorkspaceFts(db, "watermark").length, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("document sync rolls back failed replacements and retries after an outer rollback", async () => {
+  const db = await openLocalDatabase({ inMemory: true });
+  try {
+    const note: SearchDocument = { kind: "note", id: "cache.md", title: "A note", text: "oldtoken" };
+    const updated = { ...note, text: "newtoken" };
+    syncSearchDocuments(db, [note]);
+
+    const run = db.run.bind(db);
+    db.run = (sql, params) => {
+      if (sql.startsWith("INSERT INTO search_fts")) throw new Error("injected insert failure");
+      run(sql, params);
+    };
+    assert.throws(() => syncSearchDocuments(db, [updated]), /injected insert failure/);
+    assert.equal(searchWorkspaceFts(db, "oldtoken").length, 1);
+    db.run = run;
+
+    assert.throws(() => db.transaction(() => {
+      syncSearchDocuments(db, [updated]);
+      assert.equal(searchWorkspaceFts(db, "newtoken").length, 1);
+      throw new Error("outer rollback");
+    }), /outer rollback/);
+    assert.equal(searchWorkspaceFts(db, "oldtoken").length, 1);
+    syncSearchDocuments(db, [updated]);
+    assert.equal(searchWorkspaceFts(db, "oldtoken").length, 0);
+    assert.equal(searchWorkspaceFts(db, "newtoken").length, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("document sync reads external commits and starts fresh on SQLite reopen", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fts-connections-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, "workspace.db");
+  const db = await openLocalDatabase({ dbPath });
+  const docs: SearchDocument[] = [
+    { kind: "note", id: "cache.md", title: "A note", text: "watermark token" },
+  ];
+  try {
+    syncSearchDocuments(db, docs);
+    if (db.kind === "node:sqlite") {
+      const other = await openLocalDatabase({ dbPath });
+      try {
+        ftsDeleteNote(other, docs[0].id);
+        assert.equal(searchWorkspaceFts(db, "watermark").length, 0);
+        syncSearchDocuments(db, docs);
+        assert.equal(searchWorkspaceFts(db, "watermark").length, 1);
+      } finally {
+        other.close();
+      }
+    }
+    // Change the index without clearing this connection's populated cache.
+    db.run("DELETE FROM search_fts WHERE kind = 'note'");
+  } finally {
+    db.close();
+  }
+
+  const reopened = await openLocalDatabase({ dbPath });
+  try {
+    assert.equal(searchWorkspaceFts(reopened, "watermark").length, 0);
+    syncSearchDocuments(reopened, docs);
+    assert.equal(searchWorkspaceFts(reopened, "watermark").length, 1);
+  } finally {
+    reopened.close();
+  }
+});
+
+test("failed FTS backfill rolls back, falls back to source search, and retries", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mellon-fts-backfill-"));
+  const previousDbPath = process.env.MELLON_DB_PATH;
+  process.env.MELLON_DB_PATH = path.join(dir, "workspace.db");
+  t.after(async () => {
+    closeLocalDatabase();
+    await Promise.resolve();
+    if (previousDbPath === undefined) delete process.env.MELLON_DB_PATH;
+    else process.env.MELLON_DB_PATH = previousDbPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const db = await getLocalDatabase();
+  const scope = { homeDir: dir, projectPaths: [] };
+  fs.mkdirSync(path.join(dir, "notes"));
+  fs.writeFileSync(path.join(dir, "notes", "fallback.md"), "# A note\nbackfillword");
+  writeWorkspace(db, {
+    sessions: [{ id: "track", title: "A track" }],
+    turnsByTrack: { track: [{ id: "turn", prompt: "backfillword" }] },
+  });
+  db.run("UPDATE search_fts SET body = 'oldtoken' WHERE kind = 'turn'");
+  const run = db.run.bind(db);
+  db.run = (sql, params) => {
+    if (sql.startsWith("INSERT INTO search_fts") && params?.[0] === "turn") {
+      throw new Error("injected backfill failure");
+    }
+    run(sql, params);
+  };
+
+  assert.deepEqual((await searchEverything("backfillword", scope)).map(({ kind }) => kind), ["turn", "note"]);
+  assert.equal(db.get("SELECT value FROM app_state WHERE key = 'workspaceSearchVersion'"), null);
+  assert.equal(searchWorkspaceFts(db, "oldtoken").length, 1);
+  db.run = run;
+  assert.deepEqual((await searchEverything("backfillword", scope)).map(({ kind }) => kind).sort(), ["note", "turn"]);
+  assert.equal(searchWorkspaceFts(db, "oldtoken").length, 0);
+  assert.equal(db.get<{ value: string }>("SELECT value FROM app_state WHERE key = 'workspaceSearchVersion'")?.value, "2");
 });

@@ -30,8 +30,7 @@ test("Reader searches beyond 200 files, expands past 60 matches, and offers loca
     }, project);
 
     await page.goto("/");
-    await page.getByRole("button", { name: "Study tools" }).click();
-    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await page.getByRole("button", { name: "Toggle split-pane mnemonic reader", exact: true }).click();
     await page.getByRole("tab", { name: "Project file" }).click();
 
     await expect(page.getByRole("button", { name: "Choose local PDF", exact: true })).toBeVisible();
