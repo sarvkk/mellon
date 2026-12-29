@@ -316,6 +316,19 @@ test("activity preserves interleaving, first appearance, updates and replay", ()
   assert.equal(resetTurnForReplay(saved).taskPlan, undefined);
 });
 
+test("rawWireEvents stay live in memory but are stripped when persisting", () => {
+  const frame1 = { timestamp: "2026-12-29T09:00:00.000Z", direction: "out" as const, payload: { id: 1 } };
+  const frame2 = { timestamp: "2026-12-29T09:00:00.050Z", direction: "in" as const, payload: { id: 1 } };
+  let turn = resetTurnForReplay({} as HarnessTurn);
+  turn = reduceTurnEvent(turn, "wire", frame1, "codex").turn;
+  turn = reduceTurnEvent(turn, "wire", frame2, "codex").turn;
+  assert.deepEqual(turn.rawWireEvents, [frame1, frame2]);
+
+  const saved = trimTurnForPersistence(turn);
+  assert.deepEqual(saved.rawWireEvents, []);
+  assert.deepEqual(turn.rawWireEvents, [frame1, frame2]);
+});
+
 test("direct transfer and gap recovery receive feedback without re-counting evidence", () => {
   const meta = {trackId:"track", mode:"quiz" as const};
   for (const mastery of ["introduced","gap"] as const) {
