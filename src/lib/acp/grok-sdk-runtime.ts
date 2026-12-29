@@ -1,3 +1,4 @@
+import { prepareTutorTurn, type TutorContext, type SessionContext } from "./tutor-context";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -43,7 +44,7 @@ function loadCursorSdk(): Promise<typeof import("@cursor/sdk")> {
 interface GrokSessionEntry {
   agent: SDKAgent;
   cwd: string;
-  sentFirstPrompt: boolean;
+  context?: SessionContext;
   activeRun?: Run;
 }
 
@@ -226,16 +227,9 @@ export function formatToolApprovalRequest(
 
 function buildUserMessage(
   prompt: string,
-  systemContext: string | undefined,
-  includeSystemContext: boolean,
   attachments: AcpAttachment[] | undefined,
 ): { text: string; images?: SDKImage[] } {
-  const parts: string[] = [];
-  if (includeSystemContext && systemContext?.trim()) {
-    parts.push(systemContext.trim());
-  }
-  parts.push(prompt);
-
+  const parts = [prompt];
   const images: SDKImage[] = [];
   if (attachments?.length) {
     for (const att of attachments) {
@@ -289,6 +283,7 @@ export async function runGrokSdkPrompt(options: {
   trackId: string;
   prompt: string;
   systemContext?: string;
+  tutorContext?: TutorContext;
   sessionMode: AcpSessionMode;
   model?: string;
   effort?: string;
@@ -314,7 +309,7 @@ export async function runGrokSdkPrompt(options: {
           settingSources: ["project", "user"],
         },
       });
-      entry = { agent, cwd, sentFirstPrompt: false };
+      entry = { agent, cwd };
       sessions.set(key, entry);
       callbacks.onWire("in", {
         sdk: "@cursor/sdk",
@@ -325,12 +320,8 @@ export async function runGrokSdkPrompt(options: {
       });
     }
 
-    const userMessage = buildUserMessage(
-      prompt,
-      systemContext,
-      !entry.sentFirstPrompt,
-      attachments,
-    );
+    const prepared = prepareTutorTurn(prompt, systemContext, options.tutorContext, entry.context);
+    const userMessage = buildUserMessage(prepared.text, attachments);
     callbacks.onWire("out", {
       sdk: "@cursor/sdk",
       event: "agent.send",
@@ -377,7 +368,6 @@ export async function runGrokSdkPrompt(options: {
         }
       },
     });
-    entry.sentFirstPrompt = true;
     entry.activeRun = run;
 
     for await (const msg of run.stream()) {
@@ -392,6 +382,7 @@ export async function runGrokSdkPrompt(options: {
     }
 
     if (!sawTerminalError) {
+      entry.context = prepared.snapshot;
       callbacks.onDone();
     }
   } catch (err) {

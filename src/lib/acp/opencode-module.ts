@@ -1,3 +1,5 @@
+import { MELLON_STUDY_BASE_INSTRUCTIONS } from "./tutor-context";
+import type { AcpRuntimeLane } from "./study-lane";
 import {
   getPersistentAcpRuntime,
   type AcpProviderHooks,
@@ -6,13 +8,7 @@ import {
 } from "./acp-runtime";
 import type { AcpConfigOptionValue, AcpSessionInfo } from "./protocol";
 
-const OPENCODE_PREFERRED_PREFIXES = [
-  "opencode/",
-  "anthropic/",
-  "openai/",
-  "google/",
-  "github-copilot/",
-];
+const OPENCODE_PREFERRED_PREFIXES = ["opencode/", "anthropic/", "openai/", "google/", "github-copilot/"];
 
 function scoreModel(opt: AcpConfigOptionValue, currentValue?: string): number {
   if (opt.value === currentValue) return -1000;
@@ -63,6 +59,28 @@ export const OPENCODE_HOOKS: AcpProviderHooks = {
   normalizeSessionInfo: normalizeOpenCodeSessionInfo,
 };
 
-export function getOpenCodeRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("opencode", cwd, OPENCODE_HOOKS, trackId);
+export function getOpenCodeRuntime(cwd: string, lane: AcpRuntimeLane = "code"): PersistentAcpRuntime {
+  const hooks =
+    lane === "study"
+      ? {
+          ...OPENCODE_HOOKS,
+          env: {
+            OPENCODE_CONFIG_CONTENT: JSON.stringify({
+              default_agent: "tutor",
+              instructions: [],
+              plugin: [],
+              agent: {
+                tutor: {
+                  mode: "primary",
+                  description: "Zero-tool study tutor",
+                  prompt: MELLON_STUDY_BASE_INSTRUCTIONS,
+                  tools: { "*": false },
+                  permission: { "*": "deny" },
+                },
+              },
+            }),
+          },
+        }
+      : OPENCODE_HOOKS;
+  return getPersistentAcpRuntime("opencode", cwd, hooks, undefined, lane);
 }

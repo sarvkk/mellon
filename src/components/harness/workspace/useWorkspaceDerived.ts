@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {
-  effortConfigFor, modelConfigFor,
+  effortConfigFor, modelConfigFor, resolveSpeedForSession,
   ACP_AGENTS,
   DEFAULT_EFFORT_OPTIONS,
   DEFAULT_MODELS_BY_AGENT,
@@ -12,31 +12,17 @@ import {
   type AcpConfigOptionValue,
   type AcpSessionInfo,
   type HarnessTurn,
-  type LearningMode,
 } from "@/lib/acp/protocol";
 import {aggregateTrackUsage} from "@/lib/acp/usage-analytics";
 import {useReviewBatch} from "../useReviewBatch";
 import {reviewQueue, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import {buildProjectStarters, type StudyStarter} from "@/lib/study-starters";
-import type {LearnerProfile} from "@/lib/learner-profile";
 import type {ProjectSummary} from "@/lib/projects";
 
-export const STARTER_TOPICS = [
-  {
-    title: "Plan a four-step introduction to AI coding agents",
-    prompt: "/plan Build a 4-step study plan to understand how modern AI coding agents work under the hood",
-    mode: "plan",
-  },
-  {
-    title: "Build a streaming fetch hook in React",
-    prompt: "/code Walk me through building a clean streaming fetch hook in React 19 with cancellation",
-    mode: "code",
-  },
-  {
-    title: "Explain KV caching in my own words",
-    prompt: "/feynman Explain KV caching in LLM inference and quiz me on the memory bottlenecks",
-    mode: "feynman",
-  },
+const STARTER_TOPICS: StudyStarter[] = [
+  { title: "Understand how transformers work", prompt: "How do transformers work?", mode: "explain", basis: "default" },
+  { title: "Learn calculus from first principles", prompt: "Help me learn calculus from first principles.", mode: "plan", basis: "default" },
+  { title: "Test my understanding of operating systems", prompt: "Test my understanding of operating systems.", mode: "quiz", basis: "default" },
 ];
 
 export function contextUsagePct(trackUsage?: { contextUsed: number; contextLimit: number } | null) {
@@ -51,8 +37,8 @@ interface UseWorkspaceDerivedParams {
   agentSessions: Partial<Record<AcpAgentId, AcpSessionInfo>>;
   selectedModels: Partial<Record<AcpAgentId, string>>;
   selectedEfforts: Partial<Record<AcpAgentId, string>>;
+  selectedSpeeds: Partial<Record<AcpAgentId, string>>;
   activeProject: ProjectSummary | null;
-  learnerProfile: LearnerProfile;
   knowledgeGraph: KnowledgeGraphData;
   inspectorOpen: boolean;
   agentStatuses: AcpBinaryStatus[];
@@ -71,8 +57,8 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     agentSessions,
     selectedModels,
     selectedEfforts,
+    selectedSpeeds,
     activeProject,
-    learnerProfile,
     knowledgeGraph,
     inspectorOpen,
     agentStatuses,
@@ -81,31 +67,8 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     probeErrors,
   } = params;
 
-  const starterItems = React.useMemo<StudyStarter[]>(() => {
-    const projectStarters = buildProjectStarters(activeProject);
-    if (projectStarters.length > 0) return projectStarters;
-    if (learnerProfile.focusTopics.length > 0) {
-      const modes: LearningMode[] = ["explain", "plan", "feynman", "quiz"];
-      return learnerProfile.focusTopics.slice(0, 4).map((topic, idx) => {
-        const mode = idx === 0 ? learnerProfile.defaultMode : modes[idx % modes.length];
-        const instructions: Record<LearningMode, string> = {
-          plan: "Build a four-step study plan for",
-          feynman: "Ask me to explain a core concept and probe my gaps in",
-          quiz: "Give me a prediction and transfer drill on",
-          code: "Help me write and test a minimal example of",
-          crucible: "Challenge me to design a solution from first principles for",
-          explain: "Start a Socratic session on the key idea in",
-        };
-        const prompt = "/" + mode + " " + instructions[mode] + " " + topic;
-        return {title: topic, prompt, mode, basis: "profile" as const};
-      });
-    }
-    return STARTER_TOPICS.map((item) => ({
-      ...item,
-      mode: item.mode as LearningMode,
-      basis: "default" as const,
-    }));
-  }, [activeProject, learnerProfile.focusTopics, learnerProfile.defaultMode]);
+  const starterItems = React.useMemo(() =>
+    activeProject ? buildProjectStarters(activeProject) : STARTER_TOPICS, [activeProject]);
 
   const turns = React.useMemo(
     () => (activeSessionId ? (turnsByTrack[activeSessionId] ?? []) : []),
@@ -147,6 +110,10 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     selectedEfforts[agentId] || activeEffortConfig?.currentValue || activeEfforts[0]?.value;
   const effectiveEfforts = activeCapabilities.supportsEffort ? activeEfforts : [];
   const effectiveEffort = activeCapabilities.supportsEffort ? activeEffort : undefined;
+  const {options: activeSpeeds, value: activeSpeed} = resolveSpeedForSession(
+    agentSessions[agentId],
+    selectedSpeeds[agentId],
+  );
 
   const trackUsage = React.useMemo(
     () => aggregateTrackUsage(turns, contextLimitForModel(agentId, activeModel)),
@@ -177,6 +144,8 @@ export function useWorkspaceDerived(params: UseWorkspaceDerivedParams) {
     activeEffort,
     effectiveEfforts,
     effectiveEffort,
+    activeSpeeds,
+    activeSpeed,
     trackUsage,
     activeStatus,
     setupIssue,

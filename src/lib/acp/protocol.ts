@@ -59,6 +59,7 @@ export interface AcpBinaryStatus {
   id: AcpAgentId;
   command: string;
   installed: boolean;
+  installHint?: string;
   path?: string;
   version?: string;
 }
@@ -267,7 +268,10 @@ export interface HarnessTurn {
   attachments?: AcpAttachment[];
   createdAt: string;
   elapsedSeconds: number;
+  firstTextMs?: number;
   isStreaming: boolean;
+  incomplete?: boolean;
+  roadmapOverride?: import("../roadmap").Roadmap;
   /** Last durable terminal event represented in this snapshot. */
   streamEndSeq?: number;
   thinkingSteps: ThinkingStep[];
@@ -357,7 +361,7 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
     modes: ["default", "plan", "accept-edits"],
     accent: "#10a37f",
     description: "OpenAI Codex CLI over the official ACP adapter.",
-    installHint: "npm i -g @zed-industries/codex-acp",
+    installHint: "npm install --global @agentclientprotocol/codex-acp",
     loginHint: "codex login",
     envVar: "CODEX_ACP_BIN",
     capabilities: {
@@ -476,12 +480,45 @@ export const ACP_AGENTS: Record<AcpAgentId, AcpAgentConfig> = {
   },
 };
 
+export function acpInstallHint(id: AcpAgentId, platform: NodeJS.Platform): string {
+  if (id === "codex" && platform === "linux") {
+    return 'npm install --global --prefix "$HOME/.local" @agentclientprotocol/codex-acp';
+  }
+  return ACP_AGENTS[id].installHint;
+}
+
 export function modelConfigFor(info?: AcpSessionInfo) {
   return info?.configOptions.find((c) => c.id === "model" || c.category === "model");
 }
 
 export function effortConfigFor(info?: AcpSessionInfo) {
   return info?.configOptions.find(
-    (c) => c.id === "effort" || c.category === "thought_level" || c.category === "effort",
+    (c) => c.id === "effort" || c.id === "reasoning_effort" || c.category === "thought_level" || c.category === "effort",
   );
+}
+
+export function speedConfigFor(info?: AcpSessionInfo) {
+  return info?.configOptions.find(
+    (c) => c.id === "speed" || c.id === "service_tier" || c.category === "speed",
+  );
+}
+
+export function resolveSpeedForSession(
+  info: AcpSessionInfo | undefined,
+  selectedSpeed?: string,
+): { options: AcpConfigOptionValue[]; value?: string } {
+  const config = speedConfigFor(info);
+  const options = config?.options && config.options.length > 1 ? config.options : [];
+  if (options.length === 0) {
+    // Keep an explicit saved selection only before the session has been probed.
+    return { options: [], value: !info && selectedSpeed ? selectedSpeed : undefined };
+  }
+  if (selectedSpeed && options.some((opt) => opt.value === selectedSpeed)) {
+    return { options, value: selectedSpeed };
+  }
+  if (config?.currentValue && options.some((opt) => opt.value === config.currentValue)) {
+    return { options, value: config.currentValue };
+  }
+  const defaultOpt = options.find((opt) => opt.value === "default");
+  return { options, value: defaultOpt?.value ?? options[0]?.value };
 }

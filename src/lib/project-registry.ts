@@ -1,3 +1,4 @@
+import { studyCwd } from "./acp/study-lane";
 import fs from "node:fs";
 import path from "node:path";
 import { readJsonWithBackupFallback, writeFileAtomicSync } from "./fs-atomic";
@@ -118,7 +119,7 @@ export function isAllowedProjectPath(dirPath: string): boolean {
   const real = safeRealpath(dirPath);
   if (!real || isFilesystemRoot(real)) return false;
 
-  const builtInRoots = [process.cwd(), process.env.ACP_DEFAULT_CWD]
+  const builtInRoots = [process.cwd(), process.env.ACP_DEFAULT_CWD, studyCwd()]
     .filter((p): p is string => Boolean(p && p.trim()))
     .map((p) => safeRealpath(p))
     .filter((p): p is string => p !== null);

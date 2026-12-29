@@ -1,3 +1,4 @@
+import type { AcpRuntimeLane } from "./study-lane";
 import {
   AcpRpcError,
   getPersistentAcpRuntime,
@@ -91,8 +92,8 @@ export const COPILOT_HOOKS: AcpProviderHooks = {
   normalizeSessionInfo: normalizeCopilotSessionInfo,
 };
 
-export function getCopilotRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("copilot", cwd, COPILOT_HOOKS, trackId);
+export function getCopilotRuntime(cwd: string, lane: AcpRuntimeLane = "code"): PersistentAcpRuntime {
+  return getPersistentAcpRuntime("copilot", cwd, COPILOT_HOOKS, undefined, lane);
 }
 
 /**

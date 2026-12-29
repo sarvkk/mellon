@@ -55,7 +55,7 @@ test("adoption during session/new shares the pending probe and preserves inspect
   const turn = prompt();
   assert.equal(get(), runtime);
   assert.equal(get("first"), runtime);
-  assert.notEqual(get("second"), runtime);
+  assert.equal(get("second"), runtime);
   assert.notEqual(get("first", "/other"), runtime);
   release();
   await Promise.all([turn, probe]);

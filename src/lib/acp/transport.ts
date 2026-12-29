@@ -57,6 +57,7 @@ export class AcpStdioTransport {
     });
     this.child = child;
 
+    child.stdin.on("error", () => { /* close rejects all pending requests */ });
     child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim();
       if (!text) return;
@@ -66,6 +67,7 @@ export class AcpStdioTransport {
 
     const rl = readline.createInterface({ input: child.stdout });
     rl.on("line", (line) => {
+      if (this.child !== child) return;
       const trimmed = line.trim();
       if (!trimmed) return;
       let msg: JsonRpcResponse;
@@ -101,7 +103,7 @@ export class AcpStdioTransport {
         return;
       }
 
-      if (msg.method === "session/update" && msg.params) {
+      if (msg.method) {
         this.handlers.onNotification(msg);
       }
     });

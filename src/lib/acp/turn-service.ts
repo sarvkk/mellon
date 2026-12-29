@@ -1,3 +1,6 @@
+import { EMPTY_KNOWLEDGE_GRAPH } from "@/lib/knowledge-graph";
+import { ROADMAP_POLICY, roadmapContext } from "@/lib/roadmap";
+import { type TutorContext } from "./tutor-context";
 import crypto from "node:crypto";
 import { cancelLiveAcpPrompt, estimateTurnCostUsdForAgent, runLiveAcpPrompt } from "@/lib/acp/manager";
 import {
@@ -76,8 +79,11 @@ interface TurnContext {
   learningMode: LearningMode;
   model?: string;
   effort?: string;
+  projectId?: string;
+  serviceTier?: string;
   cwd?: string;
   combinedExtraPrompt: string;
+  tutorContext: TutorContext;
   providerConfig?: HttpProviderConfig;
   history: HttpTurnHistoryItem[];
   attachments: AcpAttachment[];
@@ -108,6 +114,8 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
   let terminal = false;
   let receivedLiveUsage = false;
   let lastUsage: Partial<UsageSnapshot> = {};
+  const startedAt = performance.now();
+  let waitingForText = true;
   let streamedChars = 0;
   let thinkingChars = 0;
   let liveModel = model;
@@ -164,7 +172,12 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
       }
       if (chunk.trim()) textBoundary = false;
       streamedChars += chunk.length;
-      appendTurnEvent(turnId, "delta", { text: chunk });
+      if (waitingForText && chunk.trim()) {
+        waitingForText = false;
+        appendTurnEvent(turnId, "delta", {text: chunk, firstTextMs: Math.round(performance.now()-startedAt)});
+      } else {
+        appendTurnEvent(turnId, "delta", { text: chunk });
+      }
     },
     onUsage: (partial: Partial<UsageSnapshot>) => {
       receivedLiveUsage = true;
@@ -189,7 +202,12 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
         contextLimit,
         costUsd:
           lastUsage.costUsd ??
-          estimateTurnCostUsdForAgent(agentId, liveModel, inputTokens, outputTokens),
+          estimateTurnCostUsdForAgent(
+            agentId, liveModel,
+            // Match the analytics estimator's 10% cached-input weight.
+            agentId === "codex" ? inputTokens - Math.min(inputTokens, cachedReadTokens) * 0.9 : inputTokens,
+            outputTokens,
+          ),
         currency: lastUsage.currency ?? "USD",
         estimated: false,
       };
@@ -292,7 +310,12 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
       await runHttpProviderPrompt({
         providerId: agentId,
         config: providerConfig ?? DEFAULT_HTTP_PROVIDERS[agentId],
-        prompt: providerPrompt,
+        prompt: [
+          ctx.tutorContext.roadmap,
+          ctx.tutorContext.memory,
+          ctx.tutorContext.notes,
+          providerPrompt,
+        ].filter(Boolean).join("\n\n"),
         model,
         learningMode,
         projectContext,
@@ -314,7 +337,11 @@ async function executeTurn(turn: LiveTurn, ctx: TurnContext): Promise<void> {
         agentId,
         trackId,
         prompt: providerPrompt,
+        projectId: ctx.projectId,
+        learningMode,
+        serviceTier: ctx.serviceTier,
         systemContext: studySystemPrompt,
+        tutorContext: ctx.tutorContext,
         sessionMode,
         model,
         effort,
@@ -383,25 +410,34 @@ export async function openAcpTurn(
     typeof body.learnerPrompt === "string" && body.learnerPrompt.trim()
       ? body.learnerPrompt.trim().slice(0, 4000)
       : undefined;
+  const askingProgress = /\b(?:what(?:['’]s| is|s)? (?:left|next|remaining)|roadmap|my progress|where (?:were|are) we)\b/i.test(prompt);
   let graphMemorySection: string | undefined;
   try {
-    const graph = await loadKnowledgeGraphFromStore();
+    const graph = askingProgress ? EMPTY_KNOWLEDGE_GRAPH : await loadKnowledgeGraphFromStore();
     const projectId =
       typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
-    const brief = buildGraphMemoryContext(graph, { prompt, projectId });
-    graphMemorySection = brief?.promptSection;
+    const recent = graph.nodes.flatMap(node => {
+      const last = node.evidence.findLast(e => e.trackId === trackId);
+      return last ? [{node, at: last.timestamp}] : [];
+    }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3).map(entry => entry.node);
+    const focus = body.roadmap?.current ?? recent.map(n => n.label).join(" ");
+    const brief = buildGraphMemoryContext(graph, { prompt, projectId, objective: body.objective, focus });
+    const evidence = recent.filter(n=>!body.roadmap || brief?.promptSection.includes(n.label)).flatMap(n => {
+      const last = n.evidence.findLast(e => e.trackId === trackId && e.outcome);
+      return last?.note ? [`${n.label} (${last.outcome}): ${last.note.slice(0, 140)}`] : [];
+    });
+    graphMemorySection = [brief?.promptSection, ...evidence].filter(Boolean).join("\n") || undefined;
   } catch {
     // Non-fatal: proceed without memory brief if graph store is unavailable.
   }
 
-  const combinedExtraPrompt = [
-    learnerPrompt,
-    graphMemorySection,
-    KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION,
-    buildNotesSystemInstruction(cwd),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const notes = /\b(?:save|write|create|make|export|record|store|update|take)\b.{0,80}\b(?:notes?|summar(?:y|ies)|flashcards?|gap log)\b|\bsave (?:this|it|that)\b/i.test(prompt)
+    ? buildNotesSystemInstruction(cwd) : undefined;
+  const roadmap = roadmapContext(body.roadmap, body.objective);
+  const tutorContext = {roadmap, memory: graphMemorySection, resume: body.resume, switched: body.switched, notes};
+  const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION,
+    (learningMode === "explain" || learningMode === "plan" || body.roadmap) && ROADMAP_POLICY]
+    .filter(Boolean).join("\n\n");
   if (cwd && !isAllowedProjectPath(cwd)) {
     throw new TurnStartError(
       "Forbidden: project directory is not registered. Re-open the project in Mellon first.",
@@ -482,6 +518,9 @@ export async function openAcpTurn(
     effort,
     cwd,
     combinedExtraPrompt,
+    projectId: body.projectId,
+    serviceTier: body.serviceTier ?? body.speed,
+    tutorContext,
     providerConfig,
     history,
     attachments,

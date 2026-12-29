@@ -4,6 +4,7 @@ import * as React from "react";
 import { isHttpAgentId, DEFAULT_HTTP_PROVIDERS } from "@/lib/llm/providers";
 import { activeTrack, trackContext } from "@/lib/track-context";
 import { useContinuation } from "./useContinuation";
+import type { StudyStarter } from "@/lib/study-starters";
 import {toast} from "sonner";
 import {ACP_AGENTS} from "@/lib/acp/protocol";
 import type {SidebarNav} from "@/components/beautiful-ui/SidebarNav";
@@ -35,8 +36,8 @@ export function useMellonWorkspace() {
     agentSessions: agentState.agentSessions,
     selectedModels: rs.selectedModels,
     selectedEfforts: rs.selectedEfforts,
+    selectedSpeeds: rs.selectedSpeeds,
     activeProject: ws.activeProject,
-    learnerProfile: workspace.learnerProfile,
     knowledgeGraph: workspace.knowledgeGraph,
     inspectorOpen: ui.inspectorOpen,
     agentStatuses: agentState.agentStatuses,
@@ -378,7 +379,7 @@ export function useMellonWorkspace() {
     handleHandoffConfirm: actions.handleHandoffConfirm,
     handleHttpProviderChange: workspace.handleHttpProviderChange,
     handleKeybindsChange: workspace.handleKeybindsChange,
-    firstRun: ws.serverHydrated && workspace.profileLoaded && !rs.sessions.length && !workspace.learnerProfile.onboardingCompleted && !resume.hasMaterial,
+    modelPickerOpen: ui.modelPickerOpen,
     handleLearnerProfileChange: workspace.handleLearnerProfileChange,
     handleRecheck: actions.handleRecheck,
     handleRevertOnly: actions.handleRevertOnly,
@@ -439,7 +440,24 @@ export function useMellonWorkspace() {
     usageOpen: ui.usageOpen,
   };
 
+  function prepareStarter({ prompt, mode }: Pick<StudyStarter, "prompt" | "mode">) {
+    if (!ws.serverHydrated) return;
+    // Switch drafts first. Writing through the current track's change handler
+    // would replace the very draft we just put aside.
+    actions.openNewDraft();
+    ui.setLearningMode(mode);
+    const text = prompt.replace(/^\/\w+\s+/, "");
+    ui.promptInputRef.current = text;
+    ui.setPromptInput(text);
+    setPromptValueVersion(v => v + 1);
+    window.requestAnimationFrame(() => ui.promptTextareaRef.current?.focus());
+  }
+
   const shellContext = {
+    saveRoadmap: (turnId:string, roadmapOverride:import("@/lib/roadmap").Roadmap) => {
+      if(!rs.activeSessionId) return;
+      runtime.updateTrackTurns(rs.activeSessionId, turns=>turns.map(t=>t.id===turnId?{...t,roadmapOverride}:t));
+    },
     knowledgeGraph: workspace.knowledgeGraph,
     setWeeklyOpen,
     recipient,
@@ -471,10 +489,7 @@ export function useMellonWorkspace() {
     setLearningMode: ui.setLearningMode,
     needsAuth: derived.needsAuth,
     setupRequired: Boolean(derived.setupIssue),
-    prepareStarter: (prompt: string) => {
-      if (!ui.promptInputRef.current.trim()) setComposerForced(prompt);
-      ui.setModelPickerOpen(true);
-    },
+    prepareStarter,
     pendingPermissions: rs.pendingPermissions,
     probingAgent: agentState.probingAgent,
     rechecking: agentState.rechecking,
@@ -512,6 +527,11 @@ export function useMellonWorkspace() {
     if (ui.narrow) ui.setSidebarCollapsed(true);
   };
   const sidebarProps: React.ComponentProps<typeof SidebarNav> = {
+    focusTopics: workspace.learnerProfile.focusTopics,
+    onChooseTopic: topic => {
+      closeMobileSidebar();
+      prepareStarter({ prompt: topic, mode: workspace.learnerProfile.defaultMode });
+    },
     sessions: orderedSessions,
     trackContexts: contexts,
     keybinds: workspace.keybinds,
@@ -577,6 +597,7 @@ export function useMellonWorkspace() {
 
   const promptBarProps: React.ComponentProps<typeof PromptBar> = {
     resetKey: rs.activeSessionId || ui.activeDraftId || "new",
+    onAddProject: workspace.handleAddProject,
     compactNewThread: derived.turns.length === 0,
     workspaceLoading: !ws.serverHydrated,
     agentId: ui.agentId,
@@ -619,6 +640,9 @@ export function useMellonWorkspace() {
     efforts: derived.effectiveEfforts,
     effort: derived.effectiveEffort,
     onEffortChange: (e) => rs.setSelectedEfforts((prev) => ({...prev, [ui.agentId]: e})),
+    speeds: derived.activeSpeeds,
+    speed: derived.activeSpeed,
+    onSpeedChange: (s) => rs.setSelectedSpeeds((prev) => ({...prev, [ui.agentId]: s})),
     value: ui.promptInput,
     valueVersion: promptValueVersion,
     onValueChange: actions.handlePromptInputChange,

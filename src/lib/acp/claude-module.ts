@@ -1,3 +1,4 @@
+import type { AcpRuntimeLane } from "./study-lane";
 import {
   getPersistentAcpRuntime,
   type AcpProviderHooks,
@@ -27,6 +28,6 @@ export const CLAUDE_HOOKS: AcpProviderHooks = {
     defaultEstimateTurnCostUsd("claude", model, inputTokens, outputTokens),
 };
 
-export function getClaudeRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("claude", cwd, CLAUDE_HOOKS, trackId);
+export function getClaudeRuntime(cwd: string, lane: AcpRuntimeLane = "code"): PersistentAcpRuntime {
+  return getPersistentAcpRuntime("claude", cwd, CLAUDE_HOOKS, undefined, lane);
 }

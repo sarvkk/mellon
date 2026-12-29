@@ -39,6 +39,7 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
     turnsByTrack: rs.turnsByTrack,
     selectedModels: rs.selectedModels,
     selectedEfforts: rs.selectedEfforts,
+    selectedSpeeds: rs.selectedSpeeds,
     agentSessions: agentState.agentSessions,
     httpProviders: workspace.httpProviders,
     learnerProfile: workspace.learnerProfile,

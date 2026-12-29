@@ -6,6 +6,7 @@ function num(v: unknown): number | undefined {
 
 export function parseAcpUsagePayload(
   raw: Record<string, unknown>,
+  agentId?: string,
 ): Partial<UsageSnapshot> | null {
   const usage = (
     typeof raw.usage === "object" && raw.usage ? raw.usage : raw
@@ -17,7 +18,7 @@ export function parseAcpUsagePayload(
         ? (usage.cost as Record<string, unknown>)
         : undefined;
 
-  const inputTokens = num(usage.inputTokens) ?? num(usage.input_tokens) ?? num(usage.promptTokens);
+  const reportedInput = num(usage.inputTokens) ?? num(usage.input_tokens) ?? num(usage.promptTokens);
   const outputTokens =
     num(usage.outputTokens) ?? num(usage.output_tokens) ?? num(usage.completionTokens);
   const reasoningTokens =
@@ -25,6 +26,12 @@ export function parseAcpUsagePayload(
   const cachedReadTokens =
     num(usage.cachedReadTokens) ?? num(usage.cacheReadTokens) ?? num(usage.cached_read_tokens);
   const totalTokens = num(usage.totalTokens) ?? num(usage.total_tokens);
+  // codex-acp splits cache hits out of input. Older versions can report
+  // inclusive input, so use the total to distinguish the two formats.
+  const cached = (cachedReadTokens ?? 0) + (num(usage.cachedWriteTokens) ?? 0);
+  const inputTokens = agentId === "codex" && reportedInput !== undefined &&
+    totalTokens === reportedInput + cached + (outputTokens ?? 0)
+    ? reportedInput + cached : reportedInput;
   const contextUsed = num(raw.used) ?? num(usage.used) ?? totalTokens;
   const contextLimit =
     num(raw.size) ?? num(usage.size) ?? num(raw.limit) ?? num(usage.contextWindow);

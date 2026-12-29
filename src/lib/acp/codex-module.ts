@@ -1,15 +1,14 @@
+import { PersistentCodexAppServerRuntime } from "./codex-app-server-runtime";
+import type { AcpRuntimeLane } from "./study-lane";
 import {
-  getPersistentAcpRuntime,
+  pooledRuntime,
   type AcpProviderHooks,
   type LiveToolEvent,
-  type PersistentAcpRuntime,
+  PersistentAcpRuntime,
 } from "./acp-runtime";
 import { defaultEstimateTurnCostUsd } from "./provider-hooks";
 
-function normalizeCodexToolEvent(
-  update: Record<string, unknown>,
-  base: LiveToolEvent,
-): LiveToolEvent {
+function normalizeCodexToolEvent(update: Record<string, unknown>, base: LiveToolEvent): LiveToolEvent {
   const kind = String(update.kind || base.kind || "").toLowerCase();
   if (kind === "shell" || kind === "exec" || kind === "command") {
     return { ...base, kind: "terminal" };
@@ -27,6 +26,16 @@ export const CODEX_HOOKS: AcpProviderHooks = {
     defaultEstimateTurnCostUsd("codex", model, inputTokens, outputTokens),
 };
 
-export function getCodexRuntime(cwd: string, trackId?: string): PersistentAcpRuntime {
-  return getPersistentAcpRuntime("codex", cwd, CODEX_HOOKS, trackId);
+export function getCodexRuntime(cwd: string, lane: AcpRuntimeLane = "code") {
+  return pooledRuntime(
+    "codex",
+    cwd,
+    lane,
+    () =>
+      new PersistentCodexAppServerRuntime(
+        cwd,
+        lane,
+        new PersistentAcpRuntime("codex", cwd, CODEX_HOOKS, lane),
+      ),
+  );
 }

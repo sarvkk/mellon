@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {toast} from "sonner";
-import {retryPreferences} from "@/lib/preferences-sync";
+import {getCachedPreference, retryPreferences, setPreference} from "@/lib/preferences-sync";
 import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
@@ -10,6 +10,8 @@ import {ACP_AGENT_IDS, ACP_AGENTS, type AcpAgentId, type AcpBinaryStatus, type A
 import { MasteryProgress } from "../MasteryProgress";
 import { promotions } from "@/lib/learning-insights";
 import { DAY, feedbackEvents, recordLearning } from "@/lib/learning-insights";
+import {studyHistory} from "@/lib/agent-handoff";
+import {visibleAnswerMarkdown} from "@/lib/answer-markdown";
 import {EMPTY_KNOWLEDGE_GRAPH, extractConceptsFromAnswer, mergeConceptsIntoGraph, type KnowledgeGraphData} from "@/lib/knowledge-graph";
 import type {HttpProviderId} from "@/lib/llm/providers";
 import {useWorkspaceState} from "./useWorkspaceState";
@@ -23,6 +25,19 @@ interface UseWorkspaceRuntimeParams {
   runtime: ClientRuntime;
   ui: WorkspaceUiState;
   preservePromptRef?: React.RefObject<boolean>;
+}
+
+const SELECTED_SPEEDS_STORAGE_KEY = "mellon-selected-speeds:v1";
+
+function parseSelectedSpeeds(raw: unknown): Partial<Record<AcpAgentId, string>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Partial<Record<AcpAgentId, string>> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string" && v.trim() && (ACP_AGENT_IDS as readonly string[]).includes(k)) {
+      result[k as AcpAgentId] = v;
+    }
+  }
+  return result;
 }
 
 export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspaceRuntimeParams) {
@@ -62,6 +77,50 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
   const [showCalibration, setShowCalibration] = useRuntimeState(runtime, "showCalibration");
   const [selectedModels, setSelectedModels] = useRuntimeState(runtime, "selectedModels");
   const [selectedEfforts, setSelectedEfforts] = useRuntimeState(runtime, "selectedEfforts");
+  const [selectedSpeeds, setSelectedSpeedsState] = React.useState<
+    Partial<Record<AcpAgentId, string>>
+  >({});
+  const selectedSpeedsRef = React.useRef<Partial<Record<AcpAgentId, string>>>({});
+  const persistSelectedSpeeds = React.useCallback((next: Partial<Record<AcpAgentId, string>>) => {
+    setPreference("selectedSpeeds", next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(SELECTED_SPEEDS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
+  const setSelectedSpeeds = React.useCallback(
+    (
+      value:
+        | Partial<Record<AcpAgentId, string>>
+        | ((prev: Partial<Record<AcpAgentId, string>>) => Partial<Record<AcpAgentId, string>>),
+    ) => {
+      const prev = selectedSpeedsRef.current;
+      const next = typeof value === "function" ? value(prev) : value;
+      if (next === prev) return;
+      selectedSpeedsRef.current = next;
+      setSelectedSpeedsState(next);
+      persistSelectedSpeeds(next);
+    },
+    [persistSelectedSpeeds],
+  );
+  React.useEffect(() => {
+    let initial = parseSelectedSpeeds(getCachedPreference("selectedSpeeds", null));
+    if (Object.keys(initial).length === 0) {
+      try {
+        const raw = window.localStorage.getItem(SELECTED_SPEEDS_STORAGE_KEY);
+        if (raw) initial = parseSelectedSpeeds(JSON.parse(raw));
+      } catch {
+        // ignore corrupted storage
+      }
+    }
+    if (Object.keys(initial).length > 0) {
+      selectedSpeedsRef.current = initial;
+      setSelectedSpeedsState(initial);
+    }
+  }, []);
   const [pendingPermissions] = useRuntimeState(runtime, "pendingPermissions");
 
   const [agentStatuses, setAgentStatuses] = React.useState<AcpBinaryStatus[]>(
@@ -117,7 +176,6 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     effectiveCwd,
     httpProviders,
     setAgentSessions,
-    setSelectedModels,
     setSelectedEfforts,
     setProbeErrors,
     setAgentStatuses,
@@ -166,7 +224,9 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
       onAgentSession: (aid, info) => setAgentSessions((prev) => ({...prev, [aid]: info})),
       onAssistantDone: ({trackId, turnId, mode, answer}) => {
         const turns = runtime.getState().turnsByTrack[trackId] ?? [];
-        const previous = turns[turns.findIndex(t => t.id === turnId) - 1];
+        const index = turns.findIndex(t => t.id === turnId);
+        if (index < 0 || turns[index].incomplete) return;
+        const previous = studyHistory(turns.slice(0, index)).at(-1);
         if (answer.trim() && previous && Date.now() - Date.parse(previous.createdAt) >= DAY) {
           recordLearning(["returns"]);
         }
@@ -179,6 +239,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
             trackId,
             turnId,
             mode,
+            attempt: turns[index].prompt,
+            previousAnswer: previous && visibleAnswerMarkdown(previous.answerMarkdown),
             projectId: runtime.getState().sessions.find((session) => session.id === trackId)?.projectId,
           },
         );
@@ -213,6 +275,16 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
         else toast(message);
       },
       onWorkspaceHydrated: (ws) => {
+        if (ws.preferences && "selectedSpeeds" in ws.preferences) {
+          const hydratedSpeeds = parseSelectedSpeeds(ws.preferences.selectedSpeeds);
+          selectedSpeedsRef.current = hydratedSpeeds;
+          setSelectedSpeedsState(hydratedSpeeds);
+          try {
+            window.localStorage.setItem(SELECTED_SPEEDS_STORAGE_KEY, JSON.stringify(hydratedSpeeds));
+          } catch {
+            // ignore storage errors
+          }
+        }
         if (preservePromptRef?.current) {
           preservePromptRef.current = false;
           return;
@@ -265,6 +337,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     setSelectedModels,
     selectedEfforts,
     setSelectedEfforts,
+    selectedSpeeds,
+    setSelectedSpeeds,
     pendingPermissions,
   };
 
