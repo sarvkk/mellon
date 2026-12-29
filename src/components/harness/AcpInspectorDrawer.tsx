@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/drawer";
 import type { AcpBinaryStatus } from "@/lib/acp/protocol";
 import type { ResourceSnapshot } from "@/lib/acp/resources";
+import { pollInspectorResources } from "./inspector-resource-polling";
 
 function formatBytes(bytes: number | null | undefined): string {
   if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "—";
@@ -35,26 +36,10 @@ export function AcpInspectorDrawer({
 
   React.useEffect(() => {
     if (!open) return;
-    let cancelled = false;
-    const load = () => {
-      fetch("/api/acp/resources")
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Resource probe failed"))))
-        .then((data: ResourceSnapshot) => {
-          if (cancelled) return;
-          setResources(data);
-          setResourceError(null);
-        })
-        .catch((err: unknown) => {
-          if (cancelled) return;
-          setResourceError(err instanceof Error ? err.message : "Resource probe failed");
-        });
-    };
-    load();
-    const timer = window.setInterval(load, 2000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
+    return pollInspectorResources((data) => {
+      setResources(data);
+      setResourceError(null);
+    }, setResourceError);
   }, [open]);
 
   return (

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return NextResponse.json(getResourceSnapshot(), {
+    return NextResponse.json(await getResourceSnapshot(), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (err) {
