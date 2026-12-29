@@ -2,6 +2,7 @@ import { withTempEnv } from "./temp-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
@@ -42,6 +43,7 @@ import {
   patchWorkspaceForClient,
   saveWorkspaceForClient,
 } from "@/lib/workspace-service";
+import { TurnJournal, type ReadSync } from "@/lib/acp/turn-journal";
 import { WorkerLanePool } from "@/lib/acp/worker-lanes";
 import {
   preprocessStreamingMarkdown,
@@ -761,5 +763,267 @@ test("track deletion falls back to shared session parsing without JSON1", async 
       db.all = origAll;
       resetTurnBrokerForTests();
     }
+  });
+});
+
+test("TurnJournal.recover handles multi-delta, header-only, >64KB partial tail, >64KB lines, and uncommitted files", async () => {
+  await withTempEnv(async (dir) => {
+    const journalDir = path.join(dir, "turn-journal");
+    const journal = new TurnJournal(dir);
+    const base = {
+      trackId: "track-ht",
+      agentId: "codex" as const,
+      status: "running" as const,
+      lastSeq: 0,
+      createdAt: "2026-12-29T00:00:00.000Z",
+    };
+
+    // 1. Multi-delta completed turn (readEvents must still replay every event).
+    journal.create({ ...base, turnId: "multi-delta", prompt: "multi" });
+    for (let seq = 1; seq <= 25; seq++) {
+      journal.append("multi-delta", { seq, event: "delta", data: { text: `d${seq}` } });
+    }
+    journal.append("multi-delta", { seq: 26, event: "done", data: { mode: "live" } });
+
+    // 2. Header-only file (no committed events yet).
+    journal.create({ ...base, turnId: "header-only", prompt: "only header" });
+    journal.close("header-only");
+
+    const journalFile = (turnId: string) =>
+      path.join(journalDir, `${createHash("sha256").update(turnId).digest("hex")}.ndjson`);
+
+    // 3. Partial tail >64KB must truncate to lastNewline + 1 and never unlink.
+    journal.create({ ...base, turnId: "large-partial-tail", prompt: "tail" });
+    journal.append("large-partial-tail", { seq: 1, event: "delta", data: { text: "committed" } });
+    journal.close("large-partial-tail");
+    const tailFile = journalFile("large-partial-tail");
+    const committedSize = fs.statSync(tailFile).size;
+    fs.appendFileSync(tailFile, `{"seq":2,"event":"delta","data":{"text":"${"z".repeat(80 * 1024)}`);
+
+    // 4. Multi-byte UTF-8 straddling the 4KB header chunk boundary and the 64KB tail chunk boundary.
+    const emptyHeader = JSON.stringify({
+      version: 1, turnId: "utf8-head-split", trackId: base.trackId, agentId: base.agentId,
+      prompt: "", createdAt: base.createdAt,
+    });
+    const promptMarker = '"prompt":"';
+    const promptPrefixBytes = Buffer.byteLength(
+      emptyHeader.slice(0, emptyHeader.indexOf(promptMarker) + promptMarker.length),
+      "utf8",
+    );
+    const largePrompt = `${"a".repeat(4095 - promptPrefixBytes)}🚀${"λ".repeat(40 * 1024)}`;
+    journal.create({ ...base, turnId: "utf8-head-split", prompt: largePrompt });
+    journal.append("utf8-head-split", { seq: 1, event: "done", data: {} });
+
+    const marker = "MARKER";
+    const baseLine = `${JSON.stringify({ seq: 2, event: "done", data: { text: marker } })}\n`;
+    const markerIndex = baseLine.indexOf(marker);
+    const suffixLength =
+      65533 - Buffer.byteLength(baseLine.slice(markerIndex + marker.length), "utf8");
+    const splitTailText = `prefix-${"s".repeat(suffixLength)}🚀`;
+    journal.create({ ...base, turnId: "utf8-tail-split", prompt: "tail utf8" });
+    journal.append("utf8-tail-split", { seq: 1, event: "delta", data: { text: "first" } });
+    journal.append("utf8-tail-split", { seq: 2, event: "done", data: { text: splitTailText } });
+
+    // 5. Empty and newline-less uncommitted files must be unlinked.
+    const emptyFile = path.join(journalDir, `${"0".repeat(64)}.ndjson`);
+    const noNewlineFile = path.join(journalDir, `${"1".repeat(64)}.ndjson`);
+    fs.writeFileSync(emptyFile, "");
+    fs.writeFileSync(noNewlineFile, '{"version":1,"turnId":"uncommitted"');
+
+    const recovered = new TurnJournal(dir).recover();
+    const byId = new Map(recovered.map((t) => [t.turnId, t]));
+
+    assert.equal(byId.size, 5);
+    assert.equal(byId.get("multi-delta")?.status, "done");
+    assert.equal(byId.get("multi-delta")?.lastSeq, 26);
+    assert.equal(journal.readEvents("multi-delta").length, 26);
+
+    assert.equal(byId.get("header-only")?.status, "error");
+    assert.equal(byId.get("header-only")?.lastSeq, 1);
+    assert.deepEqual(journal.readEvents("header-only").map((e) => [e.seq, e.event]), [[1, "error"]]);
+
+    assert.ok(fs.existsSync(tailFile), "partial-tail file >64KB must not be unlinked");
+    assert.equal(byId.get("large-partial-tail")?.status, "error");
+    assert.equal(byId.get("large-partial-tail")?.lastSeq, 2);
+    assert.ok(fs.statSync(tailFile).size > committedSize, "interrupted error appended after truncating partial tail");
+    const tailEvents = journal.readEvents("large-partial-tail");
+    assert.deepEqual(tailEvents.map((e) => [e.seq, e.event]), [[1, "delta"], [2, "error"]]);
+    assert.deepEqual(tailEvents[0].data, { text: "committed" });
+    assert.deepEqual(tailEvents[1].data, {
+      interrupted: true,
+      message: "The agent turn was interrupted when Mellon restarted. Saved output is available.",
+    });
+
+    assert.equal(byId.get("utf8-head-split")?.prompt, largePrompt);
+    assert.equal(byId.get("utf8-head-split")?.status, "done");
+    assert.equal(byId.get("utf8-tail-split")?.status, "done");
+    assert.equal(byId.get("utf8-tail-split")?.lastSeq, 2);
+    assert.deepEqual(journal.readEvents("utf8-tail-split")[1].data, { text: splitTailText });
+
+    assert.equal(fs.existsSync(emptyFile), false);
+    assert.equal(fs.existsSync(noNewlineFile), false);
+  });
+});
+
+test("TurnJournal.recover skips newline-terminated malformed journals without unlinking them", async () => {
+  await withTempEnv(async (dir) => {
+    const journalDir = path.join(dir, "turn-journal");
+    const journal = new TurnJournal(dir);
+    const base = {
+      trackId: "track-ht",
+      agentId: "codex" as const,
+      status: "running" as const,
+      lastSeq: 0,
+      createdAt: "2026-12-29T00:00:00.000Z",
+    };
+    const journalFile = (turnId: string) =>
+      path.join(journalDir, `${createHash("sha256").update(turnId).digest("hex")}.ndjson`);
+
+    journal.create({ ...base, turnId: "malformed-last", prompt: "bad last" });
+    journal.close("malformed-last");
+    const malformedLastFile = journalFile("malformed-last");
+    fs.appendFileSync(malformedLastFile, "{not json}\n");
+
+    const malformedHeaderFile = path.join(journalDir, `${"2".repeat(64)}.ndjson`);
+    fs.writeFileSync(malformedHeaderFile, '{"version":1\n');
+
+    const recovered = new TurnJournal(dir).recover();
+    assert.deepEqual(recovered, []);
+    assert.equal(fs.existsSync(malformedLastFile), true);
+    assert.equal(fs.existsSync(malformedHeaderFile), true);
+  });
+});
+
+test("broker surfaces corrupt middle journal on deferred replay without deleting it or re-running the turn", async () => {
+  await withTempEnv(async (dir) => {
+    resetTurnBrokerForTests();
+    initializeTurnJournal(dir);
+    const input = {
+      turnId: "corrupt-middle",
+      trackId: "track-corrupt",
+      agentId: "codex" as const,
+      prompt: "keep my saved turn",
+    };
+    const live = createTurn(input);
+    appendTurnEvent(live.turnId, "delta", { text: "saved before corruption" });
+    appendTurnEvent(live.turnId, "done", { mode: "live" });
+    completeTurn(live.turnId, "done");
+    resetTurnBrokerForTests();
+
+    const journalFile = path.join(
+      dir,
+      "turn-journal",
+      `${createHash("sha256").update(input.turnId).digest("hex")}.ndjson`,
+    );
+    const lines = fs.readFileSync(journalFile, "utf8").trimEnd().split("\n");
+    assert.equal(lines.length, 3);
+    fs.writeFileSync(
+      journalFile,
+      `${lines[0]}\n{"not-json"\n${lines[1]}\n${lines[2]}\n`,
+    );
+    const before = fs.readFileSync(journalFile);
+
+    initializeTurnJournal(dir);
+    try {
+      const recovered = getTurn(input.turnId);
+      assert.ok(recovered, "valid header and last event advertise the turn");
+      assert.equal(recovered.status, "done");
+      assert.equal(recovered.lastSeq, 2);
+      assert.equal(getActiveTurnForTrack(input.trackId), undefined);
+
+      const events: TurnEvent[] = [];
+      const ends: string[] = [];
+      const subscription = subscribeTurn(input.turnId, 0, {
+        onEvent: (entry) => events.push(entry),
+        onEnd: (status) => ends.push(status),
+      });
+      assert.equal(subscription.found, true);
+      subscription.unsubscribe();
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+      assert.equal(events.length, 1);
+      assert.equal(events[0].seq, 3);
+      assert.equal(events[0].event, "error");
+      assert.equal((events[0].data as { corrupted?: boolean }).corrupted, true);
+      assert.equal((events[0].data as { interrupted?: boolean }).interrupted, true);
+      assert.match(String((events[0].data as { message?: string }).message), /corrupt/i);
+      assert.deepEqual(ends, ["error"]);
+
+      assert.equal(getTurn(input.turnId)?.status, "error");
+      assert.equal(getActiveTurnForTrack(input.trackId), undefined);
+      assert.deepEqual(listTurns({ trackId: input.trackId, activeOnly: true }), []);
+      assert.deepEqual(
+        fs.readFileSync(journalFile),
+        before,
+        "corrupt journal must be preserved on deferred replay",
+      );
+
+      // Retrying the same turn ID attaches to the recovered error turn and never starts a provider turn.
+      const retry = createTurn(input);
+      assert.equal(retry.turnId, input.turnId);
+      assert.equal(retry.status, "error");
+      assert.deepEqual(listTurns({ trackId: input.trackId, activeOnly: true }), []);
+    } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("TurnJournal.recover rejects unexpected short reads without truncating or unlinking journals", async () => {
+  await withTempEnv(async (dir) => {
+    const journalDir = path.join(dir, "turn-journal");
+    const journal = new TurnJournal(dir);
+    const turnId = "short-read";
+    journal.create({
+      turnId,
+      trackId: "track-ht",
+      agentId: "codex",
+      prompt: "short read",
+      status: "running",
+      lastSeq: 0,
+      createdAt: "2026-12-29T00:00:00.000Z",
+    });
+    journal.append(turnId, { seq: 1, event: "delta", data: { text: "keep" } });
+    journal.append(turnId, { seq: 2, event: "done", data: { mode: "live" } });
+    journal.close(turnId);
+    const file = path.join(
+      journalDir,
+      `${createHash("sha256").update(turnId).digest("hex")}.ndjson`,
+    );
+    const before = fs.readFileSync(file);
+
+    // Fragmented reads still succeed when every requested byte eventually arrives.
+    const fragmentedRead: ReadSync = (fd, buffer, offset, length, position) =>
+      fs.readSync(fd, buffer, offset, Math.min(7, length), position);
+    const recovered = new TurnJournal(dir, { readSync: fragmentedRead }).recover();
+    assert.deepEqual(
+      recovered.map((turn) => [turn.turnId, turn.status, turn.lastSeq]),
+      [[turnId, "done", 2]],
+    );
+    assert.deepEqual(fs.readFileSync(file), before);
+
+    // EOF on the first header read must not look like an uncommitted file to unlink.
+    let calls = 0;
+    const failHeaderRead: ReadSync = (fd, buffer, offset, length, position) => {
+      calls += 1;
+      if (calls === 1) return 0;
+      return fs.readSync(fd, buffer, offset, length, position);
+    };
+    assert.deepEqual(new TurnJournal(dir, { readSync: failHeaderRead }).recover(), []);
+    assert.equal(calls, 1);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(fs.existsSync(file), true);
+
+    // EOF during the tail scan must not truncate the committed events.
+    calls = 0;
+    const failTailRead: ReadSync = (fd, buffer, offset, length, position) => {
+      calls += 1;
+      if (calls === 2) return 0;
+      return fs.readSync(fd, buffer, offset, length, position);
+    };
+    assert.deepEqual(new TurnJournal(dir, { readSync: failTailRead }).recover(), []);
+    assert.equal(calls, 2);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(fs.existsSync(file), true);
   });
 });
