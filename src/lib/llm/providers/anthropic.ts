@@ -57,6 +57,45 @@ export async function probeAnthropicModels(
   return { models: fallback, reachable: Boolean(apiKey) };
 }
 
+function isOfficialAnthropicHost(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).hostname.toLowerCase() === "api.anthropic.com";
+  } catch {
+    return false;
+  }
+}
+
+function readTokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function withHistoryCacheControl(
+  historyMessages: Array<{ role: "user" | "assistant"; content: string }>,
+): Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> {
+  for (let i = historyMessages.length - 1; i >= 0; i--) {
+    const msg = historyMessages[i];
+    if (msg.content.trim().length > 0) {
+      const next: Array<{
+        role: "user" | "assistant";
+        content: string | Array<Record<string, unknown>>;
+      }> = historyMessages.slice();
+      next[i] = {
+        ...msg,
+        content: [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }],
+      };
+      return next;
+    }
+  }
+  return historyMessages;
+}
+
+interface AnthropicUsagePayload {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
 export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void> {
   const {
     baseUrl,
@@ -76,6 +115,9 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
     return;
   }
 
+  const endpoint = baseUrl.endsWith("/v1") ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
+  const isOfficialHost = isOfficialAnthropicHost(endpoint);
+
   const userContent: Array<Record<string, unknown>> = [
     ...imageAttachments.map((img) => ({
       type: "image",
@@ -84,12 +126,18 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
     { type: "text", text: userText },
   ];
 
+  const rawHistory = historyToChatMessages(history);
+  const historyMessages = isOfficialHost ? withHistoryCacheControl(rawHistory) : rawHistory;
   const messages = [
-    ...historyToChatMessages(history),
+    ...historyMessages,
     { role: "user", content: imageAttachments.length > 0 ? userContent : userText },
   ];
+  const systemField = isOfficialHost
+    ? systemPrompt.trim().length > 0
+      ? [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }]
+      : undefined
+    : systemPrompt;
 
-  const endpoint = baseUrl.endsWith("/v1") ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
   callbacks.onWire?.("out", {
     standard: "anthropic",
     endpoint,
@@ -108,7 +156,7 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
     body: JSON.stringify({
       model,
       max_tokens: 4096,
-      system: systemPrompt,
+      ...(systemField !== undefined ? { system: systemField } : {}),
       messages,
       stream: true,
     }),
@@ -125,7 +173,9 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let inputTokens = 0;
+  let uncachedInputTokens = 0;
+  let cacheCreationInputTokens = 0;
+  let cacheReadInputTokens = 0;
   let outputTokens = 0;
 
   while (true) {
@@ -144,9 +194,9 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
       try {
         const ev = JSON.parse(dataLine) as {
           type?: string;
-          message?: { usage?: { input_tokens?: number; output_tokens?: number } };
+          message?: { usage?: AnthropicUsagePayload };
           delta?: { type?: string; text?: string; thinking?: string };
-          usage?: { input_tokens?: number; output_tokens?: number };
+          usage?: AnthropicUsagePayload;
           error?: { message?: string };
         };
         if (ev.type === "error" && ev.error?.message) {
@@ -154,7 +204,12 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
           return;
         }
         if (ev.type === "message_start" && ev.message?.usage) {
-          inputTokens = ev.message.usage.input_tokens ?? inputTokens;
+          const u = ev.message.usage;
+          uncachedInputTokens = readTokenCount(u.input_tokens) ?? uncachedInputTokens;
+          cacheCreationInputTokens =
+            readTokenCount(u.cache_creation_input_tokens) ?? cacheCreationInputTokens;
+          cacheReadInputTokens = readTokenCount(u.cache_read_input_tokens) ?? cacheReadInputTokens;
+          outputTokens = readTokenCount(u.output_tokens) ?? outputTokens;
         }
         if (ev.type === "content_block_delta") {
           if (ev.delta?.type === "thinking_delta" && ev.delta.thinking) {
@@ -164,7 +219,12 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
           }
         }
         if (ev.type === "message_delta" && ev.usage) {
-          outputTokens = ev.usage.output_tokens ?? outputTokens;
+          const u = ev.usage;
+          uncachedInputTokens = readTokenCount(u.input_tokens) ?? uncachedInputTokens;
+          cacheCreationInputTokens =
+            readTokenCount(u.cache_creation_input_tokens) ?? cacheCreationInputTokens;
+          cacheReadInputTokens = readTokenCount(u.cache_read_input_tokens) ?? cacheReadInputTokens;
+          outputTokens = readTokenCount(u.output_tokens) ?? outputTokens;
         }
       } catch {
         // ignore malformed SSE frame
@@ -172,14 +232,24 @@ export async function runAnthropicPrompt(ctx: HttpDialectContext): Promise<void>
     }
   }
 
+  // Match UsageAnalytics' inclusive input convention for `agentId === "api"`.
+  const inputTokens = uncachedInputTokens + cacheCreationInputTokens + cacheReadInputTokens;
   if (inputTokens > 0 || outputTokens > 0) {
     callbacks.onUsage?.({
       inputTokens,
       outputTokens,
+      cachedReadTokens: cacheReadInputTokens,
       totalTokens: inputTokens + outputTokens,
       contextUsed: inputTokens + outputTokens,
     });
   }
-  callbacks.onWire?.("in", { standard: "anthropic", done: true, inputTokens, outputTokens });
+  callbacks.onWire?.("in", {
+    standard: "anthropic",
+    done: true,
+    inputTokens,
+    outputTokens,
+    cachedReadTokens: cacheReadInputTokens,
+    cacheCreationInputTokens,
+  });
   callbacks.onDone();
 }
