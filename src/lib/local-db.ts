@@ -34,6 +34,7 @@ export interface LocalDb {
   readonly kind: "node:sqlite" | "sql.js";
   readonly dbPath: string;
   readonly schemaVersion: number;
+  readonly inTransaction: boolean;
   exec(sql: string): void;
   run(sql: string, params?: SqlParam[]): void;
   all<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): T[];
@@ -394,6 +395,9 @@ async function openDatabase(dbPath: string, inMemory: boolean): Promise<LocalDb>
     kind: driver.kind,
     dbPath,
     schemaVersion: DB_SCHEMA_VERSION,
+    get inTransaction() {
+      return transactionDepth > 0;
+    },
     exec(sql) {
       if (transactionDepth === 0) db.transaction(() => driver.exec(sql));
       else driver.exec(sql);

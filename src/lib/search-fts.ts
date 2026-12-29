@@ -52,10 +52,10 @@ function compactBody(text: string): string {
     .slice(0, 20_000);
 }
 
-function deleteWhere(db: LocalDb, whereSql: string, params: (string | number | null)[]): void {
+function maintainIndex(db: LocalDb, update: () => void): void {
   if (!isFtsAvailable(db)) return;
   try {
-    db.run(`DELETE FROM search_fts WHERE ${whereSql}`, params);
+    update();
   } catch {
     // Search index maintenance must never break workspace persistence.
   }
@@ -69,15 +69,60 @@ function insertRow(
   title: string,
   body: string,
 ): void {
-  if (!isFtsAvailable(db)) return;
+  db.run(
+    `INSERT INTO search_fts (kind, ref_id, track_id, title, body) VALUES (?, ?, ?, ?, ?)`,
+    [kind, refId, trackId, title.slice(0, 500), body],
+  );
+}
+
+function insertTrackRow(db: LocalDb, trackId: string, title: string, extraText = ""): void {
+  insertRow(db, "track", trackId, trackId, title, compactBody(extraText || title));
+}
+
+function insertTurnRow(db: LocalDb, trackId: string, turn: FtsTurnLike): void {
+  const prompt = asText(turn.prompt);
+  const answer = visibleAnswerMarkdown(asText(turn.answerMarkdown ?? turn.answer));
+  insertRow(db, "turn", turn.id, trackId, prompt || "Untitled turn", compactBody(`${prompt}\n${answer}`));
+}
+
+type IndexedDocument = Pick<SearchDocument, "kind" | "title"> & { ref_id: string; body: string };
+type DocumentIndex = Map<string, IndexedDocument | null>;
+
+const syncedDocsCache = new WeakMap<LocalDb, { dataVersion: number; docs: DocumentIndex }>();
+
+function readDataVersion(db: LocalDb): number | null {
+  // sql.js owns a private in-memory image and checks for external writes on persist.
+  if (db.kind === "sql.js") return 0;
   try {
-    db.run(
-      `INSERT INTO search_fts (kind, ref_id, track_id, title, body) VALUES (?, ?, ?, ?, ?)`,
-      [kind, refId, trackId, title.slice(0, 500), body],
-    );
+    const value = db.get<{ data_version: number }>("PRAGMA data_version")?.data_version;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
   } catch {
-    // Search index maintenance must never break workspace persistence.
+    return null;
   }
+}
+
+function readIndexedDocuments(db: LocalDb): DocumentIndex {
+  const docs: DocumentIndex = new Map();
+  for (const row of db.all<IndexedDocument>(
+    "SELECT kind, ref_id, title, body FROM search_fts WHERE kind IN ('note', 'concept')",
+  )) {
+    const key = `${row.kind}:${row.ref_id}`;
+    // A duplicate needs a replacement even when its text matches.
+    docs.set(key, docs.has(key) ? null : row);
+  }
+  return docs;
+}
+
+function sameDocument(prior: IndexedDocument | null | undefined, next: IndexedDocument): boolean {
+  return prior?.title === next.title && prior.body === next.body;
+}
+
+function documentsMatch(prior: DocumentIndex, next: Map<string, IndexedDocument>): boolean {
+  if (prior.size !== next.size) return false;
+  for (const [key, row] of next) {
+    if (!sameDocument(prior.get(key), row)) return false;
+  }
+  return true;
 }
 
 export interface SearchDocument {
@@ -89,31 +134,46 @@ export interface SearchDocument {
 
 export function syncSearchDocuments(db: LocalDb, documents: SearchDocument[]): void {
   if (!isFtsAvailable(db)) return;
-  const existing = db.all<{ kind: string; ref_id: string; title: string; body: string }>(
-    "SELECT kind, ref_id, title, body FROM search_fts WHERE kind IN ('note', 'concept')",
-  );
-  const stale = new Map(existing.map((row) => [`${row.kind}:${row.ref_id}`, row]));
-  const changes: { document: SearchDocument; body: string; replace: boolean }[] = [];
-  for (const document of documents) {
-    const key = `${document.kind}:${document.id}`;
-    const body = compactBody(document.text);
-    const prior = stale.get(key);
-    stale.delete(key);
-    if (prior?.title === document.title.slice(0, 500) && prior.body === body) continue;
-    changes.push({ document, body, replace: Boolean(prior) });
+
+  const canCache = !db.inTransaction;
+  const dataVersion = canCache ? readDataVersion(db) : null;
+  const cached = syncedDocsCache.get(db);
+  let prior = cached && cached.dataVersion === dataVersion ? cached.docs : readIndexedDocuments(db);
+  const next = new Map<string, IndexedDocument>();
+  for (const { kind, id, title, text } of documents) {
+    next.set(`${kind}:${id}`, { kind, ref_id: id, title: title.slice(0, 500), body: compactBody(text) });
   }
-  if (!changes.length && !stale.size) return;
-  db.transaction(() => {
-    for (const { document, body, replace } of changes) {
-      if (replace) deleteWhere(db, "kind = ? AND ref_id = ?", [document.kind, document.id]);
-      insertRow(db, document.kind, document.id, null, document.title, body);
-    }
-    for (const row of stale.values()) deleteWhere(db, "kind = ? AND ref_id = ?", [row.kind, row.ref_id]);
-  });
+
+  let committedVersion = dataVersion;
+  if (!documentsMatch(prior, next)) {
+    syncedDocsCache.delete(db);
+    db.transaction(() => {
+      // A native writer can commit between our read and BEGIN IMMEDIATE.
+      committedVersion = canCache ? readDataVersion(db) : null;
+      if (committedVersion === null || committedVersion !== dataVersion) prior = readIndexedDocuments(db);
+      for (const key of prior.keys()) {
+        const row = next.get(key);
+        if (row && sameDocument(prior.get(key), row)) continue;
+        const separator = key.indexOf(":");
+        db.run("DELETE FROM search_fts WHERE kind = ? AND ref_id = ?", [
+          key.slice(0, separator), key.slice(separator + 1),
+        ]);
+      }
+      for (const [key, row] of next) {
+        if (sameDocument(prior.get(key), row)) continue;
+        insertRow(db, row.kind, row.ref_id, null, row.title, row.body);
+      }
+    });
+  }
+
+  // Nested transactions can still roll back after this function returns.
+  if (committedVersion === null) syncedDocsCache.delete(db);
+  else syncedDocsCache.set(db, { dataVersion: committedVersion, docs: next });
 }
 
 export function ftsDeleteNote(db: LocalDb, notePath: string): void {
-  deleteWhere(db, "kind = 'note' AND ref_id = ?", [notePath]);
+  syncedDocsCache.delete(db);
+  maintainIndex(db, () => db.run("DELETE FROM search_fts WHERE kind = 'note' AND ref_id = ?", [notePath]));
 }
 
 export function ftsIndexTrack(
@@ -122,30 +182,29 @@ export function ftsIndexTrack(
   title: string,
   extraText = "",
 ): void {
-  deleteWhere(db, "kind = 'track' AND ref_id = ?", [trackId]);
-  insertRow(db, "track", trackId, trackId, title, compactBody(extraText || title));
+  maintainIndex(db, () => {
+    db.run("DELETE FROM search_fts WHERE kind = 'track' AND ref_id = ?", [trackId]);
+    insertTrackRow(db, trackId, title, extraText);
+  });
 }
 
 export function ftsDeleteTrack(db: LocalDb, trackId: string): void {
-  deleteWhere(db, "track_id = ?", [trackId]);
+  maintainIndex(db, () => db.run("DELETE FROM search_fts WHERE track_id = ?", [trackId]));
+}
+
+function deleteTurnRow(db: LocalDb, trackId: string, turnId: string): void {
+  db.run("DELETE FROM search_fts WHERE kind = 'turn' AND track_id = ? AND ref_id = ?", [trackId, turnId]);
 }
 
 export function ftsIndexTurn(db: LocalDb, trackId: string, turn: FtsTurnLike): void {
-  ftsDeleteTurn(db, trackId, turn.id);
-  const prompt = asText(turn.prompt);
-  const answer = visibleAnswerMarkdown(asText(turn.answerMarkdown ?? turn.answer));
-  insertRow(
-    db,
-    "turn",
-    turn.id,
-    trackId,
-    prompt.slice(0, 500) || "Untitled turn",
-    compactBody(`${prompt}\n${answer}`),
-  );
+  maintainIndex(db, () => {
+    deleteTurnRow(db, trackId, turn.id);
+    insertTurnRow(db, trackId, turn);
+  });
 }
 
 export function ftsDeleteTurn(db: LocalDb, trackId: string, turnId: string): void {
-  deleteWhere(db, "kind = 'turn' AND track_id = ? AND ref_id = ?", [trackId, turnId]);
+  maintainIndex(db, () => deleteTurnRow(db, trackId, turnId));
 }
 
 const indexedDatabases = new WeakSet<LocalDb>();
@@ -158,13 +217,13 @@ export function ensureWorkspaceSearchIndex(db: LocalDb): void {
     db.transaction(() => {
       db.run("DELETE FROM search_fts WHERE kind IN ('track', 'turn')");
       for (const track of db.all<{ id: string; title: string }>("SELECT id, title FROM tracks")) {
-        ftsIndexTrack(db, track.id, track.title);
+        insertTrackRow(db, track.id, track.title);
       }
       for (const row of db.all<{ track_id: string; id: string; data: string }>(
         "SELECT track_id, id, data FROM turns",
       )) {
         const turn = JSON.parse(row.data) as FtsTurnLike;
-        ftsIndexTurn(db, row.track_id, { ...turn, id: row.id });
+        insertTurnRow(db, row.track_id, { ...turn, id: row.id });
       }
       db.run(
         `INSERT INTO app_state (key, value, updated_at) VALUES ('workspaceSearchVersion', '2', ?)
@@ -173,7 +232,7 @@ export function ensureWorkspaceSearchIndex(db: LocalDb): void {
       );
     });
   }
-  indexedDatabases.add(db);
+  if (!db.inTransaction) indexedDatabases.add(db);
 }
 
 /** Builds a safe FTS5 MATCH expression from free-form user input. */
@@ -204,7 +263,7 @@ function makeSnippet(text: string, needle: string, maxLength = 180): string {
   return `${start > 0 ? "…" : ""}${snippet}${start + maxLength < flat.length ? "…" : ""}`;
 }
 
-function searchWorkspaceLike(db: LocalDb, rawQuery: string, limit: number): SearchHit[] {
+export function searchWorkspaceLike(db: LocalDb, rawQuery: string, limit: number): SearchHit[] {
   const pattern = `%${escapeLike(rawQuery)}%`;
   const needle = rawQuery.toLowerCase();
   const hits: SearchHit[] = [];
