@@ -267,6 +267,47 @@ export interface TurnSubscription {
   unsubscribe: () => void;
 }
 
+function failCorruptReplay(
+  turn: LiveTurn,
+  floor: number,
+  handlers: TurnSubscriberHandlers,
+): TurnSubscription {
+  const entry: TurnEvent = {
+    seq: Math.max(turn.lastSeq, floor) + 1,
+    event: "error",
+    data: {
+      interrupted: true,
+      corrupted: true,
+      message: "Saved output for this turn is corrupted and could not be replayed. The journal file was left intact.",
+    },
+  };
+  try {
+    handlers.onEvent(entry);
+  } catch {
+    // The terminal error was still recorded; a broken subscriber cannot recover the replay.
+  }
+  if (turn.status === "running") {
+    turn.cancelled = true;
+    try {
+      turn.cancel?.();
+    } catch {
+      // Cancellation is best effort when replay cannot be trusted.
+    }
+    completeTurn(turn.turnId, "error");
+  } else {
+    turn.status = "error";
+    turn.finishedAtMs ??= Date.now();
+  }
+  queueMicrotask(() => {
+    try {
+      handlers.onEnd("error");
+    } catch {
+      // ignore
+    }
+  });
+  return { found: true, unsubscribe: () => undefined };
+}
+
 /**
  * Replays buffered events with seq > fromSeq, then streams live events until
  * the turn finishes. Safe to call after completion (replays and ends).
@@ -281,9 +322,17 @@ export function subscribeTurn(
   const floor = Number.isFinite(fromSeq) ? Math.max(0, Math.floor(fromSeq)) : 0;
   const journal = getJournal();
   const firstBuffered = turn.events[0]?.seq ?? Infinity;
-  const replay = journal && firstBuffered > floor + 1
-    ? [...journal.readEvents(turnId).filter((entry) => entry.seq < firstBuffered), ...turn.events]
-    : turn.events;
+  let replay = turn.events;
+  if (journal && firstBuffered > floor + 1) {
+    try {
+      replay = [
+        ...journal.readEvents(turnId).filter((entry) => entry.seq < firstBuffered),
+        ...turn.events,
+      ];
+    } catch {
+      return failCorruptReplay(turn, floor, handlers);
+    }
+  }
   for (const entry of replay) {
     if (entry.seq <= floor) continue;
     try {

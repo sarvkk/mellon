@@ -17,24 +17,111 @@ const HEADER_INITIAL_CHUNK_BYTES = 4 * 1024;
 const TAIL_INITIAL_CHUNK_BYTES = 64 * 1024;
 const MAX_SCAN_CHUNK_BYTES = 1024 * 1024;
 
-function readRange(fd: number, start: number, length: number): Buffer {
+export type ReadSync = (
+  fd: number,
+  buffer: Buffer,
+  offset: number,
+  length: number,
+  position: number,
+) => number;
+
+export interface TurnJournalOptions {
+  readSync?: ReadSync;
+}
+
+function defaultReadSync(
+  fd: number,
+  buffer: Buffer,
+  offset: number,
+  length: number,
+  position: number,
+): number {
+  return fs.readSync(fd, buffer, offset, length, position);
+}
+
+function readRange(readSync: ReadSync, fd: number, start: number, length: number): Buffer {
   const buf = Buffer.allocUnsafe(length);
   let filled = 0;
   while (filled < length) {
-    const read = fs.readSync(fd, buf, filled, length - filled, start + filled);
-    if (read === 0) break;
+    const read = readSync(fd, buf, filled, length - filled, start + filled);
+    if (read <= 0) {
+      throw new Error(`Unexpected end of journal while reading bytes ${start}..${start + length}.`);
+    }
     filled += read;
   }
-  return filled === length ? buf : buf.subarray(0, filled);
+  return buf;
+}
+
+function scanHeader(
+  readSync: ReadSync,
+  fd: number,
+  size: number,
+): { end: number; line: Buffer } | null {
+  const parts: Buffer[] = [];
+  let offset = 0;
+  let chunkSize = HEADER_INITIAL_CHUNK_BYTES;
+  while (offset < size) {
+    const chunk = readRange(readSync, fd, offset, Math.min(chunkSize, size - offset));
+    const newline = chunk.indexOf(0x0a);
+    if (newline !== -1) {
+      parts.push(chunk.subarray(0, newline));
+      return { end: offset + newline + 1, line: Buffer.concat(parts) };
+    }
+    parts.push(chunk);
+    offset += chunk.length;
+    chunkSize = Math.min(chunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+  }
+  return null;
+}
+
+function scanLastLine(
+  readSync: ReadSync,
+  fd: number,
+  minOffset: number,
+  size: number,
+): { end: number; line: Buffer } | null {
+  let cursor = size;
+  let chunkSize = TAIL_INITIAL_CHUNK_BYTES;
+  let committedEnd = -1;
+  const parts: Buffer[] = [];
+  while (cursor > minOffset) {
+    const start = Math.max(minOffset, cursor - chunkSize);
+    const chunk = readRange(readSync, fd, start, cursor - start);
+    let end = chunk.length;
+    if (committedEnd === -1) {
+      const newline = chunk.lastIndexOf(0x0a);
+      if (newline === -1) {
+        // Bytes after the last committed newline are an incomplete tail.
+        cursor = start;
+        chunkSize = Math.min(chunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+        continue;
+      }
+      committedEnd = start + newline + 1;
+      end = newline;
+    }
+    const previous = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
+    if (previous !== -1) {
+      parts.push(chunk.subarray(previous + 1, end));
+      break;
+    }
+    parts.push(chunk.subarray(0, end));
+    cursor = start;
+    chunkSize = Math.min(chunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+  }
+  if (committedEnd === -1) return null;
+  parts.reverse();
+  return { end: committedEnd, line: Buffer.concat(parts) };
 }
 
 export class TurnJournal {
   private readonly dir: string;
+  private readonly readSync: ReadSync;
   private readonly pathCache = new Map<string, string>();
   private readonly openHandles = new Map<string, OpenJournalHandle>();
 
-  constructor(home: string) {
+  constructor(home: string, options: TurnJournalOptions = {}) {
     this.dir = path.join(home, "turn-journal");
+    this.readSync = options.readSync ?? defaultReadSync;
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
 
@@ -142,110 +229,34 @@ export class TurnJournal {
       }
 
       // Scan forward from byte 0 in growing chunks for the first 0x0a (headerEnd).
-      let offset = 0;
-      let headerChunkSize = HEADER_INITIAL_CHUNK_BYTES;
-      const headerChunks: Buffer[] = [];
-      let headerEnd = -1;
-      while (offset < size) {
-        const chunk = readRange(fd, offset, Math.min(headerChunkSize, size - offset));
-        if (chunk.length === 0) break;
-        const nl = chunk.indexOf(0x0a);
-        if (nl !== -1) {
-          headerChunks.push(chunk.subarray(0, nl));
-          headerEnd = offset + nl + 1;
-          break;
-        }
-        headerChunks.push(chunk);
-        offset += chunk.length;
-        headerChunkSize = Math.min(headerChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
-      }
-
-      if (headerEnd === -1) {
-        // Scanning to EOF found zero 0x0a bytes: uncommitted header.
+      const head = scanHeader(this.readSync, fd, size);
+      if (!head) {
+        // Fully scanned to EOF without a newline: uncommitted header.
         unlinkUncommitted = true;
         return null;
       }
 
-      const firstNewline = headerEnd - 1;
-      const header = JSON.parse(Buffer.concat(headerChunks).toString("utf8")) as JournalHeader;
+      const header = JSON.parse(head.line.toString("utf8")) as JournalHeader;
       if (header.version !== 1 || this.file(header.turnId) !== file) {
         throw new Error(`Cannot read turn journal ${path.basename(file)}.`);
       }
 
-      if (size === headerEnd) {
+      if (size === head.end) {
         return { header, last: undefined };
       }
 
-      // Scan backward from EOF (starting at 64KB, clamped at headerEnd) for lastNewline.
-      // Never unlink based on a single chunk missing 0x0a.
-      let cursor = size;
-      let tailChunkSize = TAIL_INITIAL_CHUNK_BYTES;
-      let lastNewline = -1;
-      let lastChunk: Buffer | null = null;
-      let lastChunkStart = 0;
-      while (cursor > headerEnd) {
-        const start = Math.max(headerEnd, cursor - tailChunkSize);
-        const chunk = readRange(fd, start, cursor - start);
-        if (chunk.length === 0) {
-          cursor = start;
-          continue;
-        }
-        const nl = chunk.lastIndexOf(0x0a);
-        if (nl !== -1) {
-          lastNewline = start + nl;
-          lastChunk = chunk;
-          lastChunkStart = start;
-          break;
-        }
-        cursor = start;
-        tailChunkSize = Math.min(tailChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
+      // Scan backward from EOF for the last complete line; an incomplete tail
+      // is truncated to the last committed newline.
+      const tail = scanLastLine(this.readSync, fd, head.end, size);
+      const committedEnd = tail?.end ?? head.end;
+      if (repairTail && committedEnd < size) {
+        fs.ftruncateSync(fd, committedEnd);
       }
-
-      if (lastNewline === -1) {
-        lastNewline = firstNewline;
-      }
-
-      if (repairTail && lastNewline + 1 < size) {
-        fs.ftruncateSync(fd, lastNewline + 1);
-      }
-
-      if (lastNewline + 1 === headerEnd) {
+      if (!tail) {
         return { header, last: undefined };
       }
 
-      // Scan backward from lastNewline to the preceding 0x0a (clamped at headerEnd).
-      const tailParts: Buffer[] = [];
-      let prevCursor = lastNewline;
-      if (lastChunk !== null) {
-        const localLast = lastNewline - lastChunkStart;
-        if (localLast > 0) {
-          const prevLocal = lastChunk.lastIndexOf(0x0a, localLast - 1);
-          if (prevLocal !== -1) {
-            const lineBuf = lastChunk.subarray(prevLocal + 1, localLast);
-            return { header, last: JSON.parse(lineBuf.toString("utf8")) as TurnEvent };
-          }
-          tailParts.push(lastChunk.subarray(0, localLast));
-        }
-        prevCursor = lastChunkStart;
-      }
-
-      let prevChunkSize = TAIL_INITIAL_CHUNK_BYTES;
-      while (prevCursor > headerEnd) {
-        const start = Math.max(headerEnd, prevCursor - prevChunkSize);
-        const chunk = readRange(fd, start, prevCursor - start);
-        if (chunk.length === 0) break;
-        const prevLocal = chunk.lastIndexOf(0x0a);
-        if (prevLocal !== -1) {
-          tailParts.push(chunk.subarray(prevLocal + 1));
-          break;
-        }
-        tailParts.push(chunk);
-        prevCursor = start;
-        prevChunkSize = Math.min(prevChunkSize * 2, MAX_SCAN_CHUNK_BYTES);
-      }
-
-      tailParts.reverse();
-      return { header, last: JSON.parse(Buffer.concat(tailParts).toString("utf8")) as TurnEvent };
+      return { header, last: JSON.parse(tail.line.toString("utf8")) as TurnEvent };
     } finally {
       fs.closeSync(fd);
       if (unlinkUncommitted && repairTail) {

@@ -43,7 +43,7 @@ import {
   patchWorkspaceForClient,
   saveWorkspaceForClient,
 } from "@/lib/workspace-service";
-import { TurnJournal } from "@/lib/acp/turn-journal";
+import { TurnJournal, type ReadSync } from "@/lib/acp/turn-journal";
 import { WorkerLanePool } from "@/lib/acp/worker-lanes";
 import {
   preprocessStreamingMarkdown,
@@ -891,5 +891,139 @@ test("TurnJournal.recover skips newline-terminated malformed journals without un
     assert.deepEqual(recovered, []);
     assert.equal(fs.existsSync(malformedLastFile), true);
     assert.equal(fs.existsSync(malformedHeaderFile), true);
+  });
+});
+
+test("broker surfaces corrupt middle journal on deferred replay without deleting it or re-running the turn", async () => {
+  await withTempEnv(async (dir) => {
+    resetTurnBrokerForTests();
+    initializeTurnJournal(dir);
+    const input = {
+      turnId: "corrupt-middle",
+      trackId: "track-corrupt",
+      agentId: "codex" as const,
+      prompt: "keep my saved turn",
+    };
+    const live = createTurn(input);
+    appendTurnEvent(live.turnId, "delta", { text: "saved before corruption" });
+    appendTurnEvent(live.turnId, "done", { mode: "live" });
+    completeTurn(live.turnId, "done");
+    resetTurnBrokerForTests();
+
+    const journalFile = path.join(
+      dir,
+      "turn-journal",
+      `${createHash("sha256").update(input.turnId).digest("hex")}.ndjson`,
+    );
+    const lines = fs.readFileSync(journalFile, "utf8").trimEnd().split("\n");
+    assert.equal(lines.length, 3);
+    fs.writeFileSync(
+      journalFile,
+      `${lines[0]}\n{"not-json"\n${lines[1]}\n${lines[2]}\n`,
+    );
+    const before = fs.readFileSync(journalFile);
+
+    initializeTurnJournal(dir);
+    try {
+      const recovered = getTurn(input.turnId);
+      assert.ok(recovered, "valid header and last event advertise the turn");
+      assert.equal(recovered.status, "done");
+      assert.equal(recovered.lastSeq, 2);
+      assert.equal(getActiveTurnForTrack(input.trackId), undefined);
+
+      const events: TurnEvent[] = [];
+      const ends: string[] = [];
+      const subscription = subscribeTurn(input.turnId, 0, {
+        onEvent: (entry) => events.push(entry),
+        onEnd: (status) => ends.push(status),
+      });
+      assert.equal(subscription.found, true);
+      subscription.unsubscribe();
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+      assert.equal(events.length, 1);
+      assert.equal(events[0].seq, 3);
+      assert.equal(events[0].event, "error");
+      assert.equal((events[0].data as { corrupted?: boolean }).corrupted, true);
+      assert.equal((events[0].data as { interrupted?: boolean }).interrupted, true);
+      assert.match(String((events[0].data as { message?: string }).message), /corrupt/i);
+      assert.deepEqual(ends, ["error"]);
+
+      assert.equal(getTurn(input.turnId)?.status, "error");
+      assert.equal(getActiveTurnForTrack(input.trackId), undefined);
+      assert.deepEqual(listTurns({ trackId: input.trackId, activeOnly: true }), []);
+      assert.deepEqual(
+        fs.readFileSync(journalFile),
+        before,
+        "corrupt journal must be preserved on deferred replay",
+      );
+
+      // Retrying the same turn ID attaches to the recovered error turn and never starts a provider turn.
+      const retry = createTurn(input);
+      assert.equal(retry.turnId, input.turnId);
+      assert.equal(retry.status, "error");
+      assert.deepEqual(listTurns({ trackId: input.trackId, activeOnly: true }), []);
+    } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("TurnJournal.recover rejects unexpected short reads without truncating or unlinking journals", async () => {
+  await withTempEnv(async (dir) => {
+    const journalDir = path.join(dir, "turn-journal");
+    const journal = new TurnJournal(dir);
+    const turnId = "short-read";
+    journal.create({
+      turnId,
+      trackId: "track-ht",
+      agentId: "codex",
+      prompt: "short read",
+      status: "running",
+      lastSeq: 0,
+      createdAt: "2026-12-29T00:00:00.000Z",
+    });
+    journal.append(turnId, { seq: 1, event: "delta", data: { text: "keep" } });
+    journal.append(turnId, { seq: 2, event: "done", data: { mode: "live" } });
+    journal.close(turnId);
+    const file = path.join(
+      journalDir,
+      `${createHash("sha256").update(turnId).digest("hex")}.ndjson`,
+    );
+    const before = fs.readFileSync(file);
+
+    // Fragmented reads still succeed when every requested byte eventually arrives.
+    const fragmentedRead: ReadSync = (fd, buffer, offset, length, position) =>
+      fs.readSync(fd, buffer, offset, Math.min(7, length), position);
+    const recovered = new TurnJournal(dir, { readSync: fragmentedRead }).recover();
+    assert.deepEqual(
+      recovered.map((turn) => [turn.turnId, turn.status, turn.lastSeq]),
+      [[turnId, "done", 2]],
+    );
+    assert.deepEqual(fs.readFileSync(file), before);
+
+    // EOF on the first header read must not look like an uncommitted file to unlink.
+    let calls = 0;
+    const failHeaderRead: ReadSync = (fd, buffer, offset, length, position) => {
+      calls += 1;
+      if (calls === 1) return 0;
+      return fs.readSync(fd, buffer, offset, length, position);
+    };
+    assert.deepEqual(new TurnJournal(dir, { readSync: failHeaderRead }).recover(), []);
+    assert.equal(calls, 1);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(fs.existsSync(file), true);
+
+    // EOF during the tail scan must not truncate the committed events.
+    calls = 0;
+    const failTailRead: ReadSync = (fd, buffer, offset, length, position) => {
+      calls += 1;
+      if (calls === 2) return 0;
+      return fs.readSync(fd, buffer, offset, length, position);
+    };
+    assert.deepEqual(new TurnJournal(dir, { readSync: failTailRead }).recover(), []);
+    assert.equal(calls, 2);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(fs.existsSync(file), true);
   });
 });
