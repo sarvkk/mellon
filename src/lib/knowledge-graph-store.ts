@@ -802,9 +802,14 @@ export async function loadStudyGraph() {
   const readBatch = () => {
     if (batch.length === 0) return;
     const placeholders = batch.map(() => "?").join(", ");
-    // The original (track_id, seq) index scan breaks sequence ties by rowid.
+    // Only fetch tracks containing 'outcome', keeping all turns (and rowid tie-break)
+    // for those tracks. Bind `batch` once inside the subquery to stay under SQLite's 999-var limit.
     const rows = db.all<{ track_id: string; data: string }>(
-      `SELECT track_id, data FROM turns WHERE track_id IN (${placeholders})
+      `SELECT track_id, data FROM turns
+       WHERE track_id IN (
+         SELECT DISTINCT track_id FROM turns
+         WHERE track_id IN (${placeholders}) AND instr(data, 'outcome') > 0
+       )
        ORDER BY track_id, seq, rowid`,
       batch,
     );
@@ -822,8 +827,12 @@ export async function loadStudyGraph() {
     // Keep the original lookup and evidence key for IDs that cannot round-trip.
     readBatch();
     const rows = db.all<{ data: string }>(
-      "SELECT data FROM turns WHERE track_id = ? ORDER BY seq",
-      [id],
+      `SELECT data FROM turns
+       WHERE track_id = ? AND EXISTS (
+         SELECT 1 FROM turns t2 WHERE t2.track_id = ? AND instr(t2.data, 'outcome') > 0
+       )
+       ORDER BY seq`,
+      [id, id],
     );
     for (const row of rows) addTurn(id, row.data);
   }
