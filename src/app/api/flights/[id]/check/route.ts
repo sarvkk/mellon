@@ -2,16 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkFlightRepair } from "@/lib/flight-sim";
 import { lookupFlight } from "../../access";
-import {
-  mergeConceptsIntoGraph,
-  slugifyConceptId,
-  type KnowledgeGraphData,
-} from "@/lib/knowledge-graph";
-import {
-  gradeConceptInStore,
-  loadKnowledgeGraphFromStore,
-  saveKnowledgeGraphToStore,
-} from "@/lib/knowledge-graph-store";
+import { slugifyConceptId, type KnowledgeGraphData } from "@/lib/knowledge-graph";
+import { seedAndGradeConceptInStore } from "@/lib/knowledge-graph-store";
 import { parseJsonText, serverError } from "@/lib/wire-server";
 
 export const runtime = "nodejs";
@@ -48,36 +40,23 @@ export async function POST(
 
     if (result.passed) {
       const conceptId = slugifyConceptId(result.session.conceptLabel);
-      const current = await loadKnowledgeGraphFromStore();
-      if (!current.nodes.some((n) => n.id === conceptId)) {
-        const seeded = mergeConceptsIntoGraph(
-          current,
-          {
-            concepts: [
-              {
-                label: result.session.conceptLabel,
-                summary: `Verified via Flight Simulator (${result.session.mode}) in ${result.session.targetFile}`,
-                mastery: "practiced",
-              },
-            ],
-            edges: [],
-          },
-          {
-            trackId: `flight:${id}`,
-            turnId: `flight-seed-${id}`,
-            mode: "crucible",
-            projectId: existing.projectId,
-          },
-        );
-        await saveKnowledgeGraphToStore(seeded);
-      }
-
-      const graded = await gradeConceptInStore({
+      const graded = await seedAndGradeConceptInStore({
         conceptId,
-        rating: 4,
-        verifiedTransfer: true,
-        confidence: parsed.data.confidence,
-        note: `Survived ${result.session.mode} flight on ${result.session.targetFile} (${result.session.attempts} run${result.session.attempts === 1 ? "" : "s"}, real tests passed)`,
+        seed: {
+          label: result.session.conceptLabel,
+          summary: `Verified via Flight Simulator (${result.session.mode}) in ${result.session.targetFile}`,
+          mastery: "practiced",
+          trackId: `flight:${id}`,
+          turnId: `flight-seed-${id}`,
+          mode: "crucible",
+          projectId: existing.projectId,
+        },
+        grade: {
+          rating: 4,
+          verifiedTransfer: true,
+          confidence: parsed.data.confidence,
+          note: `Survived ${result.session.mode} flight on ${result.session.targetFile} (${result.session.attempts} run${result.session.attempts === 1 ? "" : "s"}, real tests passed)`,
+        },
       });
       updatedGraph = graded.graph;
       knockedOutIds = graded.knockedOutIds;

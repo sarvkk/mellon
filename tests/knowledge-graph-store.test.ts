@@ -3,11 +3,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { EMPTY_KNOWLEDGE_GRAPH, mergeConceptsIntoGraph, type ConceptEvidence } from "@/lib/knowledge-graph";
+import { createInitialFsrsState } from "@/lib/fsrs";
+import {
+  EMPTY_KNOWLEDGE_GRAPH,
+  mergeConceptsIntoGraph,
+  slugifyConceptId,
+  type ConceptEvidence,
+  type ConceptNode,
+  type KnowledgeGraphData,
+} from "@/lib/knowledge-graph";
 import {
   loadKnowledgeGraphFromStore,
   loadStudyGraph,
   saveKnowledgeGraphToStore,
+  seedAndGradeConceptInStore,
 } from "@/lib/knowledge-graph-store";
 import { getLocalDatabase, openLocalDatabase } from "@/lib/local-db";
 import { makeTurn } from "./make-turn";
@@ -202,5 +211,292 @@ test("study graph recovers ordered evidence across many tracks", async (t) => {
         : entry;
       assert.deepEqual(recovered.nodes[0].evidence[i], expected);
     }
+  });
+});
+
+function makeNode(id: string, tsIso: string, overrides?: Partial<ConceptNode>): ConceptNode {
+  const tsMs = Date.parse(tsIso);
+  return {
+    id,
+    label: `Label ${id}`,
+    summary: `Summary for ${id}`,
+    mastery: "practiced",
+    trackIds: ["t1"],
+    projectIds: ["p1"],
+    evidence: [],
+    updatedAt: tsIso,
+    fsrs: createInitialFsrsState(tsMs),
+    recallPrompts: [
+      {
+        id: `rp-${id}`,
+        question: `Explain ${id}`,
+        expectedInvariant: `Summary for ${id}`,
+        createdAt: tsIso,
+        source: "tutor",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test("saveKnowledgeGraphToStore diffs concepts, recall prompts, edges, and batches app_state", async (t) => {
+  await withTempEnv(async () => {
+    const t0 = "2026-01-01T00:00:00.000Z";
+    const t1 = "2026-01-02T00:00:00.000Z";
+    const nodes = Array.from({ length: 50 }, (_, i) =>
+      makeNode(`c-${i}`, t0, i === 0
+        ? {
+            recallPrompts: [
+              { id: "rp-keep", question: "Keep me", createdAt: t0, source: "tutor" },
+              { id: "rp-drop", question: "Drop me", createdAt: t0, source: "tutor" },
+              { id: "rp-move", question: "Move me", createdAt: t0, source: "tutor" },
+            ],
+          }
+        : undefined),
+    );
+    const initial: KnowledgeGraphData = {
+      version: 1,
+      updatedAt: t0,
+      nodes,
+      edges: [
+        { source: "c-0", target: "c-1", relation: "prerequisite", trackIds: ["t1"], weight: 1 },
+        // Pipe-delimiter collision pair: must stay distinct via JSON tuple diff key.
+        { source: "a|b", target: "c", relation: "relates_to", trackIds: ["t1"], weight: 1 },
+        { source: "a", target: "b|c", relation: "relates_to", trackIds: ["t1"], weight: 1 },
+        { source: "c-1", target: "c-2", relation: "relates_to", trackIds: ["t1"], weight: 1 },
+      ],
+    };
+
+    const savedInitial = await saveKnowledgeGraphToStore(initial, { replace: true });
+    const db = await getLocalDatabase();
+
+    // Update 1 node, shrink its prompts, move rp-move to c-1, delete 1 edge, update 1 edge, add 1 edge.
+    const nextNodes = savedInitial.nodes.map((node) => {
+      if (node.id === "c-0") {
+        return {
+          ...node,
+          summary: "Updated invariant",
+          updatedAt: t1,
+          recallPrompts: [{ id: "rp-keep", question: "Keep me", createdAt: t0, source: "tutor" as const }],
+        };
+      }
+      if (node.id === "c-1") {
+        return {
+          ...node,
+          updatedAt: t1,
+          recallPrompts: [
+            ...(node.recallPrompts ?? []),
+            { id: "rp-move", question: "Move me", createdAt: t0, source: "tutor" as const },
+          ],
+        };
+      }
+      return node;
+    });
+    const nextEdges = [
+      { source: "c-0", target: "c-1", relation: "prerequisite" as const, trackIds: ["t1"], weight: 2 },
+      { source: "a|b", target: "c", relation: "relates_to" as const, trackIds: ["t1"], weight: 1 },
+      { source: "c-2", target: "c-3", relation: "part_of" as const, trackIds: ["t1"], weight: 1 },
+    ];
+
+    const runs = t.mock.method(db, "run");
+    await saveKnowledgeGraphToStore(
+      { ...savedInitial, updatedAt: t1, nodes: nextNodes, edges: nextEdges },
+      { replace: true },
+    );
+
+    const calls = runs.mock.calls.map(({ arguments: [sql, params] }) => ({
+      sql: String(sql),
+      params,
+    }));
+    const conceptDeletes = calls.filter((c) => /DELETE FROM knowledge_concepts/i.test(c.sql));
+    const conceptUpserts = calls.filter((c) => /INSERT INTO knowledge_concepts/i.test(c.sql));
+    const promptDeletes = calls.filter((c) => /DELETE FROM recall_prompts/i.test(c.sql));
+    const promptUpserts = calls.filter((c) => /INSERT INTO recall_prompts/i.test(c.sql));
+    const edgeDeletes = calls.filter((c) => /DELETE FROM knowledge_edges/i.test(c.sql));
+    const edgeUpserts = calls.filter((c) => /INSERT INTO knowledge_edges/i.test(c.sql));
+    const appStateUpserts = calls.filter((c) => /INSERT INTO app_state/i.test(c.sql));
+
+    assert.equal(conceptDeletes.length, 0);
+    assert.equal(conceptUpserts.length, 2); // c-0 and c-1 only
+    assert.equal(promptDeletes.length, 1);
+    assert.deepEqual(promptDeletes[0].params, ["rp-drop"]);
+    assert.equal(promptUpserts.length, 1); // rp-move moved to c-1; rp-keep untouched
+    assert.equal(promptUpserts[0].params?.[0], "rp-move");
+    assert.equal(promptUpserts[0].params?.[1], "c-1");
+    assert.equal(edgeDeletes.length, 2); // a->b|c and c-1->c-2 deleted; a|b->c kept
+    assert.equal(edgeUpserts.length, 2); // c-0->c-1 weight updated and c-2->c-3 added
+    assert.equal(appStateUpserts.length, 1); // single multi-row upsert
+
+    // node:sqlite returns null-prototype row objects; copy to plain objects before deepEqual.
+    const remainingPrompts = db
+      .all<{ id: string; concept_id: string }>(
+        "SELECT id, concept_id FROM recall_prompts WHERE id IN ('rp-keep', 'rp-drop', 'rp-move') ORDER BY id",
+      )
+      .map((row) => ({ ...row }));
+    assert.deepEqual(remainingPrompts, [
+      { id: "rp-keep", concept_id: "c-0" },
+      { id: "rp-move", concept_id: "c-1" },
+    ]);
+    const remainingEdges = db
+      .all<{ source: string; target: string; weight: number }>(
+        "SELECT source, target, weight FROM knowledge_edges ORDER BY source, target",
+      )
+      .map((row) => ({ ...row }));
+    assert.deepEqual(remainingEdges, [
+      { source: "a|b", target: "c", weight: 1 },
+      { source: "c-0", target: "c-1", weight: 2 },
+      { source: "c-2", target: "c-3", weight: 1 },
+    ]);
+  });
+});
+
+test("seedAndGradeConceptInStore handles unseeded, seeded, synonym consolidation, cache refresh, and preserves .bak", async (t) => {
+  await withTempEnv(async (tmp) => {
+    const t0 = "2026-01-01T00:00:00.000Z";
+    const jsonPath = path.join(tmp, "knowledge-graph.json");
+    const bakPath = `${jsonPath}.bak`;
+
+    const initialGraph = await saveKnowledgeGraphToStore(
+      {
+        version: 1,
+        updatedAt: t0,
+        nodes: [
+          makeNode("existing-concept", t0, {
+            trackIds: ["study-1"],
+            evidence: [{ trackId: "study-1", turnId: "turn-0", mode: "explain", timestamp: t0 }],
+          }),
+        ],
+        edges: [],
+      },
+      { replace: true },
+    );
+    const preFlightRaw = fs.readFileSync(jsonPath, "utf8");
+
+    // (a) Unseeded concept: writes [seed, grade] evidence with flight trackId and preserves pre-flight .bak.
+    const unseededId = slugifyConceptId("Write Ahead Log");
+    const unseeded = await seedAndGradeConceptInStore({
+      conceptId: unseededId,
+      seed: {
+        label: "Write Ahead Log",
+        summary: "Verified via Flight Simulator (sabotage) in src/wal.ts",
+        mastery: "practiced",
+        trackId: "flight:f1",
+        turnId: "flight-seed-f1",
+        mode: "crucible",
+        projectId: "proj-1",
+      },
+      grade: {
+        rating: 4,
+        verifiedTransfer: true,
+        confidence: 3,
+        note: "Survived sabotage flight",
+      },
+    });
+    assert.ok(unseeded.updatedNode);
+    assert.equal(unseeded.updatedNode.trackIds[0], "flight:f1");
+    assert.equal(unseeded.updatedNode.mastery, "mastered");
+    assert.equal(unseeded.updatedNode.fsrs?.reps, 1);
+    assert.equal(unseeded.updatedNode.evidence.length, 2);
+    assert.equal(unseeded.updatedNode.evidence[0].turnId, "flight-seed-f1");
+    assert.equal(unseeded.updatedNode.evidence[0].outcome, undefined);
+    assert.equal(unseeded.updatedNode.evidence[1].trackId, "flight:f1");
+    assert.equal(unseeded.updatedNode.evidence[1].outcome, "transferred");
+    assert.equal(unseeded.updatedNode.evidence[1].confidence, 3);
+    assert.equal(fs.readFileSync(bakPath, "utf8"), preFlightRaw);
+    assert.equal(JSON.parse(fs.readFileSync(jsonPath, "utf8")).revision, unseeded.graph.revision);
+
+    // Read cache is refreshed immediately after seedAndGradeConceptInStore.
+    const db = await getLocalDatabase();
+    const allMock = t.mock.method(db, "all");
+    const cachedAfterSeed = await loadKnowledgeGraphFromStore();
+    assert.equal(cachedAfterSeed.revision, unseeded.graph.revision);
+    assert.equal(
+      allMock.mock.calls.filter(({ arguments: [sql] }) =>
+        /\bFROM (knowledge_concepts|knowledge_edges)\b/.test(sql),
+      ).length,
+      0,
+    );
+    allMock.mock.restore();
+
+    // (b) Already-seeded concept: does not emit a duplicate seed evidence entry.
+    const alreadySeeded = await seedAndGradeConceptInStore({
+      conceptId: "existing-concept",
+      seed: {
+        label: "Existing Concept",
+        summary: "Should not re-seed",
+        mastery: "practiced",
+        trackId: "flight:f2",
+        turnId: "flight-seed-f2",
+        mode: "crucible",
+        projectId: "proj-2",
+      },
+      grade: {
+        rating: 4,
+        verifiedTransfer: true,
+        note: "Passed on existing concept",
+      },
+    });
+    assert.ok(alreadySeeded.updatedNode);
+    assert.equal(alreadySeeded.updatedNode.evidence.length, 2); // original turn-0 + grade only
+    assert.equal(alreadySeeded.updatedNode.evidence.some((e) => e.turnId === "flight-seed-f2"), false);
+    assert.equal(alreadySeeded.updatedNode.trackIds[0], "study-1");
+    assert.equal(alreadySeeded.updatedNode.projectIds.includes("proj-2"), false);
+    assert.notEqual(initialGraph.revision, alreadySeeded.graph.revision);
+
+    // (c) Unconsolidated synonym in SQLite (`key-value-cache`, reps: 5) increments to reps: 6.
+    const synonymNode = makeNode("key-value-cache", t0, {
+      label: "Key-Value Cache",
+      fsrs: {
+        ...createInitialFsrsState(Date.parse(t0)),
+        state: "review",
+        reps: 5,
+        stability: 12,
+      },
+    });
+    db.run(
+      `INSERT INTO knowledge_concepts
+        (id, label, summary, mastery, stability, difficulty, reps, lapses, due_at, updated_at, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        synonymNode.id,
+        synonymNode.label,
+        synonymNode.summary,
+        synonymNode.mastery,
+        synonymNode.fsrs!.stability,
+        synonymNode.fsrs!.difficulty,
+        synonymNode.fsrs!.reps,
+        synonymNode.fsrs!.lapses,
+        synonymNode.fsrs!.dueAt,
+        synonymNode.updatedAt,
+        JSON.stringify(synonymNode),
+      ],
+    );
+    const kvId = slugifyConceptId("Key Value Cache");
+    assert.equal(kvId, "kv-cache");
+    const consolidated = await seedAndGradeConceptInStore({
+      conceptId: kvId,
+      seed: {
+        label: "Key Value Cache",
+        summary: "Verified via Flight Simulator",
+        mastery: "practiced",
+        trackId: "flight:f3",
+        turnId: "flight-seed-f3",
+        mode: "crucible",
+      },
+      grade: {
+        rating: 4,
+        verifiedTransfer: true,
+        note: "Survived KV cache flight",
+      },
+    });
+    assert.ok(consolidated.updatedNode);
+    assert.equal(consolidated.updatedNode.id, "kv-cache");
+    assert.equal(consolidated.updatedNode.fsrs?.reps, 6);
+    assert.equal(consolidated.graph.nodes.some((n) => n.id === "key-value-cache"), false);
+    assert.equal(
+      db.get("SELECT id FROM knowledge_concepts WHERE id = 'key-value-cache'"),
+      null,
+    );
+    assert.equal(consolidated.updatedNode.evidence.some((e) => e.turnId === "flight-seed-f3"), false);
   });
 });
