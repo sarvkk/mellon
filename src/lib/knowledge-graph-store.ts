@@ -84,7 +84,7 @@ interface GraphCacheEntry {
 
 interface StudyGraphCacheEntry {
   dataVersion: number | null;
-  writeEpoch: number;
+  turnsWriteEpoch: number;
   graphRevision: string;
 }
 
@@ -822,7 +822,7 @@ const STUDY_TRACK_BATCH_SIZE = 500;
 export async function loadStudyGraph() {
   const db = await getLocalDatabase();
   const startVersion = readDataVersion(db);
-  const startEpoch = db.writeEpoch;
+  const startEpoch = db.turnsWriteEpoch;
   const graph = await loadKnowledgeGraphFromStore();
   const graphRevision = graph.revision;
   const canCache = !db.inTransaction && (db.kind === "sql.js" || startVersion !== null);
@@ -832,10 +832,10 @@ export async function loadStudyGraph() {
     if (
       cached &&
       cached.dataVersion === startVersion &&
-      cached.writeEpoch === startEpoch &&
+      cached.turnsWriteEpoch === startEpoch &&
       cached.graphRevision === graphRevision &&
       readDataVersion(db) === startVersion &&
-      db.writeEpoch === startEpoch
+      db.turnsWriteEpoch === startEpoch
     ) {
       return graph;
     }
@@ -904,11 +904,11 @@ export async function loadStudyGraph() {
       graphRevision !== undefined &&
       !db.inTransaction &&
       readDataVersion(db) === startVersion &&
-      db.writeEpoch === startEpoch
+      db.turnsWriteEpoch === startEpoch
     ) {
       studyGraphCache.set(db, {
         dataVersion: startVersion,
-        writeEpoch: startEpoch,
+        turnsWriteEpoch: startEpoch,
         graphRevision,
       });
     }
