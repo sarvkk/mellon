@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/sarvkk/mellon/compare/v0.8.0...v0.8.1) (2026-12-29)
+
+### Features
+
+* **graph:** upgrade 2D/3D knowledge graph, persist session token, and UI polish ([#46](https://github.com/sarvkk/mellon/issues/46)) ([02d8983](https://github.com/sarvkk/mellon/commit/02d89834749b1a1f2b7c5831315577457eafaf1b))
+* **sidebar:** stack provider icons on tracks and refresh README screenshots ([91b408c](https://github.com/sarvkk/mellon/commit/91b408c9a0912d11651d429c41ca8c9ff7c35cca))
+
 ## [0.8.0](https://github.com/sarvkk/mellon/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 ### Features
