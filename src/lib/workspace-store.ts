@@ -31,6 +31,7 @@ export interface WorkspaceTurn {
 export interface WorkspaceSnapshot {
   sessions: WorkspaceSession[];
   turnsByTrack: Record<string, WorkspaceTurn[]>;
+  unchangedTrackIds?: string[];
   drafts: unknown[];
   draftsByTrack: Record<string, string>;
   composerDraft: string;
@@ -193,6 +194,12 @@ export class WorkspaceConflictError extends Error {
   }
 }
 
+const TURN_QUERY_CHUNK_SIZE = 500;
+
+function isWellFormedTrackId(id: string): boolean {
+  return !id.includes("\0") && id.isWellFormed();
+}
+
 export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): { savedAt: string; revision: string } {
   const hasSessions = Array.isArray(input.sessions);
   const sessions: WorkspaceSession[] = hasSessions
@@ -229,16 +236,64 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
           )
           .map((row) => [row.id, row]),
       );
-      const existingTurnsByTrack = new Map<string, Map<string, { seq: number; data: string }>>();
-      for (const row of db.all<{ track_id: string; id: string; seq: number; data: string }>(
-        "SELECT track_id, id, seq, data FROM turns",
-      )) {
-        let trackMap = existingTurnsByTrack.get(row.track_id);
-        if (!trackMap) {
-          trackMap = new Map();
-          existingTurnsByTrack.set(row.track_id, trackMap);
+      const unchangedTracks = new Set<string>();
+      if (Array.isArray(input.unchangedTrackIds)) {
+        for (const id of input.unchangedTrackIds) {
+          if (
+            typeof id === "string" &&
+            existingTracks.has(id) &&
+            !Object.hasOwn(turnsByTrack, id)
+          ) {
+            unchangedTracks.add(id);
+          }
         }
-        trackMap.set(row.id, { seq: row.seq, data: row.data });
+      }
+      const dirtyTrackIds: string[] = [];
+      const dirtyTrackIdSet = new Set<string>();
+      for (const session of sessions) {
+        if (unchangedTracks.has(session.id) || dirtyTrackIdSet.has(session.id)) continue;
+        dirtyTrackIdSet.add(session.id);
+        dirtyTrackIds.push(session.id);
+      }
+      const existingTurnsByTrack = new Map<string, Map<string, { seq: number; data: string }>>();
+      if (dirtyTrackIds.length > 0) {
+        const recordTurnRow = (row: {
+          track_id: string;
+          id: string;
+          seq: number;
+          data: string;
+        }) => {
+          let trackMap = existingTurnsByTrack.get(row.track_id);
+          if (!trackMap) {
+            trackMap = new Map();
+            existingTurnsByTrack.set(row.track_id, trackMap);
+          }
+          trackMap.set(row.id, { seq: row.seq, data: row.data });
+        };
+        const chunkableIds: string[] = [];
+        const fallbackIds: string[] = [];
+        for (const id of dirtyTrackIds) {
+          if (isWellFormedTrackId(id)) chunkableIds.push(id);
+          else fallbackIds.push(id);
+        }
+        for (let i = 0; i < chunkableIds.length; i += TURN_QUERY_CHUNK_SIZE) {
+          const chunk = chunkableIds.slice(i, i + TURN_QUERY_CHUNK_SIZE);
+          const placeholders = chunk.map(() => "?").join(", ");
+          for (const row of db.all<{ track_id: string; id: string; seq: number; data: string }>(
+            `SELECT track_id, id, seq, data FROM turns WHERE track_id IN (${placeholders})`,
+            chunk,
+          )) {
+            recordTurnRow(row);
+          }
+        }
+        for (const id of fallbackIds) {
+          for (const row of db.all<{ track_id: string; id: string; seq: number; data: string }>(
+            "SELECT track_id, id, seq, data FROM turns WHERE track_id = ?",
+            [id],
+          )) {
+            if (row.track_id === id) recordTurnRow(row);
+          }
+        }
       }
 
       const incomingIds = new Set(sessions.map((s) => s.id));
@@ -274,6 +329,8 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
         } else if (existing.sort_order !== index) {
           db.run("UPDATE tracks SET sort_order = ? WHERE id = ?", [index, session.id]);
         }
+
+        if (unchangedTracks.has(session.id)) return;
 
         const turns = Array.isArray(turnsByTrack[session.id]) ? turnsByTrack[session.id] : [];
         const existingTurns = existingTurnsByTrack.get(session.id) ?? new Map();

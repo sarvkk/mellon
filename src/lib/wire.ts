@@ -155,6 +155,7 @@ export const workspaceSessionSchema = z
 export const workspaceSnapshotPayloadSchema = z.object({
   sessions: z.array(workspaceSessionSchema).optional(),
   turnsByTrack: z.record(z.string(), z.array(workspaceTurnSchema)).optional(),
+  unchangedTrackIds: z.array(z.string().min(1)).optional(),
   drafts: z.array(z.unknown()).optional(),
   draftsByTrack: z.record(z.string(), z.string()).optional(),
   composerDraft: z.string().optional(),

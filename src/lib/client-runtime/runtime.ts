@@ -74,6 +74,25 @@ function draftSignature(
   });
 }
 
+function snapshotTurnRefs(
+  sessions: RuntimeState["sessions"],
+  turnsByTrack: RuntimeState["turnsByTrack"],
+): Map<string, readonly HarnessTurn[]> {
+  const refs = new Map<string, readonly HarnessTurn[]>();
+  for (const session of sessions) {
+    const list = turnsByTrack[session.id];
+    if (list !== undefined) refs.set(session.id, list);
+  }
+  return refs;
+}
+
+function isWorkspaceConflictError(error: unknown): boolean {
+  return (
+    error instanceof TransportRpcError &&
+    (error.status === 409 || error.code === "409" || error.code === "conflict")
+  );
+}
+
 /**
  * Framework-agnostic client store: owns workspace state, transport calls,
  * turn stream reconciliation/resume, and debounced persistence. React (or any
@@ -93,6 +112,7 @@ export class ClientRuntime {
   private draftSavesInFlight = 0;
   private lastDraftPayload: DraftPayload | null = null;
   private lastSavedDraftSig: string | null = null;
+  private lastSavedTurnsByTrack = new Map<string, readonly HarnessTurn[]>();
   private hydrateStarted = false;
   private disposed = false;
   private readonly activeTurns = new Map<string, ActiveTurnEntry>();
@@ -209,6 +229,34 @@ export class ClientRuntime {
     };
   }
 
+  private buildDeltaPersistencePayload(): {
+    payload: WorkspaceSnapshotPayload;
+    turnRefs: Map<string, readonly HarnessTurn[]>;
+  } {
+    const turnRefs = snapshotTurnRefs(this.state.sessions, this.state.turnsByTrack);
+    const trimmedTurns: Record<string, HarnessTurn[]> = {};
+    const unchangedTrackIds: string[] = [];
+    for (const [trackId, list] of turnRefs.entries()) {
+      if (this.lastSavedTurnsByTrack.get(trackId) === list) {
+        unchangedTrackIds.push(trackId);
+      } else {
+        trimmedTurns[trackId] = list.map(trimTurnForPersistence);
+      }
+    }
+    return {
+      payload: {
+        sessions: this.state.sessions as unknown as WorkspaceSnapshotPayload["sessions"],
+        activeSessionId: this.state.activeSessionId,
+        turnsByTrack: trimmedTurns as unknown as WorkspaceSnapshotPayload["turnsByTrack"],
+        selectedModels: this.state.selectedModels as Record<string, string>,
+        selectedEfforts: this.state.selectedEfforts as Record<string, string>,
+        showCalibration: this.state.showCalibration,
+        ...(unchangedTrackIds.length > 0 ? { unchangedTrackIds } : {}),
+      },
+      turnRefs,
+    };
+  }
+
   private scheduleWorkspaceSave(): void {
     if (!this.state.serverHydrated || this.disposed) return;
     const streaming = this.isAnyStreaming();
@@ -242,12 +290,18 @@ export class ClientRuntime {
     return { ...this.buildPersistencePayload(), ...this.lastDraftPayload };
   }
 
-  private enqueueSave(scope: "workspace" | "draft", snapshot: () => WorkspaceSnapshotPayload): Promise<void> {
+  private enqueueSave(
+    scope: "workspace" | "draft",
+    snapshot: () => {
+      payload: WorkspaceSnapshotPayload;
+      turnRefs?: Map<string, readonly HarnessTurn[]>;
+    },
+  ): Promise<void> {
     const drafts = scope === "draft";
     const queue = drafts ? this.draftWrites : this.workspaceWrites;
     if (drafts) this.draftSavesInFlight += 1;
     const next = queue.then(async () => {
-      const payload = snapshot();
+      const { payload, turnRefs } = snapshot();
       const result = await this.transport.saveWorkspace({
         ...payload,
         expectedRevision: drafts ? this.draftRevision : this.workspaceRevision,
@@ -268,8 +322,14 @@ export class ClientRuntime {
       ) {
         this.lastSavedDraftSig = draftSignature(payload);
       }
+      if (!drafts && turnRefs) {
+        this.lastSavedTurnsByTrack = turnRefs;
+      }
       this.hooks.onSaveStatus?.(scope, null);
     }).catch((error: unknown) => {
+      if (!drafts && isWorkspaceConflictError(error)) {
+        this.lastSavedTurnsByTrack.clear();
+      }
       const message = error instanceof Error ? error.message : "Could not save changes.";
       if (this.hooks.onSaveStatus) this.hooks.onSaveStatus(scope, message);
       else this.hooks.onToast?.(message, "error");
@@ -283,7 +343,7 @@ export class ClientRuntime {
 
   private async flushWorkspaceSave(): Promise<void> {
     if (!this.state.serverHydrated) return;
-    await this.enqueueSave("workspace", () => this.buildPersistencePayload());
+    await this.enqueueSave("workspace", () => this.buildDeltaPersistencePayload());
   }
 
   saveDraftsNow(payload: DraftPayload): void {
@@ -297,7 +357,7 @@ export class ClientRuntime {
     this.draftTimer = setTimeout(() => {
       this.draftTimer = null;
       if (!this.state.serverHydrated) return;
-      void this.enqueueSave("draft", () => payload as unknown as WorkspaceSnapshotPayload);
+      void this.enqueueSave("draft", () => ({ payload: payload as unknown as WorkspaceSnapshotPayload }));
     }, 250);
   }
 
@@ -348,6 +408,7 @@ export class ClientRuntime {
           activeSessionId: server.activeSessionId || local.activeSessionId,
         };
       }
+      this.lastSavedTurnsByTrack.clear();
       if (loaded || migrate) {
         const { composerDraft, ...state } = normalizeWorkspaceSnapshot(snapshot);
         this.setState(state, { persist: false });
@@ -355,12 +416,22 @@ export class ClientRuntime {
         if (this.draftTimer !== null) clearTimeout(this.draftTimer);
         this.draftTimer = null;
         this.lastDraftPayload = { drafts: state.drafts, draftsByTrack: state.draftsByTrack, composerDraft };
-        if (!migrate) this.lastSavedDraftSig = draftSignature(this.lastDraftPayload);
+        if (!migrate) {
+          this.lastSavedDraftSig = draftSignature(this.lastDraftPayload);
+          this.lastSavedTurnsByTrack = snapshotTurnRefs(state.sessions, state.turnsByTrack);
+        }
         this.hooks.onWorkspaceHydrated?.(snapshot);
-        if (migrate) await this.enqueueSave("workspace", () => snapshot);
+        if (migrate) {
+          const migratedTurnRefs = snapshotTurnRefs(state.sessions, state.turnsByTrack);
+          await this.enqueueSave("workspace", () => ({
+            payload: snapshot,
+            turnRefs: migratedTurnRefs,
+          }));
+        }
       }
     } catch (err) {
       this.hydrateStarted = false;
+      this.lastSavedTurnsByTrack.clear();
       const message = err instanceof Error ? err.message : "Could not open workspace.";
       if (this.hooks.onLoadError) this.hooks.onLoadError(message);
       else this.hooks.onToast?.(message, "error");
