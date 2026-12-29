@@ -952,8 +952,12 @@ export const MASTERY_COLOR_VARS: Record<MasteryLevel, string> = {
   gap: "var(--kg-gap)",
 };
 
+export function needsConceptConsolidation(graph: KnowledgeGraphData): boolean {
+  return graph.nodes.some((node) => canonicalConceptId(node.id) !== node.id);
+}
+
 export function consolidateConcepts(graph:KnowledgeGraphData): KnowledgeGraphData {
-  if (!graph.nodes.some(n=>canonicalConceptId(n.id)!==n.id)) return graph;
+  if (!needsConceptConsolidation(graph)) return graph;
   const nodes = new Map<string,ConceptNode>();
   for (const node of graph.nodes) {
     const id = canonicalConceptId(node.id);
