@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { getMellonHome } from "../backup";
 import { nativeSqlite } from "../sqlite-files";
 import { execFile } from "node:child_process";
@@ -13,6 +14,8 @@ const execFileAsync = promisify(execFile);
 const USAGE_CACHE_TTL_MS = 60_000;
 const USAGE_CACHE_SUPERSET_DAYS = 90;
 const JSONL_CACHE_MAX_ENTRIES = 200;
+const OPENCODE_ROW_LIMIT = 2000;
+const COPILOT_EVENT_LIMIT = 4000;
 
 export interface LocalUsageRecord {
   id: string;
@@ -74,24 +77,37 @@ interface OpenCodeTableCacheEntry {
 interface UsageCacheEntry {
   scopeKey: string;
   rangeDays: number;
+  truncated: boolean;
   expiresAt: number;
   payload: LocalUsagePayload;
+}
+
+interface UsageFetchResult {
+  payload: LocalUsagePayload;
+  copilotTruncated: boolean;
+  openCodeTruncated: boolean;
+  truncated: boolean;
 }
 
 interface InFlightUsageEntry {
   scopeKey: string;
   rangeDays: number;
-  promise: Promise<LocalUsagePayload>;
+  promise: Promise<UsageFetchResult>;
 }
 
-let usageCache: UsageCacheEntry | null = null;
+let usageCacheScopeKey: string | null = null;
+const usageCache = new Map<number, UsageCacheEntry>();
 let inFlightUsage: InFlightUsageEntry | null = null;
 let usageCacheGeneration = 0;
 const jsonlSummaryCache = new Map<string, JsonlFileSummary>();
 const openCodeTableCache = new Map<string, OpenCodeTableCacheEntry>();
 
 function usageScopeKey(): string {
-  return `${os.homedir()}\0${process.env.CODEX_HOME ?? ""}\0${getMellonHome()}\0${process.env.OPENROUTER_API_KEY ? "1" : "0"}`;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
+  const openRouterHash = openRouterKey
+    ? createHash("sha256").update(openRouterKey).digest("hex").slice(0, 12)
+    : "0";
+  return `${os.homedir()}\0${process.env.CODEX_HOME ?? ""}\0${getMellonHome()}\0${openRouterHash}`;
 }
 
 function slicePayload(payload: LocalUsagePayload, rangeDays: number): LocalUsagePayload {
@@ -123,7 +139,8 @@ function setCachedJsonlSummary(key: string, entry: JsonlFileSummary): void {
 }
 
 export function clearLocalUsageCache(): void {
-  usageCache = null;
+  usageCache.clear();
+  usageCacheScopeKey = null;
   inFlightUsage = null;
   usageCacheGeneration += 1;
   jsonlSummaryCache.clear();
@@ -237,13 +254,15 @@ async function resolveOpenCodeTables(dbPath: string, stat: fs.Stats): Promise<Op
   return tables;
 }
 
-async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]> {
+async function readOpenCodeRecords(
+  cutoffMs: number,
+): Promise<{ records: LocalUsageRecord[]; truncated: boolean }> {
   const dbPath = path.join(os.homedir(), ".local", "share", "opencode", "opencode.db");
   let stat: fs.Stats;
   try {
     stat = await fs.promises.stat(dbPath);
   } catch {
-    return [];
+    return { records: [], truncated: false };
   }
 
   type OcRow = {
@@ -259,14 +278,14 @@ async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]
   };
 
   const tables = await resolveOpenCodeTables(dbPath, stat);
-  if (tables.length === 0) return [];
+  if (tables.length === 0) return { records: [], truncated: false };
 
   const sql = (table: OpenCodeTableName) =>
     `SELECT id, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, time_created, time_updated ` +
     `FROM ${table} ` +
     `WHERE COALESCE(time_updated, time_created, 0) >= ${Math.floor(cutoffMs)} ` +
     `AND (COALESCE(tokens_input, 0) + COALESCE(tokens_output, 0) + COALESCE(tokens_reasoning, 0) + COALESCE(tokens_cache_read, 0)) > 0 ` +
-    `ORDER BY COALESCE(time_updated, time_created, 0) DESC LIMIT 2000;`;
+    `ORDER BY COALESCE(time_updated, time_created, 0) DESC LIMIT ${OPENCODE_ROW_LIMIT};`;
 
   const results = await Promise.all(
     tables.map((table) => querySqliteJsonResult<OcRow>(dbPath, sql(table))),
@@ -274,6 +293,7 @@ async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]
   if (results.some((r) => !r.ok)) {
     openCodeTableCache.delete(dbPath);
   }
+  const truncated = results.some((r) => r.ok && r.rows.length >= OPENCODE_ROW_LIMIT);
   const allRows = results.flatMap((r) => (r.ok ? r.rows : []));
 
   const seen = new Set<string>();
@@ -308,14 +328,14 @@ async function readOpenCodeRecords(cutoffMs: number): Promise<LocalUsageRecord[]
     });
   }
 
-  return records;
+  return { records, truncated };
 }
 
 async function readCopilotRecordsAndQuota(
   cutoffMs: number,
-): Promise<{ records: LocalUsageRecord[]; quota: LiveProviderQuota | null }> {
+): Promise<{ records: LocalUsageRecord[]; quota: LiveProviderQuota | null; truncated: boolean }> {
   const dbPath = path.join(os.homedir(), ".copilot", "session-store.db");
-  if (!fs.existsSync(dbPath)) return { records: [], quota: null };
+  if (!fs.existsSync(dbPath)) return { records: [], quota: null, truncated: false };
 
   type CpRow = {
     id: number;
@@ -345,7 +365,7 @@ async function readCopilotRecordsAndQuota(
     `SELECT id, session_id, model, copilot_usage_model, input_tokens, output_tokens, cache_read_tokens, reasoning_tokens, request_multiplier, created_at ` +
     `FROM assistant_usage_events ` +
     `WHERE created_at >= '${cutoffIso.replace(/'/g, "''")}' ` +
-    `ORDER BY id DESC LIMIT 4000;`;
+    `ORDER BY created_at DESC, id DESC LIMIT ${COPILOT_EVENT_LIMIT};`;
 
   const monthSql =
     `SELECT COUNT(*) AS events, ` +
@@ -358,6 +378,7 @@ async function readCopilotRecordsAndQuota(
     querySqliteJson<CpRow>(dbPath, eventsSql),
     querySqliteJson<CpMonthAgg>(dbPath, monthSql),
   ]);
+  const truncated = rows.length >= COPILOT_EVENT_LIMIT;
 
   const records: LocalUsageRecord[] = rows
     .filter(
@@ -387,7 +408,7 @@ async function readCopilotRecordsAndQuota(
   const monthlyEvents = Number(monthAgg?.events || 0);
 
   if (monthlyEvents === 0) {
-    return { records, quota: null };
+    return { records, quota: null, truncated };
   }
 
   // Standard GitHub Copilot monthly premium request tiers: 300 (Pro) / 1500 (Pro+).
@@ -409,7 +430,7 @@ async function readCopilotRecordsAndQuota(
     ],
   };
 
-  return { records, quota };
+  return { records, quota, truncated };
 }
 
 async function collectJsonlFiles(dir: string, out: string[], maxDepth = 4): Promise<void> {
@@ -921,9 +942,9 @@ async function readAntigravityQuota(): Promise<LiveProviderQuota> {
   }
 }
 
-async function fetchLocalUsageSuperset(rangeDays: number): Promise<LocalUsagePayload> {
+async function fetchLocalUsageSuperset(rangeDays: number): Promise<UsageFetchResult> {
   const cutoffMs = Date.now() - Math.max(1, rangeDays) * 24 * 60 * 60 * 1000;
-  const [ocRecords, cpResult, cxResult, clRecords, agyQuota, orQuota] = await Promise.all([
+  const [ocResult, cpResult, cxResult, clRecords, agyQuota, orQuota] = await Promise.all([
     readOpenCodeRecords(cutoffMs),
     readCopilotRecordsAndQuota(cutoffMs),
     readCodexRecordsAndQuota(cutoffMs),
@@ -937,13 +958,110 @@ async function fetchLocalUsageSuperset(rangeDays: number): Promise<LocalUsagePay
   if (cxResult.quota) quotas.push(cxResult.quota);
   if (orQuota) quotas.push(orQuota);
 
+  const copilotTruncated = cpResult.truncated;
+  const openCodeTruncated = ocResult.truncated;
+
   return {
-    version: 1,
-    records: [...ocRecords, ...cpResult.records, ...cxResult.records, ...clRecords].sort(
-      (a, b) => b.timestampMs - a.timestampMs,
-    ),
-    quotas,
-    fetchedAt: Date.now(),
+    payload: {
+      version: 1,
+      records: [...ocResult.records, ...cpResult.records, ...cxResult.records, ...clRecords].sort(
+        (a, b) => b.timestampMs - a.timestampMs,
+      ),
+      quotas,
+      fetchedAt: Date.now(),
+    },
+    copilotTruncated,
+    openCodeTruncated,
+    truncated: copilotTruncated || openCodeTruncated,
+  };
+}
+
+function findCachedUsageEntry(
+  scopeKey: string,
+  requestedDays: number,
+  now: number,
+): UsageCacheEntry | null {
+  if (usageCacheScopeKey !== scopeKey) return null;
+  const exact = usageCache.get(requestedDays);
+  if (exact && exact.expiresAt > now) return exact;
+
+  let best: UsageCacheEntry | null = null;
+  for (const entry of usageCache.values()) {
+    if (entry.expiresAt <= now) continue;
+    if (entry.rangeDays > requestedDays && !entry.truncated) {
+      if (!best || entry.rangeDays < best.rangeDays) {
+        best = entry;
+      }
+    }
+  }
+  return best;
+}
+
+function hasTruncatedWiderCacheEntry(
+  scopeKey: string,
+  requestedDays: number,
+  now: number,
+): boolean {
+  if (usageCacheScopeKey !== scopeKey) return false;
+  for (const entry of usageCache.values()) {
+    if (entry.expiresAt > now && entry.rangeDays > requestedDays && entry.truncated) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function storeUsageCacheEntry(
+  scopeKey: string,
+  rangeDays: number,
+  result: UsageFetchResult,
+  generation: number,
+): void {
+  if (usageCacheGeneration !== generation) return;
+  if (usageCacheScopeKey !== scopeKey) {
+    usageCache.clear();
+    usageCacheScopeKey = scopeKey;
+  }
+  usageCache.set(rangeDays, {
+    scopeKey,
+    rangeDays,
+    truncated: result.truncated,
+    expiresAt: Date.now() + USAGE_CACHE_TTL_MS,
+    payload: result.payload,
+  });
+}
+
+async function refetchTruncatedProviders(
+  base: UsageFetchResult,
+  rangeDays: number,
+): Promise<UsageFetchResult> {
+  const cutoffMs = Date.now() - Math.max(1, rangeDays) * 24 * 60 * 60 * 1000;
+  const [ocResult, cpResult] = await Promise.all([
+    base.openCodeTruncated ? readOpenCodeRecords(cutoffMs) : Promise.resolve(null),
+    base.copilotTruncated ? readCopilotRecordsAndQuota(cutoffMs) : Promise.resolve(null),
+  ]);
+
+  const nextRecords = base.payload.records.filter(
+    (r) =>
+      !(ocResult && r.agentId === "opencode") &&
+      !(cpResult && r.agentId === "copilot"),
+  );
+  if (ocResult) nextRecords.push(...ocResult.records);
+  if (cpResult) nextRecords.push(...cpResult.records);
+  nextRecords.sort((a, b) => b.timestampMs - a.timestampMs);
+
+  const copilotTruncated = cpResult ? cpResult.truncated : base.copilotTruncated;
+  const openCodeTruncated = ocResult ? ocResult.truncated : base.openCodeTruncated;
+  return {
+    payload: {
+      version: base.payload.version ?? 1,
+      records: nextRecords,
+      quotas: base.payload.quotas,
+      fetchedAt: base.payload.fetchedAt,
+    },
+    copilotTruncated,
+    openCodeTruncated,
+    truncated: copilotTruncated || openCodeTruncated,
   };
 }
 
@@ -952,46 +1070,59 @@ export async function collectLocalUsage(
   options?: { refresh?: boolean },
 ): Promise<LocalUsagePayload> {
   const requestedDays = Math.max(1, rangeDays);
-  const fetchDays = Math.max(USAGE_CACHE_SUPERSET_DAYS, requestedDays);
   const refresh = options?.refresh === true;
   const scopeKey = usageScopeKey();
   const now = Date.now();
 
-  if (!refresh) {
-    if (
-      usageCache &&
-      usageCache.scopeKey === scopeKey &&
-      usageCache.rangeDays >= requestedDays &&
-      usageCache.expiresAt > now
-    ) {
-      return slicePayload(usageCache.payload, requestedDays);
+  if (refresh) {
+    usageCache.clear();
+    usageCacheScopeKey = scopeKey;
+    inFlightUsage = null;
+    openCodeTableCache.clear();
+    usageCacheGeneration += 1;
+  } else {
+    if (usageCacheScopeKey !== null && usageCacheScopeKey !== scopeKey) {
+      usageCache.clear();
+      usageCacheScopeKey = scopeKey;
+      usageCacheGeneration += 1;
     }
-    if (
-      inFlightUsage &&
-      inFlightUsage.scopeKey === scopeKey &&
-      inFlightUsage.rangeDays >= requestedDays
-    ) {
-      const base = await inFlightUsage.promise;
-      return slicePayload(base, requestedDays);
+
+    const cached = findCachedUsageEntry(scopeKey, requestedDays, now);
+    if (cached) {
+      return slicePayload(cached.payload, requestedDays);
+    }
+
+    const inflight = inFlightUsage;
+    if (inflight && inflight.scopeKey === scopeKey && inflight.rangeDays >= requestedDays) {
+      const base = await inflight.promise;
+      if (!base.truncated || inflight.rangeDays === requestedDays) {
+        return slicePayload(base.payload, requestedDays);
+      }
+      const cachedAfterWait = findCachedUsageEntry(scopeKey, requestedDays, Date.now());
+      if (cachedAfterWait) {
+        return slicePayload(cachedAfterWait.payload, requestedDays);
+      }
     }
   }
 
-  const generation = ++usageCacheGeneration;
+  const fetchDays = hasTruncatedWiderCacheEntry(scopeKey, requestedDays, Date.now())
+    ? requestedDays
+    : Math.max(USAGE_CACHE_SUPERSET_DAYS, requestedDays);
+
+  const generation = usageCacheGeneration;
   const promise = fetchLocalUsageSuperset(fetchDays);
   const entry: InFlightUsageEntry = { scopeKey, rangeDays: fetchDays, promise };
   inFlightUsage = entry;
 
   try {
     const base = await promise;
-    if (usageCacheGeneration === generation) {
-      usageCache = {
-        scopeKey,
-        rangeDays: fetchDays,
-        expiresAt: Date.now() + USAGE_CACHE_TTL_MS,
-        payload: base,
-      };
+    storeUsageCacheEntry(scopeKey, fetchDays, base, generation);
+    if (base.truncated && fetchDays > requestedDays) {
+      const exact = await refetchTruncatedProviders(base, requestedDays);
+      storeUsageCacheEntry(scopeKey, requestedDays, exact, generation);
+      return slicePayload(exact.payload, requestedDays);
     }
-    return slicePayload(base, requestedDays);
+    return slicePayload(base.payload, requestedDays);
   } finally {
     if (inFlightUsage === entry) inFlightUsage = null;
   }
