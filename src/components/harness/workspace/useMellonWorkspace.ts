@@ -18,7 +18,7 @@ import {useWorkspaceActions} from "./useWorkspaceActions";
 import {useFeedScroll} from "./useFeedScroll";
 import {useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {useDesktopNotifications} from "./useDesktopNotifications";
-import {subscribeLabSubmission} from "@/lib/interactive-labs";
+import {subscribeLabSubmission} from "@/lib/lab-events";
 import {patchUrlNavState, readUrlNavState} from "@/lib/url-nav-state";
 import {markComposerUsable, startTrackReopenMeasure} from "@/lib/perf-metrics";
 
