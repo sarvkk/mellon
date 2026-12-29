@@ -16,7 +16,7 @@ import {
   loadVersionedJson,
   migrateDocument,
 } from "@/lib/store-schema";
-import { openLocalDatabase, UnsupportedDbSchemaError } from "@/lib/local-db";
+import { getLocalDatabase, openLocalDatabase, UnsupportedDbSchemaError } from "@/lib/local-db";
 import {
   importLegacyProjectTracks,
   readWorkspace,
@@ -37,7 +37,11 @@ import {
   subscribeTurn,
   type TurnEvent,
 } from "@/lib/acp/turn-broker";
-import { listRecoverableTurns, saveWorkspaceForClient } from "@/lib/workspace-service";
+import {
+  listRecoverableTurns,
+  patchWorkspaceForClient,
+  saveWorkspaceForClient,
+} from "@/lib/workspace-service";
 import { WorkerLanePool } from "@/lib/acp/worker-lanes";
 import {
   preprocessStreamingMarkdown,
@@ -531,6 +535,97 @@ test("clearing the workspace does not resurrect completed journal turns", async 
     await saveWorkspaceForClient({ sessions: [] });
     try {
       assert.deepEqual(await listRecoverableTurns({}), []);
+    } finally {
+      resetTurnBrokerForTests();
+    }
+  });
+});
+
+test("workspace-service batches turn receipts, reads only track IDs on delete, and chunks receipt lookups", async () => {
+  await withTempEnv(async (dir) => {
+    initializeTurnJournal(dir);
+    try {
+      // Running-only turns must not open or create the SQLite database.
+      createTurn({ turnId: "cold-running", trackId: "keep", agentId: "codex", prompt: "hi" });
+      const coldTurns = await listRecoverableTurns({});
+      assert.deepEqual(coldTurns.map((t) => t.turnId), ["cold-running"]);
+      assert.equal(fs.existsSync(process.env.MELLON_DB_PATH!), false);
+
+      const db = await getLocalDatabase();
+      await saveWorkspaceForClient({
+        sessions: [{ id: "keep", title: "Keep" }, { id: "drop", title: "Drop" }],
+      });
+
+      const queries: string[] = [];
+      let txCount = 0;
+      const origAll = db.all.bind(db);
+      const origTx = db.transaction.bind(db);
+      db.all = <T = Record<string, unknown>>(sql: string, params?: Parameters<typeof db.all>[1]) => {
+        queries.push(sql);
+        return origAll<T>(sql, params);
+      };
+      db.transaction = <T>(fn: () => T): T => {
+        txCount += 1;
+        return origTx(fn);
+      };
+
+      // Deleting a track with zero removable completed turns opens no receipt transaction
+      // and never loads the full workspace.
+      await patchWorkspaceForClient({ deleteTrackId: "drop" });
+      assert.equal(txCount, 1);
+      assert.deepEqual(queries, ["SELECT id FROM tracks"]);
+
+      // Deleting a track with multiple removable completed turns batches receipts into one transaction.
+      queries.length = 0;
+      txCount = 0;
+      for (const id of ["rm-1", "rm-2", "rm-3"]) {
+        createTurn({ turnId: id, trackId: "drop-2", agentId: "codex", prompt: "q" });
+        appendTurnEvent(id, "delta", { text: "a" });
+        completeTurn(id, "done");
+      }
+      db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", ["rm-1", 5]);
+      txCount = 0;
+      await patchWorkspaceForClient({ deleteTrackId: "drop-2" });
+      assert.equal(txCount, 2);
+      assert.deepEqual(queries, ["SELECT id FROM tracks"]);
+      assert.equal(
+        db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-1"])?.end_seq,
+        5,
+      );
+      assert.equal(
+        db.get<{ end_seq: number }>("SELECT end_seq FROM turn_receipts WHERE turn_id = ?", ["rm-2"])?.end_seq,
+        1,
+      );
+
+      // listRecoverableTurns chunks WHERE turn_id IN (...) queries to <= 500 IDs.
+      const totalCompleted = 505;
+      db.transaction(() => {
+        for (let i = 0; i < totalCompleted; i += 1) {
+          const id = `bulk-${i}`;
+          createTurn({ turnId: id, trackId: "keep", agentId: "codex", prompt: "q" });
+          appendTurnEvent(id, "delta", { text: "a" });
+          if (i === 504) appendTurnEvent(id, "delta", { text: "b" });
+          completeTurn(id, "done");
+          if (i < 503) {
+            db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", [id, 1]);
+          } else if (i === 504) {
+            db.run("INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)", [id, 1]);
+          }
+        }
+      });
+      queries.length = 0;
+      const recoverable = await listRecoverableTurns({});
+      const receiptQueries = queries.filter((sql) => /FROM turn_receipts/i.test(sql));
+      assert.equal(receiptQueries.length, 2);
+      for (const sql of receiptQueries) {
+        assert.match(sql, /WHERE turn_id IN \(/);
+        const placeholders = sql.match(/\?/g)?.length ?? 0;
+        assert.ok(placeholders > 0 && placeholders <= 500);
+      }
+      assert.deepEqual(
+        recoverable.map((t) => t.turnId).sort(),
+        ["bulk-503", "bulk-504", "cold-running"],
+      );
     } finally {
       resetTurnBrokerForTests();
     }

@@ -12,18 +12,26 @@ import {
 } from "./workspace-store";
 
 const LEGACY_IMPORT_KEY = "__mellon_legacy_workspace_import_v1__";
+const RECEIPT_QUERY_CHUNK_SIZE = 500;
 
 function acknowledgeRemovedTurns(db: LocalDb, remainingTrackIds?: Set<string>) {
   initializeTurnJournal(getMellonHome());
+  const pending: Array<[string, number]> = [];
   for (const turn of listTurns()) {
     if (turn.status === "running") continue;
     if (remainingTrackIds?.has(turn.trackId)) continue;
-    db.run(
-      `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
-       ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
-      [turn.turnId, turn.lastSeq],
-    );
+    pending.push([turn.turnId, turn.lastSeq]);
   }
+  if (!pending.length) return;
+  db.transaction(() => {
+    for (const [turnId, lastSeq] of pending) {
+      db.run(
+        `INSERT INTO turn_receipts (turn_id, end_seq) VALUES (?, ?)
+         ON CONFLICT(turn_id) DO UPDATE SET end_seq = MAX(end_seq, excluded.end_seq)`,
+        [turnId, lastSeq],
+      );
+    }
+  });
 }
 
 async function readyWorkspaceDatabase() {
@@ -77,7 +85,7 @@ export async function patchWorkspaceForClient(
   if (patch.deleteTrackId) {
     acknowledgeRemovedTurns(
       db,
-      new Set(readWorkspace(db).sessions.map((session) => session.id)),
+      new Set(db.all<{ id: string }>("SELECT id FROM tracks").map((r) => r.id)),
     );
   }
   return saved;
@@ -89,11 +97,23 @@ export async function listRecoverableTurns(options: { trackId?: string; activeOn
   initializeTurnJournal(getMellonHome());
   const turns = listTurns(options);
   if (options.activeOnly || !turns.length) return turns;
+  const turnIds: string[] = [];
+  for (const turn of turns) {
+    if (turn.status !== "running") turnIds.push(turn.turnId);
+  }
+  if (!turnIds.length) return turns;
   const db = await getLocalDatabase();
-  const receipts = new Map(
-    db.all<{ turn_id: string; end_seq: number }>("SELECT turn_id, end_seq FROM turn_receipts")
-      .map(({ turn_id, end_seq }) => [turn_id, end_seq]),
-  );
+  const receipts = new Map<string, number>();
+  for (let i = 0; i < turnIds.length; i += RECEIPT_QUERY_CHUNK_SIZE) {
+    const chunk = turnIds.slice(i, i + RECEIPT_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    for (const { turn_id, end_seq } of db.all<{ turn_id: string; end_seq: number }>(
+      `SELECT turn_id, end_seq FROM turn_receipts WHERE turn_id IN (${placeholders})`,
+      chunk,
+    )) {
+      receipts.set(turn_id, end_seq);
+    }
+  }
   return turns.filter((turn) => turn.status === "running" ||
     (receipts.get(turn.turnId) ?? 0) < turn.lastSeq);
 }
