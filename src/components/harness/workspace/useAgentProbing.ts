@@ -113,6 +113,7 @@ export function useAgentProbing({
       const isCurrent = () => probedAgentsRef.current.get(targetId) === request;
 
       const params = new URLSearchParams({agentId: targetId, cwd: effectiveCwd});
+      if (force) params.set("refresh", "1");
       const probeStartedAt = performance.now();
       const warm = warmRef.current;
       const session = !force && warm?.cwd === effectiveCwd ? warm.sessions[targetId] : undefined;

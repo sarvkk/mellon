@@ -30,6 +30,17 @@ import {
 import type { LiveAcpCallbacks } from "./provider-hooks";
 
 let cursorSdkPromise: Promise<typeof import("@cursor/sdk")> | null = null;
+const GROK_SESSION_PROBE_TTL_MS = 30_000;
+let grokSessionProbeCache: {
+  key: string;
+  at: number;
+  value: AcpSessionInfo;
+} | null = null;
+let grokSessionProbeInFlight: {
+  key: string;
+  promise: Promise<AcpSessionInfo>;
+} | null = null;
+let grokProbeGeneration = 0;
 
 function loadCursorSdk(): Promise<typeof import("@cursor/sdk")> {
   if (!cursorSdkPromise) {
@@ -39,6 +50,47 @@ function loadCursorSdk(): Promise<typeof import("@cursor/sdk")> {
     });
   }
   return cursorSdkPromise;
+}
+
+/**
+ * Non-secret revision for Grok auth/model state: env key presence booleans plus
+ * file stat metadata only (never key values or auth file contents).
+ */
+export function grokProbeRevision(env: NodeJS.ProcessEnv = process.env): string {
+  const homeDir = env.HOME || env.USERPROFILE || os.homedir();
+  const authPath = path.join(homeDir, ".cursor", "sdk", "auth.json");
+  let authStamp = "missing";
+  try {
+    const stat = fs.statSync(authPath);
+    authStamp = `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    // Not signed in through the SDK auth file.
+  }
+  const keyFile = env.CURSOR_API_KEY_FILE?.trim();
+  let keyFileStamp = "";
+  if (keyFile) {
+    try {
+      const stat = fs.statSync(keyFile);
+      keyFileStamp = `${stat.mtimeMs}:${stat.size}`;
+    } catch {
+      keyFileStamp = "missing";
+    }
+  }
+  const envMask = [
+    env.GROK_BUILD_API_KEY?.trim(),
+    env.CURSOR_API_KEY?.trim(),
+    keyFile,
+    env.CURSOR_SERVICE_ACCOUNT_KEY?.trim(),
+  ]
+    .map((value) => (value ? "1" : "0"))
+    .join("");
+  return `${envMask}:${authStamp}:${keyFileStamp}`;
+}
+
+export function clearGrokProbeCache(): void {
+  grokProbeGeneration += 1;
+  grokSessionProbeCache = null;
+  grokSessionProbeInFlight = null;
 }
 
 interface GrokSessionEntry {
@@ -170,10 +222,36 @@ export function mapGrokSdkModelsToSessionInfo(models: readonly SDKModel[]): AcpS
   };
 }
 
-export async function probeGrokSdkSessionInfo(): Promise<AcpSessionInfo> {
-  const { Cursor } = await loadCursorSdk();
-  const models = await Cursor.models.list();
-  return mapGrokSdkModelsToSessionInfo(models);
+export async function probeGrokSdkSessionInfo(
+  options: { refresh?: boolean } = {},
+): Promise<AcpSessionInfo> {
+  const key = grokProbeRevision();
+  if (
+    !options.refresh &&
+    grokSessionProbeCache?.key === key &&
+    Date.now() - grokSessionProbeCache.at < GROK_SESSION_PROBE_TTL_MS
+  ) {
+    return grokSessionProbeCache.value;
+  }
+  if (!options.refresh && grokSessionProbeInFlight?.key === key) {
+    return grokSessionProbeInFlight.promise;
+  }
+  const generation = grokProbeGeneration;
+  const promise = (async () => {
+    const { Cursor } = await loadCursorSdk();
+    const models = await Cursor.models.list();
+    const info = mapGrokSdkModelsToSessionInfo(models);
+    if (generation === grokProbeGeneration) {
+      grokSessionProbeCache = { key, at: Date.now(), value: info };
+    }
+    return info;
+  })().finally(() => {
+    if (grokSessionProbeInFlight?.promise === promise) {
+      grokSessionProbeInFlight = null;
+    }
+  });
+  grokSessionProbeInFlight = { key, promise };
+  return promise;
 }
 
 export function formatToolApprovalRequest(

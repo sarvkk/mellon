@@ -88,6 +88,7 @@ export const acpModelsQuerySchema = z.object({
   // Unknown agent IDs fall back to "agy" in the route, so keep this permissive.
   agentId: z.string().optional(),
   cwd: z.string().optional(),
+  refresh: z.string().optional(),
 });
 
 export const acpAgentOverrideRequestSchema = z.object({

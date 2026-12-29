@@ -58,8 +58,12 @@ export function getWarmAcpSessionsForCwd(cwd?: string): Partial<Record<AcpAgentI
  * Probes an ACP runtime for its live configOptions (models, modes, effort)
  * so the UI can populate pickers before the first prompt is sent.
  */
-export async function probeAcpSessionInfo(agentId: AcpAgentId, cwd?: string): Promise<AcpSessionInfo> {
-  if (agentId === "grok") return probeGrokSdkSessionInfo();
+export async function probeAcpSessionInfo(
+  agentId: AcpAgentId,
+  cwd?: string,
+  options?: { refresh?: boolean },
+): Promise<AcpSessionInfo> {
+  if (agentId === "grok") return probeGrokSdkSessionInfo(options);
   const lane = runtimeLane({ cwd });
   const runtime = getRuntimeForAgent(
     agentId,
