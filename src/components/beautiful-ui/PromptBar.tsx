@@ -251,7 +251,7 @@ export function PromptBar({
   onProbeAgent?: (agentId: AcpAgentId) => void;
   onRecheck?: () => void;
   onCopyCommand?: (command: string) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (agentId: AcpAgentId) => void;
   onSelectModelForAgent?: (agentId: AcpAgentId, model: string) => void;
   onSelectEffortForAgent?: (agentId: AcpAgentId, effort: string) => void;
   composerNotice?: {
@@ -922,6 +922,7 @@ export function PromptBar({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setShowCommands((s) => !s)}
+                  data-tour="mode"
                   className="inline-flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-[11.5px] font-medium text-mode transition-colors hover:bg-mode-soft"
                   title={`Learning mode: /${learningMode} (click to switch)`}
                 >

@@ -116,17 +116,16 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     fetch("/api/profile")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: {profile?: LearnerProfile | null} | null) => {
-        if (cancelled) return;
-        if (data?.profile) {
+        // A failed read isn't a new profile. Don't offer to overwrite it on launch.
+        if (cancelled || !data) return;
+        if (data.profile) {
           setLearnerProfile(data.profile);
           saveLearnerProfile(data.profile);
           if (data.profile.defaultMode) optionsRef.current.onDefaultModeChange?.(data.profile.defaultMode);
         }
+        setProfileLoaded(true);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setProfileLoaded(true);
-      });
+      .catch(() => {});
 
     let inFlightGraphRefresh = false;
     let lastGraphRefreshAt = 0;

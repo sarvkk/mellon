@@ -357,6 +357,15 @@ pre code {
   caret-color: var(--mode-accent, var(--brand));
 }
 
+[data-tour-active] {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+/* The mode button sits inside a horizontally scrolling toolbar. */
+[data-tour="mode"][data-tour-active] {
+  outline-offset: -2px;
+}
+
 /* Long-form math & code answers fill the selected column width */
 :root {
   --prose-leading: 1.68;

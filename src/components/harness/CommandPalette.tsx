@@ -22,6 +22,7 @@ import {
   FlaskConical,
   History,
   Leaf,
+  Route,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_LABS_SETTINGS, readLabsSettings, subscribeLabsSettings, writeLabsSettings } from "@/lib/labs";
@@ -67,6 +68,7 @@ export function CommandPalette({
   onRecheckRuntimes,
   onOpenInspector,
   onOpenSetup,
+  onOpenWalkthrough,
   onOpenUsage,
   onOpenSettings,
   onOpenLabs,
@@ -97,6 +99,7 @@ export function CommandPalette({
   onRecheckRuntimes: () => void;
   onOpenInspector: () => void;
   onOpenSetup: () => void;
+  onOpenWalkthrough: () => void;
   onOpenUsage: () => void;
   onOpenSettings: () => void;
   onOpenLabs?: () => void;
@@ -430,6 +433,10 @@ export function CommandPalette({
                 )}
               </CommandItem>
             )}
+            <CommandItem value="control-welcome-walkthrough-tour" keywords={["help", "getting started"]} onSelect={() => runAndClose(onOpenWalkthrough)}>
+              <Route className="h-3.5 w-3.5 text-dim" />
+              <span className="flex-1">Replay Mellon walkthrough</span>
+            </CommandItem>
             <CommandItem value="control-track-setup" onSelect={() => runAndClose(onOpenSetup)}>
               <BookOpen className="h-3.5 w-3.5 text-dim" />
               <span className="flex-1">Open track setup</span>

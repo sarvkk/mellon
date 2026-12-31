@@ -41,6 +41,9 @@ test("workspace accessibility", async ({ page, request }) => {
   await page.getByRole("button", { name: "Take a tour" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await audit();
+  await page.getByRole("button", { name: /Set up Mellon/ }).click();
+  await expect(page.getByRole("heading", { name: "How do you want to study?" })).toBeVisible();
+  await audit();
   await page.getByRole("button", { name: "Set up later" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await audit();

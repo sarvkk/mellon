@@ -89,7 +89,7 @@ export interface ModelPickerDialogProps {
   onProbeAgent?: (agentId: AcpAgentId) => void;
   onRecheck?: () => void;
   onCopyCommand?: (command: string) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (agentId: AcpAgentId) => void;
 }
 
 export function ModelPickerDialog({
@@ -291,7 +291,7 @@ export function ModelPickerDialog({
               type="button"
               onClick={() => {
                 onOpenChange(false);
-                onOpenSettings();
+                onOpenSettings(browsedId);
               }}
               className="mt-2 flex items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-[11.5px] text-dim transition-colors hover:border-line hover:bg-panel-2 hover:text-ink sm:flex"
             >

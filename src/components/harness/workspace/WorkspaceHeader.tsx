@@ -99,6 +99,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
           <button
             type="button"
             onClick={() => setSidebarCollapsed(false)}
+            data-tour="sidebar"
             aria-label="Show sidebar"
             title="Show sidebar (⌘B)"
             className={cn(
@@ -158,6 +159,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
 
         <Popover.Root open={toolsOpen} onOpenChange={setToolsOpen}>
           <Popover.Trigger
+            data-tour="tools"
             title={dueTargetCount > 0 ? `Study tools (${dueTargetCount} due)` : "Study tools (Drill, Flight Sim, Packs, Notes)"}
             className={cn(
               "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors",

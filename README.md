@@ -131,7 +131,9 @@ Prebuilt installers are published on [GitHub Releases](https://github.com/sarvkk
 
 ### Startup and the first prompt
 
-First launch opens a skippable offline hash-table prediction. No provider or credentials are required for the exercise. It checks installed agents while the workspace loads and recommends models returned by a live probe. Once you select an agent and project, the first prompt can reuse the session that populated the model picker. Switching projects keeps their sessions separate. You can send a prompt while setup is still running.
+A new workspace opens **Welcome to Mellon**. Choose **Show me around** to try an editable question and find the study modes, models, tracks, and review tools. Choose **Try an offline exercise** to practice without an account or model.
+
+To reopen the walkthrough, press `⌘K` on Mac or `Ctrl+K` on Windows or Linux and search for `walkthrough`. You can also open **Settings → Learning → Replay tour**.
 
 See [how startup works](docs/architecture.md#startup-and-the-first-prompt) and the [cold-start measurements](PERF_LOG.md).
 
