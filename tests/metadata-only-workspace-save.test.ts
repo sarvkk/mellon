@@ -273,3 +273,37 @@ describe("metadata-only workspace saves", () => {
     }
   });
 });
+
+describe("workspace retry protects other windows' metadata", () => {
+  for (const change of [
+    { activeSessionId: "t2" },
+    { selectedModels: { claude: "other-model" } },
+    { selectedEfforts: { claude: "high" } },
+    { showCalibration: false },
+  ]) {
+    it(`rejects a stale retry after a change to ${Object.keys(change)[0]}`, async () => {
+      const server: WorkspaceSnapshotPayload = {
+        revision: "rev-1",
+        sessions: [{ id: "t1", title: "Track", agentId: "claude", updatedAt: "now" }],
+        turnsByTrack: {}, activeSessionId: "t1", selectedModels: {}, selectedEfforts: {}, showCalibration: true,
+      };
+      const fake = makeFakeTransport(server);
+      const runtime = createClientRuntime(fake.transport);
+      try {
+        await runtime.hydrate();
+        Object.assign(server, change, { revision: "rev-2" });
+        runtime.setSelectedModels({ claude: "local-model" });
+        const attempts: unknown[] = [];
+        fake.setSaveImpl(async (payload) => {
+          attempts.push(payload.expectedRevision);
+          throw new Error("revision conflict");
+        });
+        assert.equal((await runtime.retrySave("workspace")).ok, false);
+        assert.deepEqual(attempts, ["rev-1"]);
+        assert.equal(runtime.recoverySnapshot().selectedModels?.claude, "local-model");
+      } finally {
+        runtime.dispose();
+      }
+    });
+  }
+});

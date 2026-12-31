@@ -45,10 +45,12 @@ export function NotesDrawer({
   open,
   onOpenChange,
   projectPath,
+  initialNoteName,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectPath?: string;
+  initialNoteName?: string | null;
 }) {
   const [notes, setNotes] = React.useState<StudyNoteItem[]>([]);
   const [dir, setDir] = React.useState("");
@@ -139,13 +141,22 @@ export function NotesDrawer({
         const list = Array.isArray(data?.notes) ? data.notes : [];
         setNotes(list);
         setDir(data?.dir ?? "");
-        setSelectedName((cur) => (cur && list.some((n) => n.name === cur) ? cur : list[0]?.name ?? null));
+        setSelectedName((cur) => {
+          if (initialNoteName) {
+            const match = list.find(
+              (n) => n.name.toLowerCase() === initialNoteName.toLowerCase(),
+            );
+            if (match) return match.name;
+            toast.error(`Note "${initialNoteName}" was not found in ${data?.dir || "Study Notes"}.`);
+          }
+          return cur && list.some((n) => n.name === cur) ? cur : list[0]?.name ?? null;
+        });
       })
       .catch(() => {
         toast.error("Could not load study notes.");
       })
       .finally(() => setLoading(false));
-  }, [projectPath]);
+  }, [projectPath, initialNoteName]);
 
   React.useEffect(() => {
     if (open) loadNotes();

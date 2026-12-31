@@ -34,6 +34,7 @@ export interface StudySessionSummary {
   settled?: boolean;
   snoozedUntil?: string;
   projectId?: string;
+  forkedFrom?: string;
 }
 
 export interface UnsavedDraft {

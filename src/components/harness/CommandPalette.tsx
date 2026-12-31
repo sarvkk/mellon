@@ -104,18 +104,21 @@ export function CommandPalette({
   };
 
   const [query, setQuery] = React.useState("");
-  const [remoteHits, setRemoteHits] = React.useState<SearchHit[]>([]);
+  const [remoteHitsState, setRemoteHitsState] = React.useState<{
+    query: string;
+    hits: SearchHit[];
+  }>({ query: "", hits: [] });
 
   React.useEffect(() => {
     if (open) return;
     setQuery("");
-    setRemoteHits([]);
+    setRemoteHitsState({ query: "", hits: [] });
   }, [open]);
 
   React.useEffect(() => {
     const trimmed = query.trim();
     if (!open || trimmed.length < 2) {
-      setRemoteHits([]);
+      setRemoteHitsState({ query: "", hits: [] });
       return;
     }
     const controller = new AbortController();
@@ -128,7 +131,7 @@ export function CommandPalette({
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { results?: SearchHit[] } | null) => {
           if (!controller.signal.aborted && Array.isArray(data?.results)) {
-            setRemoteHits(data.results);
+            setRemoteHitsState({ query: trimmed, hits: data.results });
           }
         })
         .catch(() => {
@@ -140,6 +143,11 @@ export function CommandPalette({
       controller.abort();
     };
   }, [open, query]);
+
+  const visibleRemoteHits = React.useMemo(
+    () => (remoteHitsState.query === query.trim() ? remoteHitsState.hits : []),
+    [remoteHitsState, query],
+  );
 
   const searchableTurns = React.useMemo(() => {
     if (!open) return [];
@@ -184,51 +192,59 @@ export function CommandPalette({
         <CommandList className="max-h-[min(460px,60vh)]">
           <CommandEmpty>No matching command or track.</CommandEmpty>
 
-          {remoteHits.length > 0 && (
-            <CommandGroup heading="Full-text search">
-              {remoteHits.map((hit) => {
-                const openHit = () => {
-                  if (hit.kind === "turn" && hit.trackId) {
-                    onSelectSession?.(hit.trackId, hit.turnId ?? hit.id);
-                  } else if (hit.kind === "track" && hit.trackId) {
-                    onSelectSession?.(hit.trackId);
-                  } else if (hit.kind === "note") {
-                    onOpenNotes?.();
-                  } else if (hit.kind === "concept") {
-                    onOpenKnowledgeGraph?.(hit.path || hit.id);
-                  }
-                };
-                return (
-                  <CommandItem
-                    key={`search-${hit.kind}-${hit.id}`}
-                    value={`search ${hit.kind} ${hit.title} ${hit.snippet} ${query}`}
-                    onSelect={() => runAndClose(openHit)}
-                  >
-                    {hit.kind === "note" ? (
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-brand" />
-                    ) : hit.kind === "concept" ? (
-                      <Lightbulb className="h-3.5 w-3.5 shrink-0 text-brand" />
-                    ) : (
-                      <MessageSquare className="h-3.5 w-3.5 shrink-0 text-dim" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] text-ink">{hit.title}</div>
-                      <div className="truncate text-[10.5px] text-dim">
-                        {hit.kind} · {hit.snippet}
-                      </div>
+          <CommandGroup
+            heading="Full-text search"
+            forceMount
+            className={visibleRemoteHits.length === 0 ? "hidden" : undefined}
+          >
+            {visibleRemoteHits.map((hit) => {
+              const openHit = () => {
+                if (hit.kind === "turn" && hit.trackId) {
+                  onSelectSession?.(hit.trackId, hit.turnId ?? hit.id);
+                } else if (hit.kind === "track" && hit.trackId) {
+                  onSelectSession?.(hit.trackId);
+                } else if (hit.kind === "note") {
+                  onOpenNotes?.();
+                } else if (hit.kind === "concept") {
+                  onOpenKnowledgeGraph?.(hit.path || hit.id);
+                }
+              };
+              return (
+                <CommandItem
+                  key={`search-${hit.kind}-${hit.id}`}
+                  value={`search-${hit.kind}-${hit.id}`}
+                  keywords={[hit.kind, hit.title, hit.snippet]}
+                  forceMount
+                  onSelect={() => runAndClose(openHit)}
+                >
+                  {hit.kind === "note" ? (
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-brand" />
+                  ) : hit.kind === "concept" ? (
+                    <Lightbulb className="h-3.5 w-3.5 shrink-0 text-brand" />
+                  ) : (
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-dim" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12.5px] text-ink">{hit.title}</div>
+                    <div className="truncate text-[10.5px] text-dim">
+                      {hit.kind} · {hit.snippet}
                     </div>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          )}
+                  </div>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
 
-          {onSelectSession && searchableTurns.length > 0 && (
-            <CommandGroup heading="Tracks & turns">
+          {onSelectSession && (
+            <CommandGroup
+              heading="Tracks & turns"
+              className={searchableTurns.length === 0 ? "hidden" : undefined}
+            >
               {searchableTurns.map((item) => (
                 <CommandItem
                   key={`turn-${item.trackId}-${item.turnId}`}
-                  value={`turn ${item.trackTitle} ${item.prompt} ${item.snippet} ${item.turnId}`}
+                  value={`turn-${item.trackId}-${item.turnId}`}
+                  keywords={[item.trackTitle, item.prompt, item.snippet]}
                   onSelect={() => runAndClose(() => onSelectSession(item.trackId, item.turnId))}
                 >
                   <MessageSquare className="h-3.5 w-3.5 shrink-0 text-dim" />

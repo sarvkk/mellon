@@ -1,5 +1,6 @@
 "use client";
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
@@ -8,6 +9,11 @@ import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, PenTool } from "luci
 import { toast } from "sonner";
 import { visibleAnswerMarkdown } from "@/lib/answer-markdown";
 import { openImageAnnotator } from "@/lib/image-annotator-bus";
+import {
+  extractStudyNoteFilename,
+  isLocalOrRelativeHref,
+  openStudyNote,
+} from "@/lib/note-link-bus";
 import {
   extractLocalImagePath,
   getLocalMediaBasename,
@@ -47,9 +53,13 @@ function extractText(node: React.ReactNode): string {
 
 const COLLAPSE_LINE_THRESHOLD = 46;
 
+const STUDY_NOTE_HREF_PREFIX = "#mellon-note:";
+
 function markdownUrlTransform(url: string): string {
   const localPath = extractLocalImagePath(url);
   if (localPath) return toLocalMediaUrl(localPath);
+  const noteName = extractStudyNoteFilename(url);
+  if (noteName) return `${STUDY_NOTE_HREF_PREFIX}${encodeURIComponent(noteName)}`;
   return defaultUrlTransform(url);
 }
 
@@ -238,6 +248,42 @@ const MARKDOWN_COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
     if (href && isLocalMediaUrl(href)) {
       const label = extractText(children).trim() || getLocalMediaBasename(href);
       return <InlineImage src={href} alt={label} />;
+    }
+    if (href) {
+      const noteName = href.startsWith(STUDY_NOTE_HREF_PREFIX)
+        ? decodeURIComponent(href.slice(STUDY_NOTE_HREF_PREFIX.length))
+        : extractStudyNoteFilename(href);
+      if (noteName) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={<button type="button" />}
+              onClick={() => {
+                if (!openStudyNote(noteName)) {
+                  toast.info(`Open Study Notes to view ${noteName}`);
+                }
+              }}
+              className="inline cursor-pointer text-brand underline decoration-brand/40 underline-offset-4 transition-colors hover:decoration-brand"
+            >
+              {children}
+            </TooltipTrigger>
+            <TooltipContent>Open {noteName} in Study Notes</TooltipContent>
+          </Tooltip>
+        );
+      }
+      if (isLocalOrRelativeHref(href)) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={<span tabIndex={0} />}
+              className="rounded border border-line/70 bg-panel-2/70 px-1 py-0.5 font-mono text-[0.88em] text-ink"
+            >
+              {children}
+            </TooltipTrigger>
+            <TooltipContent className="break-all">Local path: {href}</TooltipContent>
+          </Tooltip>
+        );
+      }
     }
     return (
       <a

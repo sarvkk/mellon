@@ -489,10 +489,17 @@ export function patchWorkspace(
   const touchesWorkspace = Boolean(
     patch.upsertTrack || patch.deleteTrackId || patch.upsertTurn || patch.deleteTurn,
   );
-  const scope = touchesWorkspace ? "revision" : "draftRevision";
+  const touchesDrafts = Boolean(patch.setDraft);
+  const scope: "revision" | "draftRevision" | null = touchesWorkspace
+    ? "revision"
+    : touchesDrafts
+      ? "draftRevision"
+      : null;
+
+  let effectiveRevision: string = revision;
 
   db.transaction(() => {
-    if (patch.expectedRevision !== undefined) {
+    if (scope && patch.expectedRevision !== undefined) {
       const saved = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = ?", [scope]);
       if (parseJsonValue<string | null>(saved?.value, null) !== patch.expectedRevision) {
         throw new WorkspaceConflictError();
@@ -614,10 +621,15 @@ export function patchWorkspace(
     }
 
     upsertState("updatedAt", savedAt);
-    upsertState(scope, revision);
+    if (scope) {
+      upsertState(scope, revision);
+    } else {
+      const current = db.get<{ value: string }>("SELECT value FROM app_state WHERE key = 'revision'");
+      effectiveRevision = parseJsonValue<string | null>(current?.value, null) ?? "";
+    }
   });
 
-  return { savedAt, revision };
+  return { savedAt, revision: effectiveRevision };
 }
 
 export interface LegacyImportResult {

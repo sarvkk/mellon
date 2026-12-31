@@ -79,21 +79,45 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
     [svgMarkup],
   );
 
-  const downloadBlob = (blob: Blob, filename: string, success: string) => {
+  const downloadBlob = async (blob: Blob, filename: string, success: string) => {
+    if (typeof window !== "undefined" && window.mellonDesktop?.saveFile) {
+      try {
+        const buffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        }
+        const res = await window.mellonDesktop.saveFile({
+          filename,
+          data: btoa(binary),
+          encoding: "base64",
+        });
+        if (res.status === "saved") {
+          toast.success(success);
+        } else if (res.status === "error") {
+          toast.error(res.error || "Could not save file.");
+        }
+        return;
+      } catch {
+        toast.error("Could not save file.");
+        return;
+      }
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
-    toast.success(success);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.info(`Started download: ${filename}`);
   };
 
   const downloadSvg = () => {
-    downloadBlob(
+    void downloadBlob(
       new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" }),
       `${slugifyFilename(cardData.title)}-scar-tissue.svg`,
-      "Downloaded Scar-Tissue SVG",
+      "Saved Scar-Tissue SVG",
     );
   };
 
@@ -109,10 +133,10 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((blob) => {
         if (!blob) return toast.error("Could not encode PNG");
-        downloadBlob(
+        void downloadBlob(
           blob,
           `${slugifyFilename(cardData.title)}-scar-tissue.png`,
-          "Downloaded Scar-Tissue PNG",
+          "Saved Scar-Tissue PNG",
         );
       }, "image/png");
     });
@@ -128,10 +152,10 @@ function CardEditor({ trackTitle, turns, trackConcepts }: CardProps) {
       turns,
       trackConcepts.map((c) => ({ label: c.label, summary: c.summary })),
     );
-    downloadBlob(
+    void downloadBlob(
       new Blob([serializeStudyPack(pack)], { type: "application/json;charset=utf-8" }),
       `${pack.id}.mellon-pack.json`,
-      "Exported track as .mellon-pack.json",
+      "Saved track as .mellon-pack.json",
     );
   };
 

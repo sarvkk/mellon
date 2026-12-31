@@ -76,16 +76,31 @@ export default function MellonPage() {
             onOpenSettings={ws.modalContext.openAnalyticsSettings}
           />
           {failedScope && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 bg-panel px-4 py-2 text-sm">
-              <span className="min-w-0 flex-auto break-words">{ws.saveErrors[failedScope]}</span>
+            <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2 text-sm">
+              <span className="min-w-0 flex-auto break-words">
+                <strong className="font-medium capitalize">{failedScope} sync:</strong>{" "}
+                {ws.saveErrors[failedScope]}
+              </span>
               <Button size="sm" variant="outline" onClick={() => void copyRecovery()}>Copy unsaved work</Button>
               <Button size="sm" variant="outline" onClick={downloadRecovery}>Download unsaved work</Button>
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => (failedScope === "preferences" ? retryPreferences() : ws.runtime.retrySave(failedScope))}
+                onClick={async () => {
+                  if (failedScope === "preferences") {
+                    retryPreferences();
+                    toast.info("Retrying preference sync…");
+                    return;
+                  }
+                  const res = await ws.runtime.retrySave(failedScope);
+                  if (res.ok) toast.success(res.message ?? "Saved changes");
+                  else toast.error(res.message ?? "Save still failed");
+                }}
               >
                 Retry save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => window.location.reload()}>
+                Reload workspace
               </Button>
             </div>
           )}
@@ -144,9 +159,14 @@ export default function MellonPage() {
                     ws.shellContext.setReaderOpen?.(false);
                   }}
                   onLaunchCheckpoint={(mode, prompt) => {
+                    if (ws.shellContext.isStreaming) {
+                      toast("A turn is already running on this track.");
+                      return false;
+                    }
                     if (ws.narrow) setMobileReaderPane("tutor");
                     ws.shellContext.setLearningMode(mode);
                     void ws.shellContext.runPrompt(prompt, mode);
+                    return true;
                   }}
                 />
               </div>

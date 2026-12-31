@@ -74,6 +74,31 @@ function draftSignature(
   });
 }
 
+function metadataSignature(snapshot: WorkspaceSnapshotPayload): string {
+  return JSON.stringify([
+    snapshot.activeSessionId,
+    snapshot.selectedModels,
+    snapshot.selectedEfforts,
+    snapshot.showCalibration,
+  ]);
+}
+
+function workspaceSignature(
+  sessions: WorkspaceSnapshotPayload["sessions"] | undefined,
+  turnsByTrack: WorkspaceSnapshotPayload["turnsByTrack"] | undefined,
+): string {
+  const sortedTurns: Record<string, unknown> = {};
+  if (turnsByTrack) {
+    for (const key of Object.keys(turnsByTrack).sort()) {
+      sortedTurns[key] = turnsByTrack[key];
+    }
+  }
+  return JSON.stringify({
+    sessions: sessions ?? [],
+    turnsByTrack: sortedTurns,
+  });
+}
+
 /**
  * Framework-agnostic client store: owns workspace state, transport calls,
  * turn stream reconciliation/resume, and debounced persistence. React (or any
@@ -96,6 +121,8 @@ export class ClientRuntime {
   private draftSavesInFlight = 0;
   private lastDraftPayload: DraftPayload | null = null;
   private lastSavedDraftSig: string | null = null;
+  private lastSavedMetadataSig: string | null = null;
+  private lastSavedWorkspaceSig: string | null = null;
   private hydrateStarted = false;
   private disposed = false;
   private readonly activeTurns = new Map<string, ActiveTurnEntry>();
@@ -242,13 +269,77 @@ export class ClientRuntime {
     }, 400);
   }
 
-  retrySave(scope: "workspace" | "draft"): void {
-    if (!this.state.serverHydrated || this.disposed) return;
-    if (scope === "draft") {
-      if (this.lastDraftPayload) this.saveDraftsNow(this.lastDraftPayload);
-    } else {
-      void this.flushWorkspaceSave();
+  async retrySave(scope: "workspace" | "draft"): Promise<{ ok: boolean; message?: string }> {
+    if (!this.state.serverHydrated || this.disposed) {
+      return { ok: false, message: "Workspace is still loading." };
     }
+    const runAttempt = async (): Promise<string | null> => {
+      if (scope === "draft") {
+        if (!this.lastDraftPayload) return null;
+        if (this.draftTimer !== null) {
+          clearTimeout(this.draftTimer);
+          this.draftTimer = null;
+        }
+        return this.enqueueSave("draft", () => this.lastDraftPayload as unknown as WorkspaceSnapshotPayload);
+      }
+      return this.flushWorkspaceSave();
+    };
+
+    const firstFailure = await runAttempt();
+    if (!firstFailure) {
+      return { ok: true, message: "Saved changes." };
+    }
+    if (!/another window|conflict/i.test(firstFailure)) {
+      return { ok: false, message: firstFailure };
+    }
+
+    // Only on an actual revision conflict: reload and auto-recover if the affected scope is disjoint.
+    try {
+      const loaded = await this.transport.loadWorkspace();
+      const server = loaded?.workspace;
+      if (server) {
+        if (scope === "draft") {
+          const serverDraftSig = draftSignature(server);
+          const serverRev = server.draftRevision ?? null;
+          if (serverRev !== this.draftRevision) {
+            if (this.lastSavedDraftSig !== null && serverDraftSig === this.lastSavedDraftSig) {
+              this.draftRevision = serverRev;
+            } else if (this.lastDraftPayload && serverDraftSig === draftSignature(this.lastDraftPayload)) {
+              this.draftRevision = serverRev;
+              this.lastSavedDraftSig = serverDraftSig;
+              this.hooks.onSaveStatus?.("draft", null);
+              return { ok: true, message: "Drafts are already up to date." };
+            } else {
+              const msg =
+                "Drafts were also changed in another window. Copy or download unsaved work, or reload to keep the newer version.";
+              this.hooks.onSaveStatus?.("draft", msg);
+              return { ok: false, message: msg };
+            }
+          }
+        } else {
+          const serverRev = server.revision ?? null;
+          const serverWorkspaceSig = workspaceSignature(server.sessions, server.turnsByTrack);
+          if (serverRev !== this.workspaceRevision) {
+            if (serverWorkspaceSig === this.lastSavedWorkspaceSig &&
+                metadataSignature(server) === this.lastSavedMetadataSig) {
+              this.workspaceRevision = serverRev;
+            } else {
+              const msg =
+                "Tracks, turns, or settings were also changed in another window. Copy or download unsaved work, or reload to keep the newer version.";
+              this.hooks.onSaveStatus?.("workspace", msg);
+              return { ok: false, message: msg };
+            }
+          }
+        }
+        const secondFailure = await runAttempt();
+        return secondFailure
+          ? { ok: false, message: secondFailure }
+          : { ok: true, message: "Saved changes." };
+      }
+    } catch {
+      // Keep original conflict error if reload fails.
+    }
+    return { ok: false, message: firstFailure };
   }
 
   recoverySnapshot(): WorkspaceSnapshotPayload {
@@ -258,11 +349,11 @@ export class ClientRuntime {
   private enqueueSave(
     scope: "workspace" | "draft",
     snapshot: (metadataOnly: boolean) => WorkspaceSnapshotPayload,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const drafts = scope === "draft";
     const queue = drafts ? this.draftWrites : this.workspaceWrites;
     if (drafts) this.draftSavesInFlight += 1;
-    const next = queue.then(async () => {
+    const next: Promise<string | null> = queue.then(async (): Promise<string | null> => {
       const gen = this.contentGen;
       const includeMigrationDrafts = !drafts && this.pendingMigrationDrafts && this.lastDraftPayload !== null;
       const metadataOnly = !drafts && !this.pendingMigrationDrafts && gen === this.savedContentGen;
@@ -294,26 +385,37 @@ export class ClientRuntime {
       if (!drafts && gen > this.savedContentGen) {
         this.savedContentGen = gen;
       }
+      if (!drafts) this.lastSavedMetadataSig = metadataSignature(payload);
+      if (!drafts && payload.sessions !== undefined) {
+        this.lastSavedWorkspaceSig = workspaceSignature(payload.sessions, payload.turnsByTrack);
+      }
       if (drafts || savedDraftFields) {
         this.lastSavedDraftSig = draftSignature(payload);
         if (!drafts && savedDraftFields) this.pendingMigrationDrafts = false;
       }
       this.hooks.onSaveStatus?.(scope, null);
-    }).catch((error: unknown) => {
+      return null;
+    }).catch((error: unknown): string => {
       const message = error instanceof Error ? error.message : "Could not save changes.";
       if (this.hooks.onSaveStatus) this.hooks.onSaveStatus(scope, message);
       else this.hooks.onToast?.(message, "error");
+      return message;
     }).finally(() => {
       if (drafts) this.draftSavesInFlight -= 1;
     });
-    if (drafts) this.draftWrites = next;
-    else this.workspaceWrites = next;
+    const settled = next.then(() => undefined);
+    if (drafts) this.draftWrites = settled;
+    else this.workspaceWrites = settled;
     return next;
   }
 
-  private async flushWorkspaceSave(): Promise<void> {
-    if (!this.state.serverHydrated) return;
-    await this.enqueueSave("workspace", (metadataOnly) =>
+  private async flushWorkspaceSave(): Promise<string | null> {
+    if (!this.state.serverHydrated) return null;
+    if (this.saveTimer !== null) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    return this.enqueueSave("workspace", (metadataOnly) =>
       this.buildPersistencePayload({ metadataOnly }),
     );
   }
@@ -396,7 +498,11 @@ export class ClientRuntime {
         if (this.draftTimer !== null) clearTimeout(this.draftTimer);
         this.draftTimer = null;
         this.lastDraftPayload = { drafts: state.drafts, draftsByTrack: state.draftsByTrack, composerDraft };
-        if (!migrate) this.lastSavedDraftSig = draftSignature(this.lastDraftPayload);
+        if (!migrate) {
+          this.lastSavedDraftSig = draftSignature(this.lastDraftPayload);
+          this.lastSavedMetadataSig = metadataSignature(server);
+          this.lastSavedWorkspaceSig = workspaceSignature(server.sessions, server.turnsByTrack);
+        }
         this.hooks.onWorkspaceHydrated?.(snapshot);
         if (migrate) await this.enqueueSave("workspace", () => snapshot);
       }

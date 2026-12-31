@@ -163,7 +163,7 @@ export function MicroDrillSurface({
   initialClip?: string;
   compact?: boolean;
   inDialog?: boolean;
-  onOpenInWorkspace?: (prompt?: string) => void;
+  onOpenInWorkspace?: (prompt?: string) => boolean;
 }) {
   const [tab, setTab] = React.useState<"drill" | "capture">(initialTab);
   const [triage, setTriage] = React.useState<TriagePlan | null>(null);
@@ -233,16 +233,28 @@ export function MicroDrillSurface({
     } catch { setFailure("This device could not save review progress."); }
   }, [batch, scope, loading, triage]);
 
-  const loadCaptures = React.useCallback(async () => {
+  const [captureFilter, setCaptureFilter] = React.useState<"inbox" | "promoted">("inbox");
+  const captureReqSeqRef = React.useRef(0);
+  const captureAbortRef = React.useRef<AbortController | null>(null);
+
+  const loadCaptures = React.useCallback(async (status: "inbox" | "promoted" = captureFilter) => {
+    captureAbortRef.current?.abort();
+    const controller = new AbortController();
+    captureAbortRef.current = controller;
+    const seq = ++captureReqSeqRef.current;
     try {
-      const res = await fetch("/api/captures?status=inbox");
+      const res = await fetch(`/api/captures?status=${status}`, { signal: controller.signal });
       if (!res.ok) return;
       const data = (await res.json()) as { captures?: CaptureItem[] };
-      if (Array.isArray(data.captures)) setCaptures(data.captures);
+      if (seq === captureReqSeqRef.current && !controller.signal.aborted && Array.isArray(data.captures)) {
+        setCaptures(data.captures);
+      }
     } catch {
-      // ignore
+      // ignore abort or transient errors
     }
-  }, []);
+  }, [captureFilter]);
+
+  React.useEffect(() => () => captureAbortRef.current?.abort(), []);
 
   React.useEffect(() => {
     void loadTriage(false);
@@ -276,20 +288,31 @@ export function MicroDrillSurface({
   );
 
   const openWorkspace = React.useCallback(
-    (prompt?: string) => {
-      if (onOpenInWorkspace) {
-        onOpenInWorkspace(prompt);
+    async (prompt?: string, afterHandoff?: () => Promise<void>) => {
+      const desktop = (window as unknown as {
+        mellonDesktop?: { focusMainWindow?: (p?: string) => Promise<boolean> };
+      }).mellonDesktop;
+      const navigate = !onOpenInWorkspace && !desktop?.focusMainWindow;
+      try {
+        if (onOpenInWorkspace) {
+          if (!onOpenInWorkspace(prompt)) {
+            toast.error("Wait for the current turn to finish.");
+            return;
+          }
+        } else if (desktop?.focusMainWindow) {
+          if (!await desktop.focusMainWindow(prompt)) {
+            toast.error("Workspace is unavailable. Try again when it finishes loading.");
+            return;
+          }
+        } else if (prompt) {
+          sessionStorage.setItem("mellon-prompt-handoff", prompt);
+        }
+      } catch {
+        toast.error("Could not open the workspace.");
         return;
       }
-      const desktop = (
-        window as unknown as { mellonDesktop?: { focusMainWindow?: (p?: string) => void } }
-      ).mellonDesktop;
-      if (desktop?.focusMainWindow) {
-        desktop.focusMainWindow(prompt);
-        return;
-      }
-      if (prompt) sessionStorage.setItem("mellon-prompt-handoff", prompt);
-      window.location.href = "/";
+      await afterHandoff?.();
+      if (navigate) window.location.href = "/";
     },
     [onOpenInWorkspace],
   );
@@ -455,20 +478,33 @@ export function MicroDrillSurface({
     await loadCaptures();
   };
 
+  const [promoting, setPromoting] = React.useState(false);
   const handlePromoteCapture = async (item: CaptureItem) => {
+    const sourceLines = [
+      item.sourceTitle?.trim() ? `Source: ${item.sourceTitle.trim()}` : null,
+      item.sourceUrl?.trim() ? `URL: ${item.sourceUrl.trim()}` : null,
+    ].filter(Boolean);
+    const sourceBlock = sourceLines.length > 0 ? `\n${sourceLines.join("\n")}` : "";
+    const prompt = `/explain Help me truly understand this captured snippet from first principles (don't give the full answer away upfront):${sourceBlock}\n\n${item.text}`;
+    setPromoting(true);
     try {
-      await fetch("/api/captures", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: item.id, status: "promoted" }),
+      await openWorkspace(prompt, async () => {
+        if (item.status === "promoted") return;
+        try {
+          const res = await fetch("/api/captures", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: item.id, status: "promoted" }),
+          });
+          if (!res.ok) throw new Error("Failed to update capture status");
+          setCaptures((current) => current.filter((capture) => capture.id !== item.id));
+        } catch {
+          toast.error("Sent to tutor, but could not move capture to Studied.");
+        }
       });
-      await loadCaptures();
-    } catch {
-      // still open the workspace study prompt even if status update fails
+    } finally {
+      setPromoting(false);
     }
-    openWorkspace(
-      `/explain Help me truly understand this captured snippet from first principles (don't give the full answer away upfront):\n\n${item.text}`,
-    );
   };
 
   return (
@@ -787,10 +823,52 @@ export function MicroDrillSurface({
             </div>
           </form>
 
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="inline-flex items-center rounded-md border border-line bg-canvas p-0.5 text-[11px]">
+              <button
+                type="button"
+                aria-pressed={captureFilter === "inbox"}
+                onClick={() => {
+                  setCaptures([]);
+                  setCaptureFilter("inbox");
+                }}
+                className={cn(
+                  "rounded px-2 py-0.5 transition-colors",
+                  captureFilter === "inbox" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                )}
+              >
+                Inbox
+              </button>
+              <button
+                type="button"
+                aria-pressed={captureFilter === "promoted"}
+                onClick={() => {
+                  setCaptures([]);
+                  setCaptureFilter("promoted");
+                }}
+                className={cn(
+                  "rounded px-2 py-0.5 transition-colors",
+                  captureFilter === "promoted" ? "bg-panel-2 font-medium text-ink" : "text-dim hover:text-ink",
+                )}
+              >
+                Studied
+              </button>
+            </div>
+            <span className="text-[10.5px] text-dim">
+              {captureFilter === "inbox"
+                ? "Study sends text + source to tutor and moves item to Studied."
+                : "Previously studied captures (source metadata preserved)."}
+            </span>
+          </div>
+
           <div className="space-y-1.5">
             {captures.length === 0 ? (
               <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-[11.5px] text-dim">
-                Inbox empty. Press <Kbd>⌘⇧C</Kbd> anywhere in Electron to capture clipboard snippets.
+                {captureFilter === "inbox" ? (
+                  <>Inbox empty. Press <Kbd>⌘⇧C</Kbd> anywhere in Electron to capture clipboard snippets.</>
+                ) : (
+                  "No studied captures yet."
+                )}
               </p>
             ) : (
               captures.map((item) => (
@@ -811,9 +889,15 @@ export function MicroDrillSurface({
                       type="button"
                       size="xs"
                       variant="outline"
+                      title={
+                        captureFilter === "inbox"
+                          ? "Send snippet and source to tutor and move to Studied"
+                          : "Send snippet and source to tutor again"
+                      }
+                      disabled={promoting}
                       onClick={() => void handlePromoteCapture(item)}
                     >
-                      Study
+                      {captureFilter === "inbox" ? "Study" : "Study again"}
                     </Button>
                     <button
                       type="button"

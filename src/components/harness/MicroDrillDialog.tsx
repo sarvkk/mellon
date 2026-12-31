@@ -18,7 +18,7 @@ export function MicroDrillDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId?: string;
-  onStartPrompt: (prompt: string) => void;
+  onStartPrompt: (prompt: string) => boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -39,8 +39,9 @@ export function MicroDrillDialog({
             compact
             inDialog
             onOpenInWorkspace={(prompt) => {
+              if (prompt && !onStartPrompt(prompt)) return false;
               onOpenChange(false);
-              if (prompt) onStartPrompt(prompt);
+              return true;
             }}
           />
         </div>

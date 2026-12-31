@@ -1,5 +1,6 @@
 "use client";
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import * as React from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ContextMenu } from "@base-ui/react/context-menu";
@@ -11,6 +12,7 @@ import {
   CheckCircle2,
   Clock3,
   Folder,
+  GitFork,
   PenLine,
   Pencil, Pin, PinOff,
   Trash2,
@@ -122,6 +124,8 @@ export function TrackTree({
           const active = activeSessionId === s.id;
           const projName = projects.find((p) => p.id === s.projectId)?.name;
           const snoozeOpen = snoozeMenu === s.id;
+          const isFork = Boolean(s.forkedFrom) || /\(fork\)\s*$/i.test(s.title);
+          const displayTitle = isFork ? s.title.replace(/\s*\(fork\)\s*$/i, "") : s.title;
           return (
             <div
               key={s.id}
@@ -149,7 +153,20 @@ export function TrackTree({
                   >
                     <span className="flex w-full items-center gap-1.5 text-[13px] leading-snug">
                       {s.pinned && <span aria-hidden="true" className="size-3.5 shrink-0" />}
-                      <span className="truncate">{s.title}</span>
+                      <span className="min-w-0 flex-1 truncate">{displayTitle}</span>
+                      {isFork && (
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={<span />}
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded border border-line bg-panel-2/80 px-1 py-0.5 text-[10px] font-medium leading-none text-dim"
+                            aria-label="Forked track"
+                          >
+                            <GitFork className="size-2.5" aria-hidden="true" />
+                            Fork
+                          </TooltipTrigger>
+                          <TooltipContent>Forked track</TooltipContent>
+                        </Tooltip>
+                      )}
                       {!showAgentLabel && !(projName && showProjectName) && draftsByTrack[s.id]?.trim() && (
                         <span
                           className="ml-auto inline-flex shrink-0 items-center text-brand"
