@@ -10,6 +10,7 @@ import {
   subscribeImageAnnotatorOpen,
   type ImageAnnotatorRequest,
 } from "@/lib/image-annotator-bus";
+import { subscribeStudyNoteOpen } from "@/lib/note-link-bus";
 import { toast } from "sonner";
 import type { WorkspaceModalContext } from "./workspace-types";
 
@@ -154,6 +155,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     openNewDraft,
     probeErrors,
     probeHttpProvider,
+    projects,
     rechecking,
     revertTarget,
     revertingCheckpoint,
@@ -186,6 +188,14 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     turnsByTrack,
     usageOpen,
   } = ctx;
+
+  const [requestedNoteName, setRequestedNoteName] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    return subscribeStudyNoteOpen((filename) => {
+      setRequestedNoteName(filename);
+      setNotesOpen(true);
+    });
+  }, [setNotesOpen]);
 
   const snoozedSessions =
     cmdOpen || snoozedOpen
@@ -267,8 +277,12 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
       {notesOpen && (
         <NotesDrawer
           open={notesOpen}
-          onOpenChange={setNotesOpen}
+          onOpenChange={(open) => {
+            setNotesOpen(open);
+            if (!open) setRequestedNoteName(null);
+          }}
           projectPath={activeProject?.path}
+          initialNoteName={requestedNoteName}
         />
       )}
 
@@ -373,9 +387,36 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           spec={activeLiveLab}
           labId={activeLiveLab.packId}
           projectPath={activeProject?.path}
-          onSendToTutor={(prompt) => {
+          projects={projects}
+          activeProjectName={activeProject?.name}
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSendToTutor={(prompt, destination) => {
             setLearningMode("crucible");
-            void runPrompt(prompt, "crucible");
+            if (destination.kind === "new") {
+              void runPrompt(prompt, "crucible", undefined, undefined, {
+                createNewTrackTitle: destination.title,
+                agentId,
+                sessionMode: "plan",
+                learningMode: "crucible",
+                cwd: activeProject?.path,
+                projectId: activeProject?.id,
+              });
+            } else {
+              const target = sessions.find((s) => s.id === destination.trackId);
+              const targetProject = target?.projectId
+                ? projects.find((p) => p.id === target.projectId)
+                : undefined;
+              handleSelectSession(destination.trackId);
+              void runPrompt(prompt, "crucible", undefined, undefined, {
+                trackId: destination.trackId,
+                agentId: target?.agentId ?? agentId,
+                sessionMode: "plan",
+                learningMode: "crucible",
+                cwd: targetProject?.path,
+                projectId: target?.projectId,
+              });
+            }
           }}
         />
       )}
@@ -400,7 +441,9 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           open={microDrillOpen}
           onOpenChange={setMicroDrillOpen}
           onStartPrompt={(prompt) => {
+            if (ctx.activeTrackBusy) return false;
             void runPrompt(prompt);
+            return true;
           }}
         />
       )}

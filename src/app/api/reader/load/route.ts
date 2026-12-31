@@ -310,15 +310,16 @@ export async function POST(req: NextRequest) {
       const rawText = result.text;
 
       const looksHtml = /<html|<body|<article|<p[\s>]/i.test(rawText);
-      const { title, markdown } = looksHtml
-        ? htmlToReadableMarkdown(rawText)
-        : { title: urlObj.pathname.split("/").pop() || urlObj.hostname, markdown: rawText };
+      const { title, markdown, metadata } = looksHtml
+        ? htmlToReadableMarkdown(rawText, { baseUrl: fetchedUrl })
+        : { title: urlObj.pathname.split("/").pop() || urlObj.hostname, markdown: rawText, metadata: undefined };
 
       const doc: ReaderDocument = {
         id: `url:${fetchedUrl}`,
         title,
         sourceLabel: fetchedUrl,
         kind: "url",
+        ...(metadata ? { metadata } : {}),
         sections: splitDocumentIntoSections(markdown, { sourceLabel: title }),
       };
       return NextResponse.json({ document: doc });

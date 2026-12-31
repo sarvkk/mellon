@@ -53,4 +53,5 @@ contextBridge.exposeInMainWorld("mellonDesktop", {
     ipcRenderer.on("mellon:inject-prompt", listener);
     return () => ipcRenderer.removeListener("mellon:inject-prompt", listener);
   },
+  saveFile: (payload) => ipcRenderer.invoke("mellon:save-file", payload),
 });

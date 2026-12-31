@@ -524,18 +524,51 @@ function registerDesktopIpc() {
     });
   });
   ipcMain.handle("mellon:focus-main", (_event, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) return false;
     if (microDrillWindow && !microDrillWindow.isDestroyed()) {
       microDrillWindow.hide();
     }
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-      if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
-        mainWindow.webContents.send("mellon:inject-prompt", payload.prompt.trim());
-      }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
+      mainWindow.webContents.send("mellon:inject-prompt", payload.prompt.trim());
     }
     return true;
+  });
+  ipcMain.handle("mellon:save-file", async (_event, payload) => {
+    try {
+      const filename = path.basename(
+        typeof payload?.filename === "string" && payload.filename.trim()
+          ? payload.filename.trim()
+          : "mellon-export",
+      );
+      const encoding = payload?.encoding === "base64" ? "base64" : "utf8";
+      const data = typeof payload?.data === "string" ? payload.data : "";
+      const buffer = Buffer.from(data, encoding);
+      if (buffer.length > 20 * 1024 * 1024) {
+        return { status: "error", error: "File exceeds 20 MB export limit." };
+      }
+      const ext = path.extname(filename).replace(/^\./, "").toLowerCase();
+      const filters = ext
+        ? [{ name: ext.toUpperCase(), extensions: [ext] }, { name: "All Files", extensions: ["*"] }]
+        : [{ name: "All Files", extensions: ["*"] }];
+      const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const result = await dialog.showSaveDialog(owner, {
+        defaultPath: path.join(app.getPath("downloads"), filename),
+        filters,
+      });
+      if (result.canceled || !result.filePath) {
+        return { status: "canceled" };
+      }
+      fs.writeFileSync(result.filePath, buffer);
+      return { status: "saved", filePath: result.filePath };
+    } catch (err) {
+      return {
+        status: "error",
+        error: err instanceof Error ? err.message : "Could not save file.",
+      };
+    }
   });
 }
 

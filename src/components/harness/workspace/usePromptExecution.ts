@@ -32,7 +32,9 @@ function newWorkspaceId(prefix: "track" | "turn"): string {
 }
 
 interface FollowUpOrigin {
-  trackId: string;
+  trackId?: string;
+  createNewTrackTitle?: string;
+  activateTrack?: boolean;
   agentId: AcpAgentId;
   sessionMode: AcpSessionMode;
   learningMode: LearningMode;
@@ -129,9 +131,11 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       const sessionModeForTurn = origin?.sessionMode ?? sessionMode;
       const cwdForTurn = origin ? origin.cwd : effectiveCwd || undefined;
       const projectId = origin ? origin.projectId : activeProject?.id;
-      if (origin && !runtime.getState().sessions.some((s) => s.id === origin.trackId)) return;
-      const isDraft = !origin && (!activeSessionId || !sessions.some((s) => s.id === activeSessionId));
-      const trackId = origin?.trackId ?? (isDraft ? newWorkspaceId("track") : activeSessionId);
+      if (origin?.trackId && !origin.createNewTrackTitle && !runtime.getState().sessions.some((s) => s.id === origin.trackId)) return;
+      const isDraft = Boolean(origin?.createNewTrackTitle) || (!origin && (!activeSessionId || !sessions.some((s) => s.id === activeSessionId)));
+      const trackId = origin?.createNewTrackTitle
+        ? newWorkspaceId("track")
+        : (origin?.trackId ?? (isDraft ? newWorkspaceId("track") : activeSessionId));
       if (!isDraft && runtime.isTrackActive(trackId)) {
         toast("A turn is already running on this track.");
         return;
@@ -150,9 +154,9 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
       ).value;
       const startedAt = performance.now();
 
-      const derivedTitle = trackTitle(trimmedPrompt);
+      const derivedTitle = origin?.createNewTrackTitle?.trim() || trackTitle(trimmedPrompt);
       if (isDraft) {
-        if (activeDraftId) {
+        if (!origin && activeDraftId) {
           setDrafts((prev) => prev.filter((d) => d.id !== activeDraftId));
           setActiveDraftId(null);
         }
@@ -252,7 +256,9 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
             providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
             history: isHttpAgentId(agentForTurn) && !explicitHandoff
               ? httpStudyHistory(priorTurns)
-              : undefined,
+              : priorTurns.length > 0
+                ? priorTurns.slice(-8).map((t) => ({ prompt: t.prompt, answer: "" }))
+                : undefined,
           },
           {trackId, turnId, agentForTurn, modeToUse},
         );

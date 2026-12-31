@@ -63,7 +63,7 @@ export const roadmapSchema = {
 export const ROADMAP_POLICY = [
   'Only for a multi-step study goal, never an isolated exercise or check, initialize a roadmap in the same hidden mellon-concepts JSON on the first substantive answer, or reconstruct it from track history if absent. Add "roadmap":{"goal":"original objective","done":[],"current":"first step","next":["second step","third step"],"optional":[]}. Use short unique titles, typically 3–6 core steps.',
   'On demonstrated understanding or explicit learner completion, send "roadmap":"advance" once to finish the current step and start the next. Otherwise omit roadmap unless replanning, when you send a full replacement preserving progress. Keep detours optional. Preserve learner edits. Each core step must directly explain a named goal or an indispensable prerequisite. Never import a previous tutor review list. Keep spaced reviews and generic study skills optional. A null current means finished. Progress is separate from mastery.',
-  "For progress questions, summarize completed, current and remaining steps from this track. Never turn memory reviews into roadmap tasks. Tie the next lesson back to the goal.",
+  "For progress questions, summarize completed, current and remaining steps from this track. Never turn memory reviews into roadmap tasks. Tie the next lesson back to the goal. When reporting evidence of understanding, cite only what the learner actually wrote in their own turns and explicitly distinguish explanations you (the tutor) supplied from concepts the learner demonstrated—never credit the learner for an explanation they asked you for or that you supplied.",
 ].join(" ");
 
 type Update = Roadmap | "advance";

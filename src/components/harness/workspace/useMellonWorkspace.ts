@@ -341,7 +341,7 @@ export function useMellonWorkspace() {
       ui.setSettingsSection("system");
       ui.setSettingsOpen(true);
     },
-    weeklyOpen, setWeeklyOpen, weeklyBusy: derived.isStreaming,
+    weeklyOpen, setWeeklyOpen, activeTrackBusy: derived.isStreaming,
     weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
     recipient,
     triagePlan: derived.triagePlan,
@@ -356,6 +356,7 @@ export function useMellonWorkspace() {
     activeModel: derived.activeModel,
     activeModels: derived.activeModels,
     activeProject: workspace.activeProject,
+    projects: workspace.projects,
     activeSessionId: rs.activeSessionId,
     agentId: ui.agentId,
     agentSessions: agentState.agentSessions,

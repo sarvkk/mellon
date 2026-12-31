@@ -14,5 +14,6 @@ export function notesDirFor(cwd?: string): string {
  * tool when MCP passthrough is configured, so state the directory explicitly.
  */
 export function buildNotesSystemInstruction(cwd?: string): string {
-  return `Study notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown into ${notesDirFor(cwd)} (or use the save_note tool when it is available). The Study notes drawer only reads from that directory, so do not save notes elsewhere.`;
+  const dir = notesDirFor(cwd);
+  return `Study notes: when asked to save study notes, a summary, flashcards, or a gap log, write Markdown directly into the absolute path ${dir} (or use the save_note tool when available). The Study notes drawer reads exclusively from ${dir}, so do not save notes to a relative path elsewhere. When referencing the saved note in your reply, link only its filename (e.g. [note-name.md](note-name.md)) so Mellon opens it in Study Notes.`;
 }

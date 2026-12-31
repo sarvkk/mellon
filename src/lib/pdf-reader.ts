@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -9,27 +10,78 @@ const PDF_TIMEOUT_MS = 15_000;
 export interface PdfExtractionResult {
   markdown: string;
   pageCount: number;
-  extractor: "pdftotext" | "python";
+  extractor: "bundled" | "pdftotext" | "python";
 }
 
-function normalizePdfPagesToMarkdown(pages: string[]): string {
-  const cleanedPages = pages
-    .map((page) =>
-      page
-        .replace(/\r\n/g, "\n")
-        .replace(/[ \t]+\n/g, "\n")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim(),
-    )
-    .filter((page) => page.length > 0);
+function normalizePdfPagesToMarkdown(pages: string[]): { markdown: string; nonEmptyPages: number } {
+  const formattedPages: string[] = [];
+  pages.forEach((raw, index) => {
+    const cleaned = raw
+      .replace(/\r\n/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (cleaned.length > 0) {
+      formattedPages.push(`## Page ${index + 1}\n\n${cleaned}`);
+    }
+  });
 
-  if (cleanedPages.length === 0) return "";
-  const joined = cleanedPages
-    .map((page, index) => `## Page ${index + 1}\n\n${page}`)
-    .join("\n\n");
-  return joined.length > MAX_EXTRACTED_CHARS
-    ? joined.slice(0, MAX_EXTRACTED_CHARS) + "\n\n*(Truncated for reader limit)*"
-    : joined;
+  if (formattedPages.length === 0) return { markdown: "", nonEmptyPages: 0 };
+  const joined = formattedPages.join("\n\n");
+  const markdown =
+    joined.length > MAX_EXTRACTED_CHARS
+      ? joined.slice(0, MAX_EXTRACTED_CHARS) + "\n\n*(Truncated for reader limit)*"
+      : joined;
+  return { markdown, nonEmptyPages: formattedPages.length };
+}
+
+type BundledPdfOutcome =
+  | { ok: true; result: PdfExtractionResult }
+  | { ok: false; fatalError?: string };
+
+async function tryBundledPdf(filePath: string): Promise<BundledPdfOutcome> {
+  try {
+    const bytes = await fs.readFile(filePath);
+    const { extractText } = await import("unpdf");
+    const extracted = await extractText(new Uint8Array(bytes), { mergePages: false });
+    const rawPages = Array.isArray(extracted.text) ? extracted.text : [String(extracted.text ?? "")];
+    const totalPages = typeof extracted.totalPages === "number" ? extracted.totalPages : rawPages.length;
+    const { markdown } = normalizePdfPagesToMarkdown(rawPages);
+    if (!markdown) {
+      if (totalPages > 0) {
+        return {
+          ok: false,
+          fatalError:
+            "This PDF appears to be scanned or image-only (no selectable text was found). OCR is not supported in Reader yet.",
+        };
+      }
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      result: {
+        markdown,
+        pageCount: totalPages || rawPages.length,
+        extractor: "bundled",
+      },
+    };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/password/i.test(name) || /password|encrypted/i.test(msg)) {
+      return {
+        ok: false,
+        fatalError: "This PDF is password-protected or encrypted and cannot be opened in Reader.",
+      };
+    }
+    if (/invalidpdf|formaterror/i.test(name) || /invalid pdf|corrupt|not a pdf/i.test(msg)) {
+      return {
+        ok: false,
+        fatalError: "This file could not be parsed as a valid PDF.",
+      };
+    }
+    return { ok: false };
+  }
 }
 
 async function tryPdfToText(filePath: string): Promise<PdfExtractionResult | null> {
@@ -39,11 +91,11 @@ async function tryPdfToText(filePath: string): Promise<PdfExtractionResult | nul
       maxBuffer: 16 * 1024 * 1024,
     });
     const pages = stdout.split("\f");
-    const markdown = normalizePdfPagesToMarkdown(pages);
+    const { markdown, nonEmptyPages } = normalizePdfPagesToMarkdown(pages);
     if (!markdown) return null;
     return {
       markdown,
-      pageCount: pages.filter((p) => p.trim().length > 0).length,
+      pageCount: nonEmptyPages,
       extractor: "pdftotext",
     };
   } catch {
@@ -85,11 +137,11 @@ async function tryPythonPdf(filePath: string): Promise<PdfExtractionResult | nul
       const parsed = JSON.parse(stdout) as { pages?: unknown };
       if (!Array.isArray(parsed.pages)) continue;
       const pages = parsed.pages.map((p) => (typeof p === "string" ? p : ""));
-      const markdown = normalizePdfPagesToMarkdown(pages);
+      const { markdown, nonEmptyPages } = normalizePdfPagesToMarkdown(pages);
       if (!markdown) return null;
       return {
         markdown,
-        pageCount: pages.filter((p) => p.trim().length > 0).length,
+        pageCount: nonEmptyPages,
         extractor: "python",
       };
     } catch {
@@ -100,6 +152,10 @@ async function tryPythonPdf(filePath: string): Promise<PdfExtractionResult | nul
 }
 
 export async function extractLocalPdfToMarkdown(filePath: string): Promise<PdfExtractionResult> {
+  const bundled = await tryBundledPdf(filePath);
+  if (bundled.ok) return bundled.result;
+  if (bundled.fatalError) throw new Error(bundled.fatalError);
+
   const fromPoppler = await tryPdfToText(filePath);
   if (fromPoppler) return fromPoppler;
 
@@ -107,6 +163,6 @@ export async function extractLocalPdfToMarkdown(filePath: string): Promise<PdfEx
   if (fromPython) return fromPython;
 
   throw new Error(
-    "Could not extract text from PDF. Install poppler (`pdftotext`) or Python `pypdf`/`pymupdf` locally.",
+    "Could not extract text from this PDF. It may use an unsupported format or contain only scanned images.",
   );
 }

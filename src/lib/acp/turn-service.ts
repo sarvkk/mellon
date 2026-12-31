@@ -410,12 +410,18 @@ export async function openAcpTurn(
     typeof body.learnerPrompt === "string" && body.learnerPrompt.trim()
       ? body.learnerPrompt.trim().slice(0, 4000)
       : undefined;
-  const askingProgress = /\b(?:what(?:['’]s| is|s)? (?:left|next|remaining)|roadmap|my progress|where (?:were|are) we)\b/i.test(prompt);
+  const history: HttpTurnHistoryItem[] = Array.isArray(body.history)
+    ? body.history
+        .filter((h) => h && typeof h.prompt === "string")
+        .slice(-20)
+        .map((h) => ({ prompt: h.prompt, answer: typeof h.answer === "string" ? h.answer : "" }))
+    : [];
+  const askingProgress = /\b(?:what(?:['’]s| is|s)? (?:left|next|remaining)|roadmap|my progress|where (?:were|are|am) (?:we|i)|what evidence)\b/i.test(prompt);
+  const projectId =
+    typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
   let graphMemorySection: string | undefined;
   try {
     const graph = askingProgress ? EMPTY_KNOWLEDGE_GRAPH : await loadKnowledgeGraphFromStore();
-    const projectId =
-      typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
     const recent = graph.nodes.flatMap(node => {
       const last = node.evidence.findLast(e => e.trackId === trackId);
       return last ? [{node, at: last.timestamp}] : [];
@@ -426,13 +432,21 @@ export async function openAcpTurn(
       const last = n.evidence.findLast(e => e.trackId === trackId && e.outcome);
       return last?.note ? [`${n.label} (${last.outcome}): ${last.note.slice(0, 140)}`] : [];
     });
-    graphMemorySection = [brief?.promptSection, ...evidence].filter(Boolean).join("\n") || undefined;
+    const learnerExcerpts = askingProgress && history.length > 0
+      ? [
+          "[Learner-only turns in this track — attribute understanding ONLY to what the learner actually wrote here, never to tutor explanations:]",
+          ...history.slice(-8).map((h, i) => `Learner turn ${i + 1}: ${h.prompt.replace(/\s+/g, " ").trim().slice(0, 220)}`),
+        ].join("\n")
+      : undefined;
+    graphMemorySection = [brief?.promptSection, ...evidence, learnerExcerpts].filter(Boolean).join("\n") || undefined;
   } catch {
     // Non-fatal: proceed without memory brief if graph store is unavailable.
   }
 
+  // Scope notes to the selected project only; without a project, Study Notes reads ~/.mellon/notes.
+  const notesScopeCwd = projectId ? cwd : undefined;
   const notes = /\b(?:save|write|create|make|export|record|store|update|take)\b.{0,80}\b(?:notes?|summar(?:y|ies)|flashcards?|gap log)\b|\bsave (?:this|it|that)\b/i.test(prompt)
-    ? buildNotesSystemInstruction(cwd) : undefined;
+    ? buildNotesSystemInstruction(notesScopeCwd) : undefined;
   const roadmap = roadmapContext(body.roadmap, body.objective);
   const tutorContext = {roadmap, memory: graphMemorySection, resume: body.resume, switched: body.switched, notes};
   const combinedExtraPrompt = [learnerPrompt, KNOWLEDGE_GRAPH_SYSTEM_INSTRUCTION,
@@ -447,12 +461,6 @@ export async function openAcpTurn(
   const providerConfig = isHttpAgentId(agentId)
     ? hydrateProviderConfig(agentId, body.providerConfig)
     : body.providerConfig;
-  const history: HttpTurnHistoryItem[] = Array.isArray(body.history)
-    ? body.history
-        .filter((h) => h && typeof h.prompt === "string")
-        .slice(-20)
-        .map((h) => ({ prompt: h.prompt, answer: typeof h.answer === "string" ? h.answer : "" }))
-    : [];
   const attachments: AcpAttachment[] = [];
   let attachmentBytes = 0;
   if (Array.isArray(body.attachments)) {

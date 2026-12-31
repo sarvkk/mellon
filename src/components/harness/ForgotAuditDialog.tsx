@@ -48,7 +48,12 @@ export function ForgotAuditDialog({
     try {
       const analyzed = analyzeAiExportHistory(text);
       setReport(analyzed);
-      setSelectedIds(new Set(analyzed.clusters.slice(0, 6).map((c) => c.id)));
+      // Preselect only high-confidence multi-thread phrases (up to 3); leave others opt-in.
+      const highConfidence = analyzed.clusters
+        .filter((c) => c.isPhrase && c.threadCount >= 2)
+        .slice(0, 3)
+        .map((c) => c.id);
+      setSelectedIds(new Set(highConfidence));
       setPasteMode(false);
       setError(null);
     } catch (err) {

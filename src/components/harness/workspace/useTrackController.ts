@@ -350,6 +350,7 @@ export function useTrackController(ctx: TrackControllerContext) {
           agentId,
           updatedAt: "Just now",
           projectId: sourceSession?.projectId ?? activeProject?.id,
+          forkedFrom: activeSessionId,
         },
         ...prev,
       ]);
@@ -378,6 +379,7 @@ export function useTrackController(ctx: TrackControllerContext) {
           agentId: sourceSession?.agentId ?? agentId,
           updatedAt: "Just now",
           projectId: sourceSession?.projectId ?? activeProject?.id,
+          forkedFrom: activeSessionId,
         },
         ...prev,
       ]);

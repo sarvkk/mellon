@@ -32,8 +32,27 @@ function parseReaderDoc(v: unknown): ReaderDocument | undefined {
     sections.push({ id: s.id, anchor: s.anchor, heading: s.heading, content: s.content, isCode: s.isCode,
       ...(s.lineStart !== undefined ? { lineStart: s.lineStart } : {}), ...(s.lineEnd !== undefined ? { lineEnd: s.lineEnd } : {}) });
   }
+  let metadata: ReaderDocument["metadata"];
+  if (isRec(v.metadata)) {
+    const authors = Array.isArray(v.metadata.authors)
+      ? v.metadata.authors.filter((a): a is string => typeof a === "string")
+      : undefined;
+    const notes = Array.isArray(v.metadata.notes)
+      ? v.metadata.notes.filter((n): n is string => typeof n === "string")
+      : undefined;
+    const sourceUrl = typeof v.metadata.sourceUrl === "string" ? v.metadata.sourceUrl : undefined;
+    if ((authors && authors.length) || (notes && notes.length) || sourceUrl) {
+      metadata = {
+        ...(authors && authors.length ? { authors } : {}),
+        ...(notes && notes.length ? { notes } : {}),
+        ...(sourceUrl ? { sourceUrl } : {}),
+      };
+    }
+  }
   return { id: v.id, title: v.title, sourceLabel: v.sourceLabel, kind: v.kind,
-    ...(v.language !== undefined ? { language: v.language } : {}), sections };
+    ...(v.language !== undefined ? { language: v.language } : {}),
+    ...(metadata ? { metadata } : {}),
+    sections };
 }
 
 function parseBookmark(v: unknown): Bookmark | undefined {

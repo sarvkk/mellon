@@ -8,12 +8,19 @@ export interface ReaderSection {
   isCode: boolean;
 }
 
+export interface ReaderMetadata {
+  authors?: string[];
+  notes?: string[];
+  sourceUrl?: string;
+}
+
 export interface ReaderDocument {
   id: string;
   title: string;
   sourceLabel: string;
   kind: "file" | "url" | "paste";
   language?: string;
+  metadata?: ReaderMetadata;
   sections: ReaderSection[];
 }
 
@@ -171,21 +178,272 @@ export function normalizeReadableUrl(rawUrl: string): {
   return { fetchUrl: trimmed, isArxiv: false };
 }
 
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
+    });
+}
+
+/**
+ * Extracts balanced HTML elements matching a start tag pattern (e.g. `<div class="ltx_authors">`)
+ * and returns both the matched outer HTML blocks and the remaining HTML with them removed.
+ */
+function extractBalancedElements(
+  html: string,
+  tagName: string,
+  openTagRe: RegExp,
+): { extracted: string[]; rest: string } {
+  const extracted: string[] = [];
+  let rest = "";
+  let cursor = 0;
+  const openRe = new RegExp(`<${tagName}\\b[^>]*>`, "gi");
+  const closeRe = new RegExp(`<\\/${tagName}\\s*>`, "gi");
+
+  while (cursor < html.length) {
+    openTagRe.lastIndex = cursor;
+    const match = openTagRe.exec(html);
+    if (!match) {
+      rest += html.slice(cursor);
+      break;
+    }
+    const start = match.index;
+    rest += html.slice(cursor, start);
+    let depth = 1;
+    let pos = start + match[0].length;
+    while (depth > 0 && pos < html.length) {
+      openRe.lastIndex = pos;
+      closeRe.lastIndex = pos;
+      const nextOpen = openRe.exec(html);
+      const nextClose = closeRe.exec(html);
+      if (!nextClose) {
+        pos = html.length;
+        break;
+      }
+      if (nextOpen && nextOpen.index < nextClose.index) {
+        depth += 1;
+        pos = nextOpen.index + nextOpen[0].length;
+      } else {
+        depth -= 1;
+        pos = nextClose.index + nextClose[0].length;
+      }
+    }
+    extracted.push(html.slice(start, pos));
+    cursor = pos;
+  }
+
+  return { extracted, rest };
+}
+
+function convertMathBlocksToTex(
+  html: string,
+  placeholders?: string[],
+): string {
+  return html.replace(/<math\b([^>]*)>([\s\S]*?)<\/math>/gi, (_full, attrs: string, inner: string) => {
+    const isBlock = /\bdisplay\s*=\s*["']block["']/i.test(attrs);
+    const annMatch = inner.match(
+      /<annotation\b[^>]*encoding\s*=\s*["']application\/x-tex["'][^>]*>([\s\S]*?)<\/annotation>/i,
+    );
+    const altMatch = attrs.match(/\balttext\s*=\s*["']([^"']+)["']/i);
+    const rawTex = annMatch?.[1] ?? altMatch?.[1];
+    let rendered = "";
+    if (rawTex) {
+      const tex = decodeHtmlEntities(rawTex)
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!tex) return "";
+      rendered = isBlock ? `\n$$\n${tex}\n$$\n` : `$${tex}$`;
+    } else {
+      // Fallback when no TeX annotation exists: strip annotations and keep plain presentation text once.
+      rendered = decodeHtmlEntities(
+        inner
+          .replace(/<annotation(?:-xml)?\b[^>]*>[\s\S]*?<\/annotation(?:-xml)?>/gi, "")
+          .replace(/<[^>]+>/g, ""),
+      )
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    if (placeholders && rendered) {
+      const idx = placeholders.push(rendered) - 1;
+      return `@@MELLON_MATH_${idx}@@`;
+    }
+    return rendered;
+  });
+}
+
+function resolveSafeHttpUrl(rawUrl: string, baseUrl?: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /^data:/i.test(trimmed) || /^javascript:/i.test(trimmed)) return null;
+  try {
+    const resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+    if (resolved.protocol !== "https:" && resolved.protocol !== "http:") return null;
+    if (isBlockedReaderHost(resolved.hostname)) return null;
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
+
+function cleanInlineText(fragment: string): string {
+  return decodeHtmlEntities(
+    convertMathBlocksToTex(fragment)
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseArxivAuthorsMetadata(authorBlocks: string[]): { authors: string[]; notes: string[] } {
+  const authors: string[] = [];
+  const notes: string[] = [];
+  const seenAuthors = new Set<string>();
+  const seenNotes = new Set<string>();
+
+  const cleanNoteText = (raw: string) =>
+    cleanInlineText(raw)
+      .replace(/^\*{1,3}\s*thanks:\s*/i, "")
+      .replace(/^(?:thanks|footnotemark)\s*[:.]?\s*/i, "")
+      .replace(/\bfootnotemark\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  for (const block of authorBlocks) {
+    // Extract thanks/footnote notes first so they don't pollute author names.
+    const { extracted: noteSpans, rest: withoutNotes } = extractBalancedElements(
+      block,
+      "span",
+      /<span\b[^>]*class\s*=\s*["'][^"']*\bltx_note\b[^"']*["'][^>]*>/gi,
+    );
+    for (const span of noteSpans) {
+      const cleaned = cleanNoteText(span);
+      if (cleaned && cleaned.length >= 4 && !seenNotes.has(cleaned)) {
+        seenNotes.add(cleaned);
+        notes.push(cleaned);
+      }
+    }
+
+    // Extract person names from ltx_personname spans.
+    const { extracted: personSpans } = extractBalancedElements(
+      withoutNotes,
+      "span",
+      /<span\b[^>]*class\s*=\s*["'][^"']*\bltx_personname\b[^"']*["'][^>]*>/gi,
+    );
+    const nameSources = personSpans.length > 0 ? personSpans : [withoutNotes];
+    for (const source of nameSources) {
+      const text = cleanInlineText(
+        source
+          .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, "")
+          .replace(/<br\s*\/?>/gi, ", "),
+      )
+        .replace(/\*{1,3}\s*thanks:[^,;\n]*/gi, "")
+        .replace(/\bfootnotemark\b/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      for (const part of text.split(/,\s*(?:and\s+)?|\s+and\s+|\s*;\s*/i)) {
+        const name = part.replace(/^[*†‡§¶\d\s,.-]+|[*†‡§¶\d\s,.-]+$/g, "").trim();
+        if (name.length >= 2 && name.length <= 80 && !seenAuthors.has(name)) {
+          seenAuthors.add(name);
+          authors.push(name);
+        }
+      }
+    }
+  }
+
+  return { authors, notes };
+}
+
+function isTrustedReaderImageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "arxiv.org" || host === "www.arxiv.org" || host === "export.arxiv.org";
+  } catch {
+    return false;
+  }
+}
+
+function convertFiguresToMarkdown(html: string, baseUrl?: string): string {
+  return html.replace(/<figure\b([^>]*)>([\s\S]*?)<\/figure>/gi, (_full, attrs: string, inner: string) => {
+    const idMatch = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i);
+    const figId = idMatch?.[1];
+    const captionMatch = inner.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i);
+    const captionText = captionMatch ? cleanInlineText(captionMatch[1]) : "";
+    const figLabelMatch = captionText.match(/^(Figure\s+\d+|Fig\.\s*\d+|Table\s+\d+)/i);
+    const figLabel = figLabelMatch?.[1] ?? "Figure";
+
+    const anchorUrl =
+      baseUrl && figId
+        ? resolveSafeHttpUrl(`#${encodeURIComponent(figId)}`, baseUrl)
+        : baseUrl
+          ? resolveSafeHttpUrl(baseUrl)
+          : null;
+
+    // Look for a safe raster <img> on trusted arXiv hosts (never embed <object>, SVG, or unvalidated hosts).
+    const imgMatch = inner.match(/<img\b([^>]*)>/i);
+    let rasterImgMarkdown = "";
+    if (imgMatch) {
+      const imgAttrs = imgMatch[1];
+      const srcMatch = imgAttrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+      const altMatch = imgAttrs.match(/\balt\s*=\s*["']([^"']*)["']/i);
+      const resolvedSrc = srcMatch ? resolveSafeHttpUrl(srcMatch[1], baseUrl) : null;
+      if (
+        resolvedSrc &&
+        isTrustedReaderImageUrl(resolvedSrc) &&
+        /\.(?:png|jpe?g|webp|gif)(?:[?#]|$)/i.test(resolvedSrc)
+      ) {
+        const alt = decodeHtmlEntities(altMatch?.[1] || figLabel).replace(/[[\]]/g, "").trim() || figLabel;
+        rasterImgMarkdown = `![${alt}](${resolvedSrc})`;
+      }
+    }
+
+    const parts: string[] = [];
+    if (rasterImgMarkdown) {
+      parts.push(rasterImgMarkdown);
+      if (anchorUrl) {
+        parts.push(`[Open ${figLabel} in source](${anchorUrl})`);
+      }
+    } else if (anchorUrl) {
+      parts.push(`[Open ${figLabel} in source](${anchorUrl}) *(figure visual omitted — open source to inspect)*`);
+    } else {
+      parts.push(`*(${figLabel} visual omitted)*`);
+    }
+    if (captionText) {
+      parts.push(captionText);
+    }
+
+    return `\n\n${parts.join("\n\n")}\n\n`;
+  });
+}
+
 /**
  * Strips scripts/styles/nav and extracts readable heading + paragraph text from HTML.
+ * Handles arXiv LaTeXML front matter, MathML+TeX annotations, and figures cleanly.
  */
-export function htmlToReadableMarkdown(html: string): { title: string; markdown: string } {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const decode = (s: string) =>
-    s
-      .replace(/&nbsp;/gi, " ")
-      .replace(/&amp;/gi, "&")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;|&apos;/gi, "'");
+export function htmlToReadableMarkdown(
+  html: string,
+  options?: { baseUrl?: string },
+): { title: string; markdown: string; metadata?: ReaderMetadata } {
+  const baseUrl = options?.baseUrl;
 
-  const title = decode((titleMatch?.[1] || "Web Article").replace(/<[^>]+>/g, "")).trim();
+  // Prefer visible LaTeXML document title with <br> normalized to spaces (fixes "instructionswith").
+  const ltxTitleMatch = html.match(
+    /<h1\b[^>]*class\s*=\s*["'][^"']*\bltx_title_document\b[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i,
+  );
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = cleanInlineText(ltxTitleMatch?.[1] || titleMatch?.[1] || "Web Article") || "Web Article";
 
   // Focus on <article> or <main> if present.
   const mainMatch =
@@ -194,24 +452,76 @@ export function htmlToReadableMarkdown(html: string): { title: string; markdown:
     html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   let body = mainMatch?.[1] ?? html;
 
+  // Extract arXiv front-matter authors/notes into structured metadata instead of checkpoint sections.
+  const { extracted: authorBlocks, rest: bodyWithoutAuthors } = extractBalancedElements(
+    body,
+    "div",
+    /<div\b[^>]*class\s*=\s*["'][^"']*\bltx_authors\b[^"']*["'][^>]*>/gi,
+  );
+  body = bodyWithoutAuthors;
+
+  let metadata: ReaderMetadata | undefined;
+  if (authorBlocks.length > 0) {
+    const parsedMeta = parseArxivAuthorsMetadata(authorBlocks);
+    if (parsedMeta.authors.length > 0 || parsedMeta.notes.length > 0) {
+      metadata = {
+        ...(parsedMeta.authors.length > 0 ? { authors: parsedMeta.authors } : {}),
+        ...(parsedMeta.notes.length > 0 ? { notes: parsedMeta.notes } : {}),
+        ...(baseUrl ? { sourceUrl: baseUrl } : {}),
+      };
+    }
+    // Also remove the duplicate document title & date header so §1 starts at the Abstract.
+    body = body
+      .replace(/<h1\b[^>]*class\s*=\s*["'][^"']*\bltx_title_document\b[^"']*["'][^>]*>[\s\S]*?<\/h1>/gi, "")
+      .replace(/<div\b[^>]*class\s*=\s*["'][^"']*\bltx_dates\b[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "");
+  }
+
+  // Convert figures before stripping <svg>/<object>/<img> tags.
+  body = convertFiguresToMarkdown(body, baseUrl);
+
+  // Convert MathML+TeX nodes to protected sentinels so HTML tag stripping never eats `<` / `>` inside TeX.
+  const mathPlaceholders: string[] = [];
+  body = convertMathBlocksToTex(body, mathPlaceholders);
+
+  // Normalize LaTeXML abstract headings so Abstract becomes a clean section heading.
+  body = body.replace(
+    /<h6\b[^>]*class\s*=\s*["'][^"']*\bltx_title_abstract\b[^"']*["'][^>]*>([\s\S]*?)<\/h6>/gi,
+    "\n## $1\n",
+  );
+
   body = body
-    .replace(/<(script|style|noscript|svg|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, "\n")
-    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n")
-    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n")
-    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n")
-    .replace(/<h[4-6][^>]*>([\s\S]*?)<\/h[4-6]>/gi, "\n#### $1\n")
+    .replace(/<(script|style|noscript|svg|object|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, "\n")
+    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, (_m, inner: string) => `\n# ${inner.replace(/<br\s*\/?>/gi, " ")}\n`)
+    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, inner: string) => `\n## ${inner.replace(/<br\s*\/?>/gi, " ")}\n`)
+    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, inner: string) => `\n### ${inner.replace(/<br\s*\/?>/gi, " ")}\n`)
+    .replace(/<h[4-6][^>]*>([\s\S]*?)<\/h[4-6]>/gi, (_m, inner: string) => `\n#### ${inner.replace(/<br\s*\/?>/gi, " ")}\n`)
     .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, "\n```\n$1\n```\n")
     .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, "\n- $1")
     .replace(/<(p|div|section|br|tr)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, "");
 
-  const cleaned = decode(body)
+  const restored = decodeHtmlEntities(body).replace(
+    /@@MELLON_MATH_(\d+)@@/g,
+    (_m, idx: string) => mathPlaceholders[Number(idx)] ?? "",
+  );
+
+  const cleaned = restored
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return { title, markdown: cleaned };
+  return { title, markdown: cleaned, ...(metadata ? { metadata } : {}) };
+}
+
+function stableSectionHash(input: string): string {
+  // Deterministic 32-bit FNV-1a hash (browser- and server-safe, no node:crypto needed).
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 /**
@@ -266,6 +576,17 @@ export function splitDocumentIntoSections(
 
   // Prose / Markdown: split on Markdown headings.
   const sections: ReaderSection[] = [];
+  const usedIds = new Set<string>();
+  const makeSectionId = (heading: string, body: string) => {
+    const base = `sec-v2-${stableSectionHash(`${heading.toLowerCase()}:${body.slice(0, 160)}`)}`;
+    let id = base;
+    let n = 2;
+    while (usedIds.has(id)) {
+      id = `${base}-${n++}`;
+    }
+    usedIds.add(id);
+    return id;
+  };
   let currentHeading = options.sourceLabel;
   let currentStart = 1;
   let buffer: string[] = [];
@@ -275,7 +596,7 @@ export function splitDocumentIntoSections(
     if (!body) return;
     const idx = sections.length + 1;
     sections.push({
-      id: `sec-${idx}`,
+      id: makeSectionId(currentHeading, body),
       anchor: `§${idx}`,
       heading: currentHeading.slice(0, 96),
       content: body,
@@ -326,6 +647,7 @@ export interface AuditTopicCluster {
   questionCount: number;
   sampleQuestions: string[];
   suggestedPrompt: string;
+  isPhrase?: boolean;
 }
 
 export interface AiHistoryAuditReport {
@@ -336,21 +658,28 @@ export interface AiHistoryAuditReport {
 }
 
 const AUDIT_STOPWORDS = new Set([
-  "about", "after", "again", "against", "almost", "already", "also", "always", "another",
-  "answer", "anything", "around", "asking", "because", "before", "being", "between", "build",
-  "cannot", "change", "check", "claude", "chatgpt", "code", "could", "create", "currently",
-  "debug", "difference", "different", "does", "doing", "dont", "error", "example", "explain",
-  "feature", "file", "files", "first", "following", "found", "from", "getting", "give", "going",
-  "good", "great", "have", "having", "help", "here", "however", "implement", "instead", "into",
-  "issue", "just", "keep", "know", "like", "line", "lines", "look", "looking", "make", "making",
-  "maybe", "mean", "means", "might", "more", "most", "much", "must", "need", "needs", "never",
-  "next", "only", "other", "over", "part", "please", "point", "possible", "problem", "project",
-  "question", "quick", "really", "right", "running", "same", "script", "seems", "should", "show",
-  "simple", "since", "some", "something", "still", "sure", "take", "tell", "than", "thank",
-  "thanks", "that", "their", "them", "then", "there", "these", "they", "thing", "things", "think",
-  "this", "those", "though", "through", "time", "trying", "understand", "update", "using", "value",
-  "very", "want", "what", "when", "where", "which", "while", "will", "with", "without", "work",
-  "working", "works", "would", "write", "wrong", "your",
+  "about", "after", "again", "against", "all", "almost", "already", "also", "always", "and",
+  "another", "answer", "any", "anything", "are", "around", "ask", "asking", "because", "before",
+  "being", "between", "build", "but", "can", "cannot", "change", "chat", "chats", "check",
+  "claude", "chatgpt", "code", "compare", "could", "create", "currently", "debug", "define",
+  "describe", "did", "difference", "different", "does", "doing", "dont", "error", "example",
+  "examples", "explain", "explained", "explaining", "feature", "file", "files", "first",
+  "following", "for", "found", "from", "get", "getting", "give", "going", "good", "great",
+  "had", "happen", "happened", "happening", "happens", "has", "have", "having", "help", "here",
+  "how", "however", "implement", "instead", "into", "issue", "its", "just", "keep", "know",
+  "let", "like", "line", "lines", "look", "looking", "make", "making", "maybe", "mean", "means",
+  "message", "messages", "might", "more", "most", "much", "must", "need", "needs", "never",
+  "new", "next", "not", "now", "off", "old", "one", "only", "other", "our", "out", "over",
+  "part", "please", "point", "possible", "prevent", "prevented", "preventing", "problem",
+  "project", "prompt", "prompts", "put", "question", "questions", "quick", "really", "right",
+  "run", "running", "same", "say", "script", "see", "seems", "session", "sessions", "set",
+  "should", "show", "simple", "since", "some", "something", "still", "sure", "take", "tell",
+  "test", "testing", "than", "thank", "thanks", "that", "the", "their", "them", "then", "there",
+  "these", "they", "thing", "things", "think", "this", "those", "though", "thread", "threads",
+  "through", "time", "topic", "topics", "try", "trying", "two", "understand", "update", "use",
+  "used", "using", "value", "versus", "very", "want", "was", "way", "were", "what", "when",
+  "where", "which", "while", "who", "why", "will", "with", "without", "work", "working", "works",
+  "would", "write", "wrong", "you", "your",
 ]);
 
 interface ExtractedThread {
@@ -437,71 +766,129 @@ function extractThreadsFromExport(raw: unknown): {
   return { format: detected, threads };
 }
 
-function extractTechnicalTerms(text: string): string[] {
+function extractCandidateTermsFromMessage(text: string): { phrases: string[]; unigrams: string[] } {
   const cleaned = text
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/https?:\/\/\S+/g, " ")
     .toLowerCase();
-  const tokens = cleaned.match(/[a-z][a-z0-9+#._-]{2,28}/g) ?? [];
-  const terms: string[] = [];
-  for (const tok of tokens) {
-    const norm = tok.replace(/^[._-]+|[._-]+$/g, "");
-    if (norm.length < 3 || AUDIT_STOPWORDS.has(norm) || /^\d+$/.test(norm)) continue;
-    terms.push(norm);
+
+  const phrases: string[] = [];
+  const unigrams: string[] = [];
+  // Split into clauses so phrases never bridge punctuation boundaries.
+  const clauses = cleaned.split(/[.!?;:\n,()[\]{}]+/);
+  for (const clause of clauses) {
+    const rawTokens = clause.match(/[a-z][a-z0-9+#._-]{1,28}/g) ?? [];
+    const runs: string[][] = [];
+    let currentRun: string[] = [];
+    for (const tok of rawTokens) {
+      const norm = tok.replace(/^[._-]+|[._-]+$/g, "");
+      const isContent = norm.length >= 3 && !AUDIT_STOPWORDS.has(norm) && !/^\d+$/.test(norm);
+      if (isContent) {
+        currentRun.push(norm);
+        unigrams.push(norm);
+      } else if (currentRun.length > 0) {
+        runs.push(currentRun);
+        currentRun = [];
+      }
+    }
+    if (currentRun.length > 0) runs.push(currentRun);
+
+    for (const run of runs) {
+      for (let i = 0; i < run.length; i++) {
+        if (i + 1 < run.length) phrases.push(`${run[i]} ${run[i + 1]}`);
+        if (i + 2 < run.length) phrases.push(`${run[i]} ${run[i + 1]} ${run[i + 2]}`);
+      }
+    }
   }
-  return terms;
+
+  return { phrases, unigrams };
 }
 
 /**
  * Analyzes an exported ChatGPT/Claude `conversations.json` locally and surfaces
- * technical topics the learner repeatedly asked AI about across separate threads.
+ * technical topics and phrases the learner repeatedly asked AI about across separate threads.
  */
 export function analyzeAiExportHistory(rawJson: string): AiHistoryAuditReport {
   const parsed = JSON.parse(rawJson) as unknown;
   const { format, threads } = extractThreadsFromExport(parsed);
 
-  const termStats = new Map<
-    string,
-    { threadIndices: Set<number>; count: number; samples: string[] }
-  >();
+  type StatEntry = {
+    isPhrase: boolean;
+    threadIndices: Set<number>;
+    promptKeys: Set<string>;
+    samples: string[];
+  };
+
+  const termStats = new Map<string, StatEntry>();
+  const recordTerm = (
+    term: string,
+    isPhrase: boolean,
+    threadIdx: number,
+    promptKey: string,
+    sample: string,
+  ) => {
+    let entry = termStats.get(term);
+    if (!entry) {
+      entry = { isPhrase, threadIndices: new Set(), promptKeys: new Set(), samples: [] };
+      termStats.set(term, entry);
+    }
+    entry.threadIndices.add(threadIdx);
+    const isNewPrompt = !entry.promptKeys.has(promptKey);
+    entry.promptKeys.add(promptKey);
+    if (isNewPrompt && entry.samples.length < 3 && sample) {
+      entry.samples.push(sample);
+    }
+  };
 
   let totalUserMessages = 0;
   threads.forEach((thread, threadIdx) => {
     totalUserMessages += thread.userMessages.length;
-    const seenInThread = new Set<string>();
-    const combinedText = `${thread.title}\n${thread.userMessages.join("\n")}`;
-    const terms = extractTechnicalTerms(combinedText);
-
-    for (const term of terms) {
-      let entry = termStats.get(term);
-      if (!entry) {
-        entry = { threadIndices: new Set(), count: 0, samples: [] };
-        termStats.set(term, entry);
+    thread.userMessages.forEach((msg, msgIdx) => {
+      const promptKey = `${threadIdx}:${msgIdx}`;
+      const cleanSample = msg.replace(/\s+/g, " ").trim().slice(0, 140);
+      const { phrases, unigrams } = extractCandidateTermsFromMessage(msg);
+      for (const phrase of new Set(phrases)) {
+        recordTerm(phrase, true, threadIdx, promptKey, cleanSample);
       }
-      entry.count += 1;
-      if (!seenInThread.has(term)) {
-        seenInThread.add(term);
-        entry.threadIndices.add(threadIdx);
-        const matchMsg =
-          thread.userMessages.find((m) => m.toLowerCase().includes(term)) ?? thread.title;
-        const cleanSample = matchMsg.replace(/\s+/g, " ").trim().slice(0, 140);
-        if (entry.samples.length < 3 && cleanSample) {
-          entry.samples.push(cleanSample);
-        }
+      for (const uni of new Set(unigrams)) {
+        recordTerm(uni, false, threadIdx, promptKey, cleanSample);
       }
-    }
+    });
   });
 
-  const ranked = Array.from(termStats.entries())
-    .filter(([, s]) => s.threadIndices.size >= 2 || s.count >= 4)
-    .sort(
-      (a, b) =>
-        b[1].threadIndices.size * 3 + b[1].count - (a[1].threadIndices.size * 3 + a[1].count),
-    )
-    .slice(0, 16);
+  // Keep only topics recurring across >= 2 distinct threads (or >= 4 distinct prompts).
+  const qualifying = Array.from(termStats.entries()).filter(
+    ([, s]) => s.threadIndices.size >= 2 || s.promptKeys.size >= 4,
+  );
+
+  // Rank phrases ahead of equivalent unigrams, then suppress constituent unigrams
+  // (or sub-phrases) whose prompts are already covered by a stronger kept phrase.
+  const score = (s: StatEntry) =>
+    s.threadIndices.size * 4 + s.promptKeys.size * 2 + (s.isPhrase ? 3 : 0);
+
+  qualifying.sort((a, b) => score(b[1]) - score(a[1]));
+
+  const kept: Array<[string, StatEntry]> = [];
+  for (const [term, stats] of qualifying) {
+    const coveredByStrongerPhrase = kept.some(([keptTerm, keptStats]) => {
+      if (!keptStats.isPhrase || keptTerm === term) return false;
+      const keptWords = keptTerm.split(" ");
+      const termWords = term.split(" ");
+      const isSubTerm = termWords.every((w) => keptWords.includes(w));
+      if (!isSubTerm) return false;
+      let shared = 0;
+      for (const pk of stats.promptKeys) {
+        if (keptStats.promptKeys.has(pk)) shared += 1;
+      }
+      return shared >= Math.ceil(stats.promptKeys.size * 0.7);
+    });
+    if (coveredByStrongerPhrase) continue;
+    kept.push([term, stats]);
+    if (kept.length >= 16) break;
+  }
 
   const usedIds = new Set<string>();
-  const clusters: AuditTopicCluster[] = ranked.map(([term, stats]) => {
+  const clusters: AuditTopicCluster[] = kept.map(([term, stats]) => {
     const label = term.charAt(0).toUpperCase() + term.slice(1);
     const baseSlug =
       term
@@ -520,8 +907,9 @@ export function analyzeAiExportHistory(rawJson: string): AiHistoryAuditReport {
       id,
       topic: label,
       threadCount: stats.threadIndices.size,
-      questionCount: stats.count,
+      questionCount: stats.promptKeys.size,
       sampleQuestions: stats.samples,
+      isPhrase: stats.isPhrase,
       suggestedPrompt: `You asked AI about "${label}" across ${stats.threadIndices.size} separate sessions. Without looking anything up, explain its core invariant and one edge case that breaks it.`,
     };
   });

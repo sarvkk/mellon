@@ -36,6 +36,15 @@ export interface MellonDesktopBridge {
   isWindowFullScreen?: () => Promise<boolean>;
   onWindowFullScreenChange?: (handler: (fullScreen: boolean) => void) => () => void;
   setWindowTheme?: (payload: { backgroundColor: string; dark: boolean }) => Promise<void>;
+  saveFile?: (payload: {
+    filename: string;
+    data: string;
+    encoding: "utf8" | "base64";
+  }) => Promise<
+    | { status: "saved"; filePath: string }
+    | { status: "canceled" }
+    | { status: "error"; error: string }
+  >;
 }
 
 declare global {
