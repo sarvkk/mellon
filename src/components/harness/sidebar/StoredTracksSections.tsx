@@ -32,7 +32,7 @@ function StoredTrackRow({
   onRename: (session: StudySessionSummary) => void;
 }) {
   return (
-    <div className="group flex items-center rounded-md transition-colors hover:bg-ink/[0.045]">
+    <div className="group flex items-center rounded-md transition-colors hover:bg-sidebar-hover">
       <button
         type="button"
         onClick={() => onRestore(session.id)}
@@ -72,10 +72,10 @@ function StoredSection({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[11.5px] font-medium text-dim/90 transition-colors hover:bg-ink/[0.045] hover:text-ink"
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
       >
         <span className="flex-1 truncate">{label}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim/75">
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim">
           <span>{count}</span>
           <ChevronRight
             className={cn(
@@ -118,7 +118,7 @@ export function StoredTracksSections({
           onToggle={() => setSnoozedOpen((open) => !open)}
         >
           {snoozedTracks.map((s) => (
-            <div key={s.id} className="group flex items-center rounded-md transition-colors hover:bg-ink/[0.045]">
+            <div key={s.id} className="group flex items-center rounded-md transition-colors hover:bg-sidebar-hover">
               <button
                 type="button"
                 onClick={() => onRestoreSession(s.id)}
@@ -136,7 +136,7 @@ export function StoredTracksSections({
               >
                 <CalendarClock className="h-3 w-3" />
               </button>
-              <span className="mr-2 shrink-0 text-[11px] tabular-nums text-dim/75">
+              <span className="mr-2 shrink-0 text-[11px] tabular-nums text-dim">
                 {new Date(s.snoozedUntil!).toLocaleString([], {
                   month: "short",
                   day: "numeric",

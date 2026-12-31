@@ -3,6 +3,7 @@
 import * as React from "react";
 import {toast} from "sonner";
 import {getCachedPreference, retryPreferences, setPreference} from "@/lib/preferences-sync";
+import {hydrateLabsSettings} from "@/lib/labs";
 import {useRuntimeState} from "@/lib/client-runtime/react";
 import type {ClientRuntime} from "@/lib/client-runtime/runtime";
 import type {ClientRuntimeHooks} from "@/lib/client-runtime/types";
@@ -74,6 +75,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
   const [drafts, setDrafts] = useRuntimeState(runtime, "drafts");
   const [draftsByTrack, setDraftsByTrack] = useRuntimeState(runtime, "draftsByTrack");
   const [turnsByTrack, setTurnsByTrack] = useRuntimeState(runtime, "turnsByTrack");
+  const [turnCountsByTrack] = useRuntimeState(runtime, "turnCountsByTrack");
+  const [loadingTrackIds] = useRuntimeState(runtime, "loadingTrackIds");
   const [showCalibration, setShowCalibration] = useRuntimeState(runtime, "showCalibration");
   const [selectedModels, setSelectedModels] = useRuntimeState(runtime, "selectedModels");
   const [selectedEfforts, setSelectedEfforts] = useRuntimeState(runtime, "selectedEfforts");
@@ -285,6 +288,9 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
             // ignore storage errors
           }
         }
+        if (ws.preferences && "labs" in ws.preferences) {
+          hydrateLabsSettings(ws.preferences.labs);
+        }
         if (preservePromptRef?.current) {
           preservePromptRef.current = false;
           return;
@@ -331,6 +337,8 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     setDraftsByTrack,
     turnsByTrack,
     setTurnsByTrack,
+    turnCountsByTrack,
+    loadingTrackIds,
     showCalibration,
     setShowCalibration,
     selectedModels,

@@ -5,12 +5,14 @@ import {
   importLegacyProjectTracks,
   parseWorkspaceSession,
   patchWorkspace,
+  readTrackTurns,
   readWorkspace,
   workspaceHasData,
   writeWorkspace,
   type WorkspacePatch,
   type WorkspaceSession,
   type WorkspaceSnapshot,
+  type WorkspaceTurn,
 } from "./workspace-store";
 
 const LEGACY_IMPORT_KEY = "__mellon_legacy_workspace_import_v1__";
@@ -106,15 +108,31 @@ async function readyWorkspaceDatabase() {
   return db;
 }
 
-export async function loadWorkspaceForClient(): Promise<{
+export async function loadWorkspaceForClient(options?: {
+  lazyTurns?: boolean;
+}): Promise<{
   storage: "sqlite";
   workspace: WorkspaceSnapshot;
   hasData: boolean;
 }> {
   ensureStartupMaintenance();
   const db = await readyWorkspaceDatabase();
-  const workspace = readWorkspace(db);
+  const workspace = readWorkspace(db, options);
   return { storage: "sqlite", workspace, hasData: workspaceHasData(workspace) };
+}
+
+export async function loadTrackTurnsForClient(trackId: string): Promise<{
+  storage: "sqlite";
+  trackId: string;
+  turns: WorkspaceTurn[];
+}> {
+  ensureStartupMaintenance();
+  const db = await readyWorkspaceDatabase();
+  return {
+    storage: "sqlite",
+    trackId,
+    turns: readTrackTurns(db, trackId),
+  };
 }
 
 export async function saveWorkspaceForClient(

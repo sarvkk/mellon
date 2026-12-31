@@ -155,6 +155,8 @@ export const workspaceSessionSchema = z
 export const workspaceSnapshotPayloadSchema = z.object({
   sessions: z.array(workspaceSessionSchema).optional(),
   turnsByTrack: z.record(z.string(), z.array(workspaceTurnSchema)).optional(),
+  turnCountsByTrack: z.record(z.string(), z.number().int().min(0)).optional(),
+  loadedTrackIds: z.array(z.string()).optional(),
   drafts: z.array(z.unknown()).optional(),
   draftsByTrack: z.record(z.string(), z.string()).optional(),
   composerDraft: z.string().optional(),
@@ -216,6 +218,12 @@ export const workspaceGetResponseSchema = z.object({
   storage: z.literal("sqlite"),
   hasData: z.boolean(),
   workspace: workspaceSnapshotPayloadSchema,
+});
+
+export const workspaceTrackTurnsResponseSchema = z.object({
+  storage: z.literal("sqlite"),
+  trackId: z.string(),
+  turns: z.array(workspaceTurnSchema),
 });
 
 export const learnerProfileSchema = z
@@ -332,6 +340,14 @@ export const rpcTurnDetachParamsSchema = z.object({
   turnId: z.string().min(1),
 });
 
+export const rpcWorkspaceGetParamsSchema = z.object({
+  lazyTurns: z.boolean().optional(),
+});
+
+export const rpcWorkspaceTrackTurnsParamsSchema = z.object({
+  trackId: z.string().min(1),
+});
+
 export const releaseQuerySchema = z.object({
   check: z.enum(["0", "1"]).optional(),
 });
@@ -368,4 +384,5 @@ export const reviewGradeRequestSchema = z.object({
   rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   confidence: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   note: z.string().max(400).optional(),
+  usedHint: z.boolean().optional(),
 });

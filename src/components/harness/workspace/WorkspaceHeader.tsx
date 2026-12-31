@@ -129,7 +129,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
                   contextPct >= 80
                     ? "block h-full rounded-full bg-danger"
                     : contextPct >= 55
-                      ? "block h-full rounded-full bg-brand"
+                      ? "block h-full rounded-full bg-warning"
                       : "block h-full rounded-full bg-ok"
                 }
                 style={{ width: `${Math.max(6, contextPct)}%` }}
@@ -162,7 +162,7 @@ export const WorkspaceHeader = React.memo(function WorkspaceHeader({
             className={cn(
               "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] transition-colors",
               toolsOpen
-                ? "border-line-strong bg-panel-2 text-ink"
+                ? "border-brand/50 bg-brand-soft font-medium text-ink"
                 : "border-line bg-panel text-dim hover:bg-panel-2 hover:text-ink",
             )}
           >

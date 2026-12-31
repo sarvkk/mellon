@@ -16,6 +16,7 @@ const AppearancePanel = React.lazy(() => import("./settings/AppearancePanel"));
 const AgentsPanel = React.lazy(() => import("./settings/AgentsPanel"));
 const ProvidersPanel = React.lazy(() => import("./settings/ProvidersPanel"));
 const ShortcutsPanel = React.lazy(() => import("./settings/ShortcutsPanel"));
+const LabsPanel = React.lazy(() => import("./settings/LabsPanel"));
 const SystemPanel = React.lazy(() => import("./settings/SystemPanel"));
 const UpdatesPanel = React.lazy(() => import("./settings/UpdatesPanel"));
 
@@ -61,7 +62,7 @@ export function SettingsSheet(props: SettingsSheetProps) {
                     "flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
                     active
                       ? "bg-sidebar-accent font-medium text-ink"
-                      : "text-dim hover:bg-panel-2/60 hover:text-ink",
+                      : "text-dim hover:bg-sidebar-hover hover:text-ink",
                   )}
                 >
                   <span className="flex items-center gap-2.5">
@@ -140,6 +141,7 @@ export function SettingsSheet(props: SettingsSheetProps) {
               {section === "agents" && <AgentsPanel ctx={panelContext} />}
               {section === "providers" && <ProvidersPanel ctx={panelContext} />}
               {section === "shortcuts" && <ShortcutsPanel ctx={panelContext} />}
+              {section === "labs" && <LabsPanel />}
               {section === "system" && <SystemPanel ctx={panelContext} />}
               {section === "updates" && <UpdatesPanel ctx={panelContext} />}
             </React.Suspense>

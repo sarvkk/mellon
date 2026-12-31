@@ -42,6 +42,8 @@ export interface RuntimePermissionRequest {
 export interface RuntimeState {
   sessions: RuntimeSession[];
   turnsByTrack: Record<string, HarnessTurn[]>;
+  turnCountsByTrack: Record<string, number>;
+  loadingTrackIds: Record<string, boolean>;
   drafts: RuntimeDraft[];
   draftsByTrack: Record<string, string>;
   activeSessionId: string;
@@ -100,7 +102,8 @@ export class TransportRpcError extends Error {
 
 export interface ClientTransport {
   readonly kind: "http" | "ws";
-  loadWorkspace(): Promise<WorkspaceLoadResult | null>;
+  loadWorkspace(options?: { lazyTurns?: boolean }): Promise<WorkspaceLoadResult | null>;
+  loadTrackTurns?(trackId: string): Promise<HarnessTurn[]>;
   saveWorkspace(
     workspace: WorkspaceSnapshotPayload,
   ): Promise<{ savedAt?: string; revision?: string } | null>;

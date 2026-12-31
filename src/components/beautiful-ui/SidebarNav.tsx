@@ -63,6 +63,7 @@ export function SidebarNav({
   onSelectDraft,
   onDeleteDraft,
   onSelectSession,
+  onPrefetchSession,
   onNewSession,
   onArchiveSession,
   onSettleSession,
@@ -101,6 +102,7 @@ export function SidebarNav({
   onSelectDraft?: (id: string) => void;
   onDeleteDraft?: (id: string) => void;
   onSelectSession: (id: string) => void;
+  onPrefetchSession?: (id: string) => void;
   onNewSession: () => void;
   onArchiveSession: (id: string) => void;
   onSettleSession: (id: string) => void;
@@ -219,7 +221,7 @@ export function SidebarNav({
       <aside
         style={{ width: `${sidebarWidth}px` }}
         className={cn(
-          "relative flex h-full shrink-0 flex-col border-r border-line bg-[var(--sidebar)]",
+          "relative flex h-full shrink-0 flex-col border-r border-line bg-sidebar",
           !isResizing && "transition-[width,opacity] duration-150",
           willCollapse && "opacity-55",
         )}
@@ -253,7 +255,7 @@ export function SidebarNav({
             <button
               type="button"
               onClick={createTrack}
-              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-panel-2"
+              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-sidebar-hover"
               title="Open a new track"
             >
               <img src="/brand/mark-light.svg" alt="" className="h-5 w-5 shrink-0 dark:hidden" />
@@ -265,7 +267,7 @@ export function SidebarNav({
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
-              className="rounded-md p-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              className="rounded-md p-1.5 text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
               aria-label="Collapse sidebar"
               title={`Collapse sidebar ${shortcut("toggleSidebar")}`}
             >
@@ -279,7 +281,7 @@ export function SidebarNav({
             type="button"
             onClick={onOpenCommandPalette}
             title={`Search (${shortcut("commandPalette")})`}
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
           >
             <Search className="size-4 shrink-0" />
             <span className="truncate">Search</span>
@@ -291,7 +293,7 @@ export function SidebarNav({
             aria-expanded={filterOpen}
             title={`Filter tracks by title, project, agent or draft (${shortcut("filterTracks")})`}
             onClick={() => (filterOpen ? closeFilter() : setFilterOpen(true))}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink aria-expanded:bg-brand-soft aria-expanded:text-brand"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-sidebar-hover hover:text-ink aria-expanded:bg-brand-soft aria-expanded:text-brand"
           >
             <ListFilter className="size-4" />
           </button>
@@ -304,7 +306,7 @@ export function SidebarNav({
                       type="button"
                       onClick={() => setAddProjectOpen(true)}
                       aria-label="Link local project folder"
-                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
                     >
                       <FolderPlus className="size-4" />
                     </button>
@@ -325,7 +327,7 @@ export function SidebarNav({
             data-tour="track"
             aria-label="New track"
             title={`New track (${shortcut("newTrack")})`}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
           >
             <SquarePen className="size-4" />
           </button>
@@ -341,8 +343,8 @@ export function SidebarNav({
                     className={cn(
                       "group relative rounded-md border px-2.5 py-2 transition-colors",
                       isActiveDraft
-                        ? "border-line-strong bg-panel-2"
-                        : "border-line bg-panel hover:border-line-strong hover:bg-panel-2/70",
+                        ? "border-brand/40 bg-sidebar-accent"
+                        : "border-line bg-panel hover:border-line-strong hover:bg-sidebar-hover/70",
                     )}
                   >
                     <button
@@ -354,7 +356,7 @@ export function SidebarNav({
                         <SquarePen className="h-3 w-3 shrink-0 text-brand" />
                         <span className="font-medium text-dim">Unsaved draft</span>
                         {ACP_AGENTS[draft.agentId]?.shortLabel && (
-                          <span className="truncate font-mono text-[10px] text-dim/70">
+                          <span className="truncate font-mono text-[10px] text-dim">
                             · {ACP_AGENTS[draft.agentId].shortLabel}
                           </span>
                         )}
@@ -382,12 +384,12 @@ export function SidebarNav({
           )}
           {onChooseTopic && focusTopics.length > 0 && (
             <details className="mb-2 max-h-[24%] shrink-0 overflow-y-auto text-xs text-dim">
-              <summary className="cursor-pointer rounded-md px-2 py-1.5 font-medium hover:bg-panel-2 hover:text-ink">
+              <summary className="cursor-pointer rounded-md px-2 py-1.5 font-medium hover:bg-sidebar-hover hover:text-ink">
                 Focus topics
               </summary>
               {focusTopics.map(topic => (
                 <button type="button" key={topic} title={topic} onClick={() => onChooseTopic(topic)}
-                  className="block w-full truncate rounded-md py-1.5 pl-5 pr-2 text-left hover:bg-panel-2 hover:text-ink">
+                  className="block w-full truncate rounded-md py-1.5 pl-5 pr-2 text-left hover:bg-sidebar-hover hover:text-ink">
                   {topic}
                 </button>
               ))}
@@ -443,7 +445,7 @@ export function SidebarNav({
                   <div className="flex gap-1 py-1">
                     {(["All", "Unfinished", "Recent"] as const).map(label => (
                       <button key={label} type="button" aria-pressed={view === label}
-                        className="rounded-md px-1.5 py-1 text-xs text-dim hover:bg-panel-2 aria-pressed:bg-panel aria-pressed:text-ink"
+                        className="rounded-md px-1.5 py-1 text-xs text-dim hover:bg-sidebar-hover aria-pressed:bg-sidebar-accent aria-pressed:text-ink"
                         onClick={() => { setView(label); setCursor(0); }}>{label}</button>
                     ))}
                   </div>
@@ -475,6 +477,7 @@ export function SidebarNav({
                         : "No tracks yet"
                   }
                   onSelectSession={selectTrack}
+                  onPrefetchSession={onPrefetchSession}
                   onStartRename={startRename}
                   onStartCustomSnooze={startCustomSnooze}
                   onArchiveSession={onArchiveSession}
@@ -509,7 +512,7 @@ export function SidebarNav({
               <button
                 type="button"
                 onClick={onOpenKnowledgeGraph}
-                className="inline-flex h-8 items-center justify-center gap-1 rounded-md px-1.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+                className="inline-flex h-8 items-center justify-center gap-1 rounded-md px-1.5 text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
                 title={`Knowledge Graph${knowledgeNodeCount > 0 ? ` · ${knowledgeNodeCount} concepts` : ""}`}
               >
                 <Share2 className="h-[18px] w-[18px] text-brand" strokeWidth={1.75} aria-hidden />
@@ -524,7 +527,7 @@ export function SidebarNav({
             <button
               type="button"
               onClick={onOpenUsage}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
               aria-label="Open token usage"
               title={`Usage · ${formatTokens(trackUsage.totalTokens)} tokens${shortcut("openUsage") ? ` (${shortcut("openUsage")})` : ""}`}
             >
@@ -533,7 +536,7 @@ export function SidebarNav({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="order-first mr-auto inline-flex h-8 items-center gap-2 px-2 text-[13px] rounded-md text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+              className="order-first mr-auto inline-flex h-8 items-center gap-2 px-2 text-[13px] rounded-md text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
               aria-label="Open settings"
               title={shortcut("openSettings") ? `Settings (${shortcut("openSettings")})` : "Settings"}
             >

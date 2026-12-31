@@ -3,55 +3,25 @@
 import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Check, Monitor, Moon, Plus, Sun, Trash2 } from "lucide-react";
-import { Switch } from "@base-ui/react/switch";
+import { Check, Monitor, Moon, Pencil, Plus, Sun, Trash2 } from "lucide-react";
+import { SettingsSwitch } from "./SettingsSwitch";
 import { cn } from "@/lib/utils";
 import {
   ThemeLiveSpecimen,
   ThemePreviewSwatch,
-  ThemeSwatchDots,
   type SpecimenViewMode,
   type ThemeSwatchPalette,
 } from "./ThemePreviewSwatch";
 import { CustomFontPicker } from "./CustomFontPicker";
-import { THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
+import { accentForeground, contrastRatio, THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
 import { CHAT_WIDTH_OPTIONS } from "./settings-constants";
 import type { CustomTheme, SettingsPanelContext } from "./settings-types";
-
-function AppearanceSwitch({
-  checked,
-  onCheckedChange,
-  ariaLabel,
-}: {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  ariaLabel: string;
-}) {
-  return (
-    <Switch.Root
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-      aria-label={ariaLabel}
-      className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-        checked ? "border-brand bg-brand" : "border-line bg-panel-2",
-      )}
-    >
-      <Switch.Thumb
-        className={cn(
-          "pointer-events-none block h-3.5 w-3.5 rounded-full bg-brand-contrast transition-transform",
-          checked ? "translate-x-[18px]" : "translate-x-[2px]",
-        )}
-      />
-    </Switch.Root>
-  );
-}
 
 function customPalette(theme: CustomTheme): ThemeSwatchPalette {
   const { canvas, surface, sidebar, foreground: fg, brand } = theme;
   const defaults = themeDetails(canvas, surface, fg, brand);
   return {
-    canvas, surface, sidebar, fg, brand,
+    canvas, surface, sidebar, fg, brand, brandContrast: accentForeground(brand),
     line: theme.line ?? defaults.line,
     muted: theme.muted ?? defaults.muted,
     message: theme.message ?? defaults.message,
@@ -63,6 +33,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
     chatLayout,
     setChatLayout,
     chatWidth,
+    closeThemeEditor,
     contrast,
     cornerRadius,
     createTheme,
@@ -71,16 +42,18 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
     customThemes,
     deleteCustomTheme,
     density,
+    editCustomTheme,
+    editingThemeId,
     glassOpacity,
     interfaceSize,
     monoSize,
     openThemeCreator,
     readingFont,
+    resolvedDark,
     reduceMotion,
     setChatWidth,
     setContrast,
     setCornerRadius,
-    setCreateThemeOpen,
     setCustomReadingFont,
     setDensity,
     setGlassOpacity,
@@ -113,26 +86,31 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
   } = ctx;
 
   const [hoveredThemeId, setHoveredThemeId] = React.useState<string | null>(null);
-  const [specimenMode, setSpecimenMode] = React.useState<SpecimenViewMode>("split");
-
+  const [specimenMode, setSpecimenMode] = React.useState<SpecimenViewMode | null>(null);
+  const [narrowViewport, setNarrowViewport] = React.useState(false);
+  React.useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setNarrowViewport(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const defaultPreview: SpecimenViewMode = narrowViewport
+    ? resolvedDark ? "dark" : "light"
+    : "split";
+  const draft: ThemeSwatchPalette = {
+    canvas: themeCanvas, surface: themeSurface, sidebar: themeSidebar, fg: themeForeground,
+    brand: themeBrand, brandContrast: accentForeground(themeBrand), ...details,
+  };
+  const palettes = [
+    ...THEME_PRESETS,
+    ...customThemes.map(theme => ({
+      id: theme.id, label: theme.label, dark: customPalette(theme), light: undefined,
+    })),
+  ];
   const activePreviewId = hoveredThemeId ?? themePreset;
-  const previewPreset = THEME_PRESETS.find((p) => p.id === activePreviewId);
-  const previewCustom = !previewPreset
-    ? customThemes.find((t) => t.id === activePreviewId)
-    : undefined;
-  const fallbackPreset = THEME_PRESETS[0];
-
-  const specimenLabel = previewPreset?.label ?? previewCustom?.label ?? fallbackPreset.label;
-  const specimenDark: ThemeSwatchPalette = previewPreset
-    ? previewPreset.dark
-    : previewCustom
-      ? customPalette(previewCustom)
-      : fallbackPreset.dark;
-  const specimenLight: ThemeSwatchPalette | undefined = previewPreset
-    ? previewPreset.light
-    : previewCustom
-      ? undefined
-      : fallbackPreset.light;
+  const preview = palettes.find(p => p.id === activePreviewId) ?? THEME_PRESETS[0];
+  const fixedPalette = customThemes.some(theme => theme.id === themePreset);
 
   return (
     <>
@@ -142,7 +120,9 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   <div>
                     <h3 className="text-[12.5px] font-medium text-ink">Color mode</h3>
                     <p className="mt-0.5 text-[11.5px] text-dim">
-                      Follow OS preference or lock to dark or light.
+                      {fixedPalette
+                        ? "Custom colors stay fixed. This setting applies to built-in themes."
+                        : "Follow your system or choose a light or dark palette."}
                     </p>
                   </div>
                   <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
@@ -161,7 +141,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         className={cn(
                           "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
                           themeMode === id
-                            ? "bg-panel-2 font-medium text-ink"
+                            ? "bg-brand-soft font-medium text-brand"
                             : "text-dim hover:text-ink",
                         )}
                       >
@@ -172,29 +152,46 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                   </div>
                 </section>
 
-                <section className="border-t border-line pt-5">
-                  <div className="mb-3">
-                    <h3 className="text-[12.5px] font-medium text-ink">Theme</h3>
-                    <p className="mt-0.5 text-[11.5px] text-dim">
-                      Hover any palette to preview reading contrast before switching.
-                    </p>
+                <section className="@container border-t border-line pt-5">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-[12.5px] font-medium text-ink">Theme</h3>
+                      <p className="mt-0.5 text-[11.5px] text-dim">
+                        {createThemeOpen
+                          ? editingThemeId
+                            ? "Adjust the colors below to update this theme."
+                            : "Adjust the colors below to preview your theme."
+                          : "Hover or focus a theme to preview it. Select it to apply."}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={openThemeCreator}
+                      aria-expanded={createThemeOpen}
+                      className="text-xs aria-expanded:bg-brand-soft aria-expanded:text-brand"
+                    >
+                      {!createThemeOpen && <Plus aria-hidden className="size-3.5" />}
+                      {createThemeOpen ? "Close editor" : "Custom"}
+                    </Button>
                   </div>
 
                   <div className="mb-3">
                     <ThemeLiveSpecimen
-                      label={specimenLabel}
-                      isPreviewing={Boolean(hoveredThemeId && hoveredThemeId !== themePreset)}
-                      darkPalette={specimenDark}
-                      lightPalette={specimenLight}
-                      viewMode={specimenMode}
+                      label={createThemeOpen ? themeName.trim() || "Custom" : preview.label}
+                      isPreviewing={createThemeOpen || activePreviewId !== themePreset}
+                      darkPalette={createThemeOpen ? draft : preview.dark}
+                      lightPalette={createThemeOpen ? undefined : preview.light}
+                      viewMode={specimenMode ?? defaultPreview}
                       onViewModeChange={setSpecimenMode}
                     />
                   </div>
 
                   {createThemeOpen && (
                     <div className="mb-4 rounded-lg border border-line bg-canvas p-3.5">
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="space-y-1 sm:col-span-2">
+                      <div className="grid gap-3 @xl:grid-cols-2">
+                        <label className="space-y-1 @xl:col-span-2">
                           <span className="text-[11px] text-dim">Theme name</span>
                           <input
                             value={themeName}
@@ -218,25 +215,14 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         ).map(([label, value, setter]) => (
                           <ThemeColor key={label} label={label} value={value} onChange={setter} />
                         ))}
-                        <div className="grid rounded-md border border-line bg-panel p-2 sm:col-span-2">
-                          <ThemePreviewSwatch
-                            palette={{
-                              canvas: themeCanvas,
-                              surface: themeSurface,
-                              sidebar: themeSidebar,
-                              ...details,
-                              fg: themeForeground,
-                              brand: themeBrand,
-                            }}
-                          />
-                        </div>
+                        <ContrastFeedback palette={draft} />
                       </div>
                       <div className="mt-3 flex items-center justify-end gap-2">
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => setCreateThemeOpen(false)}
+                          onClick={closeThemeEditor}
                         >
                           Cancel
                         </Button>
@@ -247,103 +233,70 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           disabled={!themeName.trim()}
                           onClick={createTheme}
                         >
-                          Save theme
+                          {editingThemeId ? "Save changes" : "Save theme"}
                         </Button>
                       </div>
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {THEME_PRESETS.map((preset) => {
-                      const active = themePreset === preset.id;
+                  <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4">
+                    {palettes.map(({ id, label, light, dark }) => {
+                      const active = themePreset === id;
+                      const palette = resolvedDark || !light ? dark : light;
                       return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setThemePreset(preset.id)}
-                          onMouseEnter={() => setHoveredThemeId(preset.id)}
-                          onMouseLeave={() => setHoveredThemeId(null)}
-                          onFocus={() => setHoveredThemeId(preset.id)}
-                          onBlur={() => setHoveredThemeId(null)}
-                          className={cn(
-                            "group flex h-9 items-center gap-2 rounded-lg border px-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong",
-                            active
-                              ? "border-brand bg-brand-soft"
-                              : "border-line bg-canvas/60 hover:border-line-strong hover:bg-panel-2/60",
-                          )}
-                        >
-                          <ThemeSwatchDots
-                            darkPalette={preset.dark}
-                            lightPalette={preset.light}
-                          />
-                          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
-                            {preset.label}
-                          </span>
-                          {active && (
-                            <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-brand" />
-                          )}
-                        </button>
-                      );
-                    })}
-
-                    {customThemes.map((theme) => {
-                      const active = themePreset === theme.id;
-                      const swatch = customPalette(theme);
-                      return (
-                        <div
-                          key={theme.id}
-                          onMouseEnter={() => setHoveredThemeId(theme.id)}
-                          onMouseLeave={() => setHoveredThemeId(null)}
-                          className={cn(
-                            "group relative flex h-9 items-center rounded-lg border transition-colors",
-                            active
-                              ? "border-brand bg-brand-soft"
-                              : "border-line bg-canvas/60 hover:border-line-strong hover:bg-panel-2/60",
-                          )}
-                        >
+                        <div key={id} className="relative min-w-0">
                           <button
                             type="button"
                             aria-pressed={active}
-                            onClick={() => setThemePreset(theme.id)}
-                            onFocus={() => setHoveredThemeId(theme.id)}
+                            onClick={() => {
+                              setThemePreset(id);
+                              closeThemeEditor();
+                            }}
+                            onMouseEnter={() => setHoveredThemeId(id)}
+                            onMouseLeave={() => setHoveredThemeId(null)}
+                            onFocus={() => setHoveredThemeId(id)}
                             onBlur={() => setHoveredThemeId(null)}
-                            className="flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 pr-7 text-left outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
-                          >
-                            <ThemeSwatchDots darkPalette={swatch} />
-                            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
-                              {theme.label}
-                            </span>
-                            {active && (
-                              <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-brand" />
+                            className={cn(
+                              "flex w-full flex-col gap-1.5 rounded-lg border p-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-panel focus-visible:outline-none",
+                              active
+                                ? "border-brand bg-brand-soft"
+                                : "border-line bg-canvas/60 hover:border-line-strong hover:bg-panel-2",
                             )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteCustomTheme(theme.id)}
-                            className="absolute right-1 rounded p-1 text-dim opacity-0 transition-opacity hover:bg-panel hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
-                            aria-label={`Delete ${theme.label} theme`}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <ThemePreviewSwatch palette={palette} />
+                            <span className={cn("flex w-full items-center gap-1 px-1 pb-0.5 text-xs font-medium", !light && "pr-12")}>
+                              <span className="min-w-0 flex-1 truncate">{label}</span>
+                              {active && <Check aria-hidden className="size-3.5 shrink-0 text-brand" />}
+                            </span>
                           </button>
+                          {!light && (
+                            <div className="absolute right-1 bottom-1 flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => editCustomTheme(id)}
+                                className={cn(
+                                  "rounded p-1 text-dim transition-colors hover:bg-panel hover:text-ink",
+                                  editingThemeId === id && "bg-panel text-brand",
+                                )}
+                                aria-label={`Edit ${label} theme`}
+                                title={`Edit ${label} theme`}
+                              >
+                                <Pencil className="size-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteCustomTheme(id)}
+                                className="rounded p-1 text-dim transition-colors hover:bg-panel hover:text-danger"
+                                aria-label={`Delete ${label} theme`}
+                                title={`Delete ${label} theme`}
+                              >
+                                <Trash2 className="size-3" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
-
-                    <button
-                      type="button"
-                      onClick={openThemeCreator}
-                      aria-expanded={createThemeOpen}
-                      className={cn(
-                        "flex h-9 items-center justify-center gap-1.5 rounded-lg border border-dashed px-2.5 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-strong",
-                        createThemeOpen
-                          ? "border-brand bg-brand-soft text-brand"
-                          : "border-line bg-canvas/40 text-dim hover:border-line-strong hover:bg-panel-2/60 hover:text-ink",
-                      )}
-                    >
-                      <Plus className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{createThemeOpen ? "Close" : "Custom"}</span>
-                    </button>
                   </div>
                 </section>
 
@@ -420,7 +373,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                             className={cn(
                               "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
                               cornerRadius === opt.id
-                                ? "bg-panel-2 font-medium text-ink"
+                                ? "bg-brand-soft font-medium text-brand"
                                 : "text-dim hover:text-ink",
                             )}
                           >
@@ -461,9 +414,9 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           <span aria-hidden className="flex h-20 flex-col justify-center gap-2.5 rounded-md bg-canvas px-2.5">
                             <span className={cn(
                               "block",
-                              layout === "bubbles" && "ml-auto w-2/3 rounded-md rounded-tr-sm bg-brand/25 p-1.5",
-                              layout === "notebook" && "rounded-sm border border-line bg-brand-soft p-1.5",
-                              layout === "rail" && "rounded-sm border-l-2 border-brand bg-brand-soft p-1.5",
+                              layout === "bubbles" && "ml-auto w-2/3 rounded-md rounded-tr-sm bg-message p-1.5",
+                              layout === "notebook" && "rounded-sm border border-line bg-message p-1.5",
+                              layout === "rail" && "rounded-sm border-l-2 border-brand bg-message p-1.5",
                               layout === "transcript" && "border-b border-line pb-2",
                             )}>
                               {layout !== "bubbles" && <span className="mb-1 block h-1 w-4 rounded bg-brand" />}
@@ -500,7 +453,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           className={cn(
                             "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
                             chatWidth === option.value
-                              ? "bg-panel-2 font-medium text-ink"
+                              ? "bg-brand-soft font-medium text-brand"
                               : "text-dim hover:text-ink",
                           )}
                         >
@@ -526,7 +479,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           className={cn(
                             "rounded-md px-2 py-1 font-mono text-[11px] tabular-nums transition-colors",
                             interfaceSize === size
-                              ? "bg-panel-2 font-medium text-ink"
+                              ? "bg-brand-soft font-medium text-brand"
                               : "text-dim hover:text-ink",
                           )}
                         >
@@ -552,7 +505,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           className={cn(
                             "rounded-md px-2 py-1 font-mono text-[11px] tabular-nums transition-colors",
                             monoSize === size
-                              ? "bg-panel-2 font-medium text-ink"
+                              ? "bg-brand-soft font-medium text-brand"
                               : "text-dim hover:text-ink",
                           )}
                         >
@@ -585,7 +538,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                           className={cn(
                             "rounded-md px-2.5 py-1 text-[11.5px] transition-colors",
                             density === opt.id
-                              ? "bg-panel-2 font-medium text-ink"
+                              ? "bg-brand-soft font-medium text-brand"
                               : "text-dim hover:text-ink",
                           )}
                         >
@@ -622,7 +575,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                             className={cn(
                               "rounded-md px-2 py-1 text-[11.5px] transition-colors",
                               readingFont === opt.id
-                                ? "bg-panel-2 font-medium text-ink"
+                                ? "bg-brand-soft font-medium text-brand"
                                 : "text-dim hover:text-ink",
                             )}
                           >
@@ -646,7 +599,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Soft-wrap long lines instead of scrolling horizontally.
                       </p>
                     </div>
-                    <AppearanceSwitch
+                    <SettingsSwitch
                       checked={wordWrap}
                       onCheckedChange={setWordWrap}
                       ariaLabel="Wrap code lines"
@@ -660,7 +613,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Show the quick-jump rail along the left edge of multi-turn tracks.
                       </p>
                     </div>
-                    <AppearanceSwitch
+                    <SettingsSwitch
                       checked={showMinimap}
                       onCheckedChange={setShowMinimap}
                       ariaLabel="Show turn minimap"
@@ -674,7 +627,7 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                         Disable UI transitions and streaming pulse animations inside Mellon.
                       </p>
                     </div>
-                    <AppearanceSwitch
+                    <SettingsSwitch
                       checked={reduceMotion}
                       onCheckedChange={setReduceMotion}
                       ariaLabel="Reduce motion"
@@ -704,6 +657,30 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
                 </section>
               </div>
     </>
+  );
+}
+
+function ContrastFeedback({ palette }: { palette: ThemeSwatchPalette }) {
+  const { canvas, surface, sidebar, fg, brand, muted, message } = palette;
+  const checks = [
+    { label: "Text", color: fg, surfaces: [canvas, surface, sidebar, message] },
+    { label: "Secondary text", color: muted, surfaces: [canvas, surface, sidebar] },
+    { label: "Accent", color: brand, surfaces: [canvas, surface, sidebar, message] },
+  ];
+  return (
+    <div role="status" className="space-y-1 text-xs text-dim @xl:col-span-2">
+      <p>Lowest contrast across surfaces. Aim for 4.5:1 or higher.</p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+        {checks.map(({ label, color, surfaces }) => {
+          const ratio = Math.min(...surfaces.map(bg => contrastRatio(color, bg)));
+          return (
+            <span key={label} className={ratio < 4.5 ? "font-medium text-warning" : "text-ok"}>
+              {label} {ratio.toFixed(2)}:1{ratio < 4.5 && " · Low"}
+            </span>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

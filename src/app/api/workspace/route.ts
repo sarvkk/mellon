@@ -18,9 +18,11 @@ export const dynamic = "force-dynamic";
 
 const MAX_WORKSPACE_BYTES = 25 * 1024 * 1024;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const result = await loadWorkspaceForClient();
+    const mode = req.nextUrl.searchParams.get("mode");
+    const lazyTurns = mode === "light";
+    const result = await loadWorkspaceForClient(lazyTurns ? { lazyTurns: true } : undefined);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof UnsupportedDbSchemaError || err instanceof WorkspaceConflictError) {

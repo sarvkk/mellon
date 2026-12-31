@@ -111,6 +111,7 @@ export function reduceTurnEvent(
           ...turn,
           isStreaming: false,
           incomplete: true,
+          error: message,
           thinkingSteps: turn.thinkingSteps.map((s) =>
             s.status === "running" ? { ...s, status: "done" } : s,
           ),
@@ -146,6 +147,7 @@ export function resetTurnForReplay(turn: HarnessTurn): HarnessTurn {
     ...turn,
     isStreaming: true,
     incomplete: undefined,
+    error: undefined,
     streamEndSeq: undefined,
     firstTextMs: undefined,
     answerMarkdown: "",

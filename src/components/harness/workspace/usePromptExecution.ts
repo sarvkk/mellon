@@ -2,6 +2,13 @@ import {trackTitle} from "@/lib/track-context";
 import * as React from "react";
 import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
+import {
+  applyEconomyPromptHint,
+  consumeEconomyBypassOnce,
+  readLabsSettings,
+  resolveEconomyEffort,
+  resolveEconomySpeed,
+} from "@/lib/labs";
 import {isHttpAgentId} from "@/lib/llm/providers";
 import {markAnswerReceived} from "@/lib/perf-metrics";
 import {
@@ -140,18 +147,37 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
         toast("A turn is already running on this track.");
         return;
       }
+      if (!isDraft && !runtime.isTrackLoaded(trackId)) {
+        await runtime.ensureTrackLoaded(trackId);
+        if (!runtime.isTrackLoaded(trackId)) {
+          toast.error("Could not load track history. Please try again.");
+          return;
+        }
+        if (!runtime.getState().sessions.some((s) => s.id === trackId)) return;
+        if (runtime.isTrackActive(trackId)) {
+          toast("A turn is already running on this track.");
+          return;
+        }
+      }
       const turnId = newWorkspaceId("turn");
       const modelForTurn =
         selectedModels[agentForTurn] ||
         modelConfigFor(agentSessions[agentForTurn])?.currentValue ||
         DEFAULT_MODELS_BY_AGENT[agentForTurn][0]?.value;
+      const economyMode = readLabsSettings().economyMode && !consumeEconomyBypassOnce();
+      const effortConfig = effortConfigFor(agentSessions[agentForTurn]);
       const effortForTurn = ACP_AGENTS[agentForTurn].capabilities.supportsEffort
-        ? selectedEfforts[agentForTurn] || effortConfigFor(agentSessions[agentForTurn])?.currentValue
+        ? economyMode
+          ? resolveEconomyEffort(effortConfig?.options)
+          : selectedEfforts[agentForTurn] || effortConfig?.currentValue
         : undefined;
-      const speedForTurn = resolveSpeedForSession(
+      const resolvedSpeed = resolveSpeedForSession(
         agentSessions[agentForTurn],
         selectedSpeeds[agentForTurn],
-      ).value;
+      );
+      const speedForTurn = economyMode
+        ? resolveEconomySpeed(resolvedSpeed.options, resolvedSpeed.value)
+        : resolvedSpeed.value;
       const startedAt = performance.now();
 
       const derivedTitle = origin?.createNewTrackTitle?.trim() || trackTitle(trimmedPrompt);
@@ -178,11 +204,11 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
           delete next[trackId];
           return next;
         });
-        const existingTurns = turnsByTrack[trackId] ?? [];
+        const existingTurns = runtime.getState().turnsByTrack[trackId] ?? [];
         const shouldTitle =
           existingTurns.length === 0 &&
           (activeSessionId === "track-1" ||
-            (sessions.find((s) => s.id === trackId)?.title ?? "").startsWith("New track"));
+            (runtime.getState().sessions.find((s) => s.id === trackId)?.title ?? "").startsWith("New track"));
         if (shouldTitle) {
           setSessions((prev) =>
             prev.map((s) =>
@@ -252,7 +278,10 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
             attachments,
             cwd: cwdForTurn,
             projectId,
-            learnerPrompt: compileLearnerSystemPrompt(learnerProfile),
+            learnerPrompt: applyEconomyPromptHint(
+              compileLearnerSystemPrompt(learnerProfile),
+              economyMode,
+            ),
             providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
             history: isHttpAgentId(agentForTurn) && !explicitHandoff
               ? httpStudyHistory(priorTurns)

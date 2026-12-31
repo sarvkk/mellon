@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { CodexQuotaGuard } from "./CodexQuotaGuard";
+import { EconomyModeBanner } from "./EconomyModeBanner";
 import dynamic from "next/dynamic";
 import { Menu } from "@base-ui/react/menu";
 import { StudyModePicker } from "@/components/harness/workspace/StudyModePicker";
@@ -108,7 +110,7 @@ function ToolbarSelect<T extends string>({
         aria-label={ariaLabel}
         title={title}
         className={cn(
-          "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-dim outline-none transition-colors hover:bg-panel-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-line-strong",
+          "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-dim outline-none transition-colors hover:bg-panel-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand",
           triggerClassName,
         )}
       >
@@ -574,6 +576,8 @@ export function PromptBar({
 
   return (
     <>
+      {agentId === "codex" && <CodexQuotaGuard streaming={isStreaming} />}
+      <EconomyModeBanner />
       {stashedMessages.length > 0 && (
         <div className="mb-1.5 rounded-xl border border-line bg-panel/80 px-2.5 py-1.5 text-[11.5px]">
           <div className="flex items-center gap-2">
@@ -668,7 +672,7 @@ export function PromptBar({
         }}
         data-tour="prompt"
         className={cn(
-          "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors duration-150 ease-out focus-within:border-line-strong",
+          "composer-mode-anchor rounded-2xl border border-line bg-panel shadow-sm transition-colors duration-150 ease-out",
           draggingFiles && "border-brand ring-2 ring-brand/30",
         )}
       >
@@ -679,7 +683,7 @@ export function PromptBar({
               "flex items-center justify-between gap-2 rounded-t-[15px] border-b border-line px-3 py-1.5 text-[11.5px]",
               composerNotice.tone === "danger"
                 ? "bg-danger/10 text-danger"
-                : "bg-brand-soft/60 text-ink",
+                : "bg-warning/10 text-warning",
             )}
           >
             <span className="flex min-w-0 items-center gap-1.5">
@@ -704,6 +708,7 @@ export function PromptBar({
               {filteredSlashModes.map((item, index) => (
                 <button
                   key={item.cmd}
+                  data-learning-mode={item.mode}
                   type="button"
                   role="option"
                   aria-selected={index === slashIndex}
@@ -712,10 +717,10 @@ export function PromptBar({
                   onClick={() => selectSlashMode(item)}
                   className={cn(
                     "inline-flex items-baseline gap-1.5 rounded px-1.5 py-1 text-xs transition-colors hover:bg-panel-2",
-                    index === slashIndex && "bg-panel-2",
+                    index === slashIndex && "bg-mode-soft",
                   )}
                 >
-                  <span className="font-mono font-medium text-brand">{item.cmd}</span>
+                  <span className="font-mono font-medium text-mode">{item.cmd}</span>
                   <span className="text-[11px] text-dim">{item.hint}</span>
                 </button>
               ))}
@@ -917,9 +922,8 @@ export function PromptBar({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setShowCommands((s) => !s)}
-                  className="inline-flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-[11.5px] font-medium transition-colors hover:bg-panel-2"
+                  className="inline-flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-[11.5px] font-medium text-mode transition-colors hover:bg-mode-soft"
                   title={`Learning mode: /${learningMode} (click to switch)`}
-                  style={{ color: "var(--mode-accent)" }}
                 >
                   <span key={learningMode} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 duration-150 ease-out">/{learningMode}</span>
                 </button>
@@ -943,7 +947,7 @@ export function PromptBar({
                 data-tour="model"
                 aria-label={`Choose model, currently ${selectedModelLabel}`}
                 title={`${ACP_AGENTS[agentId].label} — ${resolvedModelLabel} (⌘/Ctrl+M)`}
-                className="inline-flex h-7 min-w-0 max-w-[110px] @max-[320px]:max-w-[84px] @min-[500px]:max-w-[240px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
+                className="inline-flex h-7 min-w-0 max-w-[110px] @max-[320px]:max-w-[84px] @min-[500px]:max-w-[240px] shrink items-center gap-1.5 rounded-md px-2 text-[11.5px] text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <AgentAvatar
                   agentId={agentId}
@@ -965,7 +969,7 @@ export function PromptBar({
                 />
                 <span className="truncate">{selectedModelLabel}</span>
                 {capabilities.supportsEffort && effort && effort !== "default" && (
-                  <span className="hidden shrink-0 text-[10.5px] text-dim/70 sm:inline">
+                  <span className="hidden shrink-0 text-[10.5px] text-dim sm:inline">
                     {effort}
                   </span>
                 )}

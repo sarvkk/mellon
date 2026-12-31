@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { THEME_PRESETS } from "../../src/lib/theme-presets";
+import { contrastRatio, THEME_PRESETS } from "../../src/lib/theme-presets";
 
 test.beforeEach(async ({ request, page }) => {
   expect((await request.post("/api/profile", {
@@ -68,6 +68,36 @@ test("appearance presets follow system mode and control workspace surfaces", asy
         const css = getComputedStyle(document.documentElement);
         return ["--bg", "--surface", "--sidebar", "--brand", "--line-base", "--fg-muted", "--message-bg"].map(key => css.getPropertyValue(key).trim());
       })).toEqual([palette.canvas, palette.surface, palette.sidebar, palette.brand, palette.line, palette.muted, palette.message]);
+      const pairs = await page.evaluate(() => {
+        const css = getComputedStyle(document.documentElement);
+        // Canvas resolves color-mix() and composites the translucent diff backgrounds.
+        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        function paint(color: string) {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+          return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+        }
+        const colors = ["--fg-muted", "--brand", "--success", "--danger", "--warning",
+          "--mode-plan", "--mode-feynman", "--mode-code"];
+        const pairs = ["--surface-subtle", "--sidebar-accent", "--brand-soft"].flatMap(bg =>
+          colors.map(fg => ({ name: fg + " on " + bg, fg: paint(css.getPropertyValue(fg)), bg: paint(css.getPropertyValue(bg)) })),
+        );
+        const diff = document.createElement("span");
+        document.body.appendChild(diff);
+        for (const name of ["hljs-addition", "hljs-deletion"]) {
+          diff.className = name;
+          const style = getComputedStyle(diff);
+          paint(css.getPropertyValue("--surface"));
+          const bg = paint(style.backgroundColor);
+          pairs.push({ name, fg: paint(style.color), bg });
+        }
+        diff.remove();
+        return pairs;
+      });
+      for (const { name, fg, bg } of pairs) {
+        expect(contrastRatio(fg, bg), `${preset.id} ${colorScheme} ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   }
   const border = () => dialog.evaluate(el => getComputedStyle(el).borderTopColor);
@@ -131,4 +161,48 @@ test("Updates shows the bundled notes for the installed version", async ({page, 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(`v${version}`, {exact: true})).toBeVisible();
   await expect(dialog.getByText(entries[0].sections[0].items[0], {exact: true})).toBeVisible();
+});
+
+test("custom preview flags low contrast and saved colors survive reload", async ({ page }) => {
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Dark", exact: true }).click();
+  await dialog.getByRole("button", { name: "Custom", exact: true }).first().click();
+  await dialog.getByLabel("Theme name").fill("Night study");
+  await dialog.getByLabel("Accent hex").fill("#16191e");
+  await expect(dialog.getByText(/Accent .*Low/)).toBeVisible();
+  await dialog.getByLabel("Accent hex").fill("#abcdef");
+  await expect(dialog.getByText(/Accent .*Low/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Save theme" }).click();
+  await dialog.getByRole("button", { name: "Light", exact: true }).click();
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", /^custom:/);
+  await expect(root).toHaveClass(/dark/);
+  await page.reload();
+  await expect(root).toHaveClass(/dark/);
+  await expect(root).toHaveCSS("--brand-contrast", "#000000");
+  await expect(root).toHaveCSS("--brand", "#abcdef");
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await dialog.getByRole("button", { name: "Edit Night study theme" }).click();
+  await expect(dialog.getByLabel("Theme name")).toHaveValue("Night study");
+  await expect(dialog.getByLabel("Accent hex")).toHaveValue("#abcdef");
+  const savedThemeId = await root.getAttribute("data-theme");
+  await dialog.getByLabel("Theme name").fill("Night study v2");
+  await dialog.getByLabel("Accent hex").fill("#88ccff");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(root).toHaveAttribute("data-theme", savedThemeId!);
+  await expect(root).toHaveCSS("--brand", "#88ccff");
+  await expect(dialog.getByRole("button", { name: "Night study v2", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Night study", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", savedThemeId!);
+  await expect(root).toHaveCSS("--brand", "#88ccff");
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await dialog.getByRole("button", { name: "Delete Night study v2 theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "mellon");
+  await expect(root).not.toHaveClass(/dark/);
+  await expect(root).toHaveCSS("--brand", THEME_PRESETS[0].light.brand);
 });

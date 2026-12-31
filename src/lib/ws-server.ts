@@ -15,12 +15,16 @@ import {
   rpcTurnEventNotificationSchema,
   rpcTurnResumeParamsSchema,
   rpcTurnsListParamsSchema,
+  rpcWorkspaceGetParamsSchema,
+  rpcWorkspaceTrackTurnsParamsSchema,
   streamRequestSchema,
   workspaceGetResponseSchema,
+  workspaceTrackTurnsResponseSchema,
   WORKSPACE_RPC_VERSION,
   workspaceWriteRequestSchema,
 } from "@/lib/wire";
 import {
+  loadTrackTurnsForClient,
   loadWorkspaceForClient,
   saveWorkspaceForClient,
   listRecoverableTurns,
@@ -99,10 +103,34 @@ async function handleRpc(ctx: RpcContext): Promise<unknown> {
   const { id, method, params, send, subscribe, detach } = ctx;
 
   if (method === "workspace.get") {
-    const result = await loadWorkspaceForClient();
+    const parsed = rpcWorkspaceGetParamsSchema.safeParse(params ?? {});
+    if (!parsed.success) {
+      return rpcError(id, "Invalid workspace.get params.", "invalid_params", parsed.error.issues);
+    }
+    const result = await loadWorkspaceForClient(
+      parsed.data.lazyTurns ? { lazyTurns: true } : undefined,
+    );
     const checked = workspaceGetResponseSchema.safeParse(result);
     if (!checked.success) {
       return rpcError(id, "Workspace response failed validation.", "internal");
+    }
+    return ok(id, checked.data);
+  }
+
+  if (method === "workspace.trackTurns") {
+    const parsed = rpcWorkspaceTrackTurnsParamsSchema.safeParse(params);
+    if (!parsed.success) {
+      return rpcError(
+        id,
+        "Invalid workspace.trackTurns params.",
+        "invalid_params",
+        parsed.error.issues,
+      );
+    }
+    const result = await loadTrackTurnsForClient(parsed.data.trackId);
+    const checked = workspaceTrackTurnsResponseSchema.safeParse(result);
+    if (!checked.success) {
+      return rpcError(id, "Track turns response failed validation.", "internal");
     }
     return ok(id, checked.data);
   }

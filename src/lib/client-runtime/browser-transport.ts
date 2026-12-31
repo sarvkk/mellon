@@ -40,7 +40,13 @@ export function createBrowserTransport(): ClientTransport {
 
   return {
     kind: "ws",
-    loadWorkspace: () => fallback(() => ws.loadWorkspace(), () => http.loadWorkspace()),
+    loadWorkspace: (options) =>
+      fallback(() => ws.loadWorkspace(options), () => http.loadWorkspace(options)),
+    loadTrackTurns: (trackId) =>
+      fallback(
+        () => (ws.loadTrackTurns ? ws.loadTrackTurns(trackId) : http.loadTrackTurns!(trackId)),
+        () => http.loadTrackTurns!(trackId),
+      ),
     saveWorkspace: (workspace) =>
       fallback(() => ws.saveWorkspace(workspace), () => http.saveWorkspace(workspace)),
     flushWorkspaceBeacon: (workspace) => ws.flushWorkspaceBeacon(workspace),

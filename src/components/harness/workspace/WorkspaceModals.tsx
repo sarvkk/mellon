@@ -147,6 +147,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     keybinds,
     knowledgeGraph,
     learnerProfile,
+    learningMode,
     notesOpen,
     onDeleteSession,
     onRestoreSession,
@@ -257,6 +258,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenSetup={() => setSetupOpen(true)}
           onOpenUsage={() => setUsageOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenLabs={ctx.onOpenLabs}
           onOpenSnoozed={() => setSnoozedOpen(true)}
           snoozedCount={snoozedSessions.length}
           onNewTrack={openNewDraft}
@@ -503,7 +505,11 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onOpenChange={setHandoffOpen}
           fromAgentId={agentId}
           agentStatuses={agentStatuses}
-          turnCount={turns.length}
+          learningMode={learningMode}
+          turns={turns}
+          concepts={knowledgeGraph.nodes.filter((node) =>
+            activeSessionId ? node.trackIds.includes(activeSessionId) : false,
+          )}
           onConfirm={handleHandoffConfirm}
         />
       )}

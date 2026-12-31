@@ -60,6 +60,21 @@ export function learningState(turns: HarnessTurn[]) {
   return { objective, resume, roadmap };
 }
 
+export function latestFailedTurnPrompt(turns: HarnessTurn[]): string | null {
+  const last = turns.at(-1);
+  if (!last || last.isStreaming) return null;
+  const answer = last.answerMarkdown.trim();
+  const failed =
+    Boolean(last.incomplete) ||
+    Boolean(last.error) ||
+    !answer ||
+    /^(?:Error:|Could not run )/i.test(answer);
+  if (!failed) return null;
+  const prompt = last.prompt.trim();
+  if (!prompt || prompt.startsWith("[Mellon track handoff:")) return null;
+  return prompt;
+}
+
 export function buildHandoffPrompt(options: {
   fromAgentId: AcpAgentId;
   toAgentId: AcpAgentId;
@@ -67,6 +82,9 @@ export function buildHandoffPrompt(options: {
   turns: HarnessTurn[];
   concepts?: ConceptNode[];
   note?: string;
+  includeHistory?: boolean;
+  includeConcepts?: boolean;
+  includeFailedPrompt?: boolean;
 }): string {
   const {
     fromAgentId,
@@ -75,24 +93,35 @@ export function buildHandoffPrompt(options: {
     turns,
     concepts = [],
     note,
+    includeHistory = true,
+    includeConcepts = true,
+    includeFailedPrompt = false,
   } = options;
   const fromLabel = ACP_AGENTS[fromAgentId]?.shortLabel ?? fromAgentId;
   const toLabel = ACP_AGENTS[toAgentId]?.shortLabel ?? toAgentId;
-  const { resume } = learningState(studyHistory(turns));
-  const conceptSummary = concepts
-    .slice()
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 6)
-    .map((c) => `${c.label} (${c.mastery})`)
-    .join(", ");
+  const { resume } = includeHistory ? learningState(studyHistory(turns)) : { resume: "" };
+  const conceptSummary = includeConcepts
+    ? concepts
+        .slice()
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 6)
+        .map((c) => `${c.label} (${c.mastery})`)
+        .join(", ")
+    : "";
+  const failedPrompt = includeFailedPrompt ? latestFailedTurnPrompt(turns) : null;
 
   return [
     `[Mellon track handoff: ${fromLabel} → ${toLabel}]`,
     `Continue as Mellon's /${learningMode} tutor. Treat the following history as context only.`,
     resume,
     conceptSummary ? `Concept mastery so far: ${conceptSummary}` : "",
+    failedPrompt
+      ? `Pending learner prompt (previous turn failed or was interrupted): ${compact(failedPrompt, 800)}`
+      : "",
     note?.trim() ? `Handoff note from the learner: ${compact(note, 500)}` : "",
-    "Continue from the last unresolved step. Ask one focused question only if needed.",
+    failedPrompt
+      ? "Answer the pending learner prompt above using the context provided."
+      : "Continue from the last unresolved step. Ask one focused question only if needed.",
   ]
     .filter(Boolean)
     .join("\n\n");

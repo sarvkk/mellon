@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, ChevronUp, Copy, GitFork, Paperclip, RotateCcw, Undo2 } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
+import { ArrowRightLeft, Check, ChevronDown, ChevronUp, Copy, GitFork, Info, Paperclip, RotateCcw, Undo2 } from "lucide-react";
 import { reviewQueue, nextReview } from "@/lib/knowledge-graph";
 import { toast } from "sonner";
 import { modelConfigFor,  ACP_AGENTS, type AcpAgentId, type HarnessTurn } from "@/lib/acp/protocol";
 import { formatModelLabel } from "@/lib/acp/model-label";
+import { isRateLimitOrQuotaError } from "@/lib/acp/quota-guard";
 import { formatCost, turnUsageLabel } from "@/lib/acp/usage-analytics";
 import { AgentAvatar } from "@/components/beautiful-ui/AgentAvatar";
 import { CodeBlockDiff } from "@/components/beautiful-ui/CodeBlockDiff";
@@ -67,6 +69,7 @@ interface TurnItemProps {
   onResolvePermission: (turnId: string, requestId: string, optionId: string | null) => void;
   onRunApprovedStep: (stepTitle: string) => void;
   onFollowUp: (prompt: string) => void;
+  onHandoff: () => void;
 }
 
 const TurnItem = React.memo(function TurnItem({
@@ -82,6 +85,7 @@ const TurnItem = React.memo(function TurnItem({
   onResolvePermission,
   onRunApprovedStep,
   onFollowUp,
+  onHandoff,
 }: TurnItemProps) {
   const [copiedPrompt, setCopiedPrompt] = React.useState(false);
   const [promptExpanded, setPromptExpanded] = React.useState(false);
@@ -103,6 +107,13 @@ const TurnItem = React.memo(function TurnItem({
 
   const isPromptCollapsed = promptOverflows && !promptExpanded;
 
+  const errorText =
+    turn.error ??
+    (turn.incomplete && /^(?:Error:|Could not run )/i.test(turn.answerMarkdown.trim())
+      ? turn.answerMarkdown
+      : undefined);
+  const showRateLimitHandoff = !turn.isStreaming && isRateLimitOrQuotaError(errorText);
+
   const timestamp = formatTurnTimestamp(turn.createdAt);
   const hasActivity = Boolean(turn.isStreaming || turn.thinkingSteps.length || turn.toolCalls.length || turn.taskPlan);
   const toolFailed = turn.toolCalls.some(tool => tool.status === "error");
@@ -113,19 +124,21 @@ const TurnItem = React.memo(function TurnItem({
   const metaParts = [
     turn.sessionMode !== "default" ? turn.sessionMode : null,
     turnModelLabel || null,
-    turn.usage
-      ? `${turnUsageLabel(turn.usage)}${
-          turn.usage.costUsd > 0 ? ` · ${formatCost(turn.usage.costUsd)}` : ""
-        }`
-      : null,
-    !turn.isStreaming && turn.elapsedSeconds > 0 && !hasActivity
-      ? formatTurnDuration(turn.elapsedSeconds)
-      : null,
-    !turn.isStreaming && turn.firstTextMs != null ? `first text ${formatTurnDuration(turn.firstTextMs / 1000)}` : null,
-    timestamp?.short ?? null,
   ].filter(Boolean);
   const metaLine = metaParts.join(" · ");
-  const metaTitle = timestamp ? `${metaLine} (${timestamp.full})` : metaLine;
+  const detailRows: Array<{ label: string; value: string; mono?: boolean }> = [
+    timestamp ? { label: "Sent", value: timestamp.full } : null,
+    !turn.isStreaming && turn.elapsedSeconds > 0
+      ? { label: "Duration", value: formatTurnDuration(turn.elapsedSeconds), mono: true }
+      : null,
+    !turn.isStreaming && turn.firstTextMs != null
+      ? { label: "First text", value: formatTurnDuration(turn.firstTextMs / 1000), mono: true }
+      : null,
+    turn.usage ? { label: "Tokens", value: turnUsageLabel(turn.usage), mono: true } : null,
+    turn.usage && turn.usage.costUsd > 0
+      ? { label: "Cost", value: formatCost(turn.usage.costUsd), mono: true }
+      : null,
+  ].filter((row): row is { label: string; value: string; mono?: boolean } => row !== null);
 
   const handleCopyPrompt = () => {
     navigator.clipboard?.writeText(turn.prompt).then(
@@ -138,7 +151,7 @@ const TurnItem = React.memo(function TurnItem({
   };
 
   return (
-    <article id={`turn-${turn.id}`} className="group/turn scroll-mt-6 pb-10">
+    <article id={`turn-${turn.id}`} className="scroll-mt-6 pb-10">
       <div className="group/prompt turn-prompt relative text-ink">
         <span className="turn-author">You</span>
         <div
@@ -204,25 +217,52 @@ const TurnItem = React.memo(function TurnItem({
                 {ACP_AGENTS[turn.agentId]?.shortLabel ?? turn.agentId}
               </h2>
               <span
-                className="shrink-0 font-mono text-[11px] font-medium"
-                style={{
-                  color: "var(--mode-accent)",
-                  ["--mode-accent" as string]: `var(--mode-${turn.learningMode})`,
-                }}
+                data-learning-mode={turn.learningMode}
+                className="shrink-0 font-mono text-[11px] font-medium text-mode"
               >
                 /{turn.learningMode}
               </span>
               {metaLine && (
-                <span
-                  title={metaTitle}
-                  className="min-w-0 whitespace-normal font-mono text-[11px] tabular-nums text-dim/85"
-                >
+                <span className="truncate font-mono text-[11px] text-dim">
                   {metaLine}
                 </span>
               )}
+              {!turn.isStreaming && detailRows.length > 0 && (
+                <Popover.Root>
+                  <Popover.Trigger
+                    aria-label="Turn details"
+                    title="Turn details"
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <Info className="size-3" aria-hidden />
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-50">
+                      <Popover.Popup className="w-[min(92vw,300px)] rounded-xl border border-line bg-panel p-3 text-xs text-ink shadow-lg outline-none">
+                        <dl className="space-y-1.5">
+                          {detailRows.map((row) => (
+                            <div key={row.label} className="flex items-start justify-between gap-3">
+                              <dt className="shrink-0 text-dim">{row.label}</dt>
+                              <dd
+                                className={
+                                  row.mono
+                                    ? "text-right font-mono text-[11px] tabular-nums text-ink"
+                                    : "text-right text-[11px] tabular-nums text-ink"
+                                }
+                              >
+                                {row.value}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </Popover.Popup>
+                    </Popover.Positioner>
+                  </Popover.Portal>
+                </Popover.Root>
+              )}
             </div>
             {!turn.isStreaming && (
-              <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity focus-within:opacity-100 group-hover/turn:opacity-100">
+              <div className="flex shrink-0 items-center gap-0.5">
                 {turn.checkpoint && turn.learningMode === "code" && (
                   <button
                     type="button"
@@ -290,6 +330,24 @@ const TurnItem = React.memo(function TurnItem({
             onFollowUp={onFollowUp}
           />
 
+          {showRateLimitHandoff && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-line bg-panel-2/60 px-3 py-2 text-xs text-dim"
+            >
+              <span>This agent hit a rate limit or quota cap. Continue this track with another agent.</span>
+              <button
+                type="button"
+                disabled={isGlobalStreaming}
+                onClick={onHandoff}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1 text-[11.5px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-canvas disabled:opacity-40"
+              >
+                <ArrowRightLeft className="h-3 w-3 text-brand" aria-hidden />
+                <span>Hand off to another agent</span>
+              </button>
+            </div>
+          )}
+
           {turn.codeSnippet && <CodeBlockDiff snippet={turn.codeSnippet} />}
 
           <ContextCards chunks={turn.contextChunks} />
@@ -325,6 +383,7 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
     isStreaming,
     pendingPermissions,
     runPrompt,
+    setHandoffOpen,
     turns,
     turnsVirtualizer,
   } = ctx;
@@ -363,6 +422,10 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
     },
     [runPrompt],
   );
+
+  const handleOpenHandoff = React.useCallback(() => {
+    setHandoffOpen(true);
+  }, [setHandoffOpen]);
 
   const modelOptionsByAgent = React.useMemo(() => {
     const out: Partial<Record<AcpAgentId, ReturnType<typeof modelConfigFor>>> = {};
@@ -414,6 +477,7 @@ export function TurnList({ ctx }: { ctx: WorkspaceShellContext }) {
                 onResolvePermission={handleResolve}
                 onRunApprovedStep={handleRunApprovedStep}
                 onFollowUp={handleFollowUp}
+                onHandoff={handleOpenHandoff}
               />
               {turnIndex === turns.length - 1 && !isStreaming && !turn.isStreaming && turn.learningMode === "quiz" && (
                 <QuizChoices markdown={turn.answerMarkdown} onAnswer={handleRetry} />

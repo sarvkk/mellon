@@ -5,26 +5,28 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --bg: #f3f1eb;
-  --surface: #fbfaf6;
-  --fg: #22211d;
-  --brand: #7d6129;
-  --brand-contrast: #fbfaf6;
-  --success: #4f7448;
-  --danger: #a8503f;
-
+  --bg: #fafbf7;
+  --surface: #ffffff;
+  --fg: #20251b;
+  --brand: #4c6510;
+  --brand-contrast: #ffffff;
+  --success: #176341;
+  --warning: #845109;
+  --danger: #a12e3a;
+  --scrim: color-mix(in srgb, var(--fg) 88%, var(--bg));
   --radius: 0.5rem;
 }
 
 .dark {
-  --bg: #12151a;
-  --surface: #191e25;
-  --fg: #dce2ec;
-  --brand: #6ba7d6;
-  --brand-contrast: #0f1419;
-  --success: #6ec295;
-  --danger: #e07b72;
-
+  --bg: #090b0e;
+  --surface: #16191e;
+  --fg: #edf0ed;
+  --brand: #d5f46a;
+  --brand-contrast: #151910;
+  --scrim: #000000;
+  --success: #85d6ae;
+  --warning: #edbd73;
+  --danger: #ff9d99;
 }
 
 /* Consolidated token layer: shadcn/Base UI tokens mirror the semantic palette
@@ -35,9 +37,9 @@
   --border: color-mix(in srgb, var(--contrast-target, var(--fg)) var(--contrast-mix, 0%), var(--line-base));
   --border-strong: color-mix(in srgb, var(--fg) 16%, var(--border));
   --surface-subtle: color-mix(in srgb, var(--fg) 7%, var(--surface));
-  --fg-muted: color-mix(in srgb, var(--fg) 73%, var(--surface));
-  --message-bg: color-mix(in srgb, var(--brand) 18%, var(--surface));
-  --brand-soft: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --fg-muted: color-mix(in srgb, var(--fg) 76%, var(--surface));
+  --message-bg: color-mix(in srgb, var(--brand) 13%, var(--surface));
+  --brand-soft: color-mix(in srgb, var(--brand) 10%, var(--surface));
   --background: var(--bg);
   --foreground: var(--fg);
   --card: var(--surface);
@@ -64,27 +66,27 @@
   --sidebar-foreground: var(--fg);
   --sidebar-primary: var(--fg);
   --sidebar-primary-foreground: var(--bg);
-  --sidebar-accent: color-mix(in srgb, var(--brand) 15%, var(--sidebar));
+  --sidebar-hover: color-mix(in srgb, var(--fg) 6%, var(--sidebar));
+  --sidebar-accent: color-mix(in srgb, var(--brand) 11%, var(--sidebar));
   --sidebar-accent-foreground: var(--fg);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--brand);
 
   /* Quiet learning-mode accents (shared across composer and track chrome). */
   --mode-explain: var(--brand);
-  --mode-plan: #3e6fa3;
-  --mode-feynman: #8a5a9e;
-  --mode-quiz: #a26b1f;
-  --mode-code: #3d7a5c;
-  --mode-crucible: #a8443a;
+  --mode-plan: #2b5f99;
+  --mode-feynman: #7d408d;
+  --mode-quiz: var(--warning);
+  --mode-code: #126356;
+  --mode-crucible: var(--danger);
 
-  /* Knowledge graph concept-state & semantic visual tokens (WCAG AA on light panels). */
-  --kg-introduced: #606676;
-  --kg-practiced: #845c12;
-  --kg-mastered: #15733c;
-  --kg-gap: #ac3921;
-  --kg-due: #b4690e;
-  --kg-frontier: #15733c;
-  --kg-blocker: #b91c1c;
+  --kg-introduced: var(--fg-muted);
+  --kg-practiced: #795523;
+  --kg-mastered: var(--success);
+  --kg-gap: var(--danger);
+  --kg-due: var(--warning);
+  --kg-frontier: var(--success);
+  --kg-blocker: var(--danger);
   --kg-edge: color-mix(in srgb, var(--fg) 30%, transparent);
   --kg-edge-muted: color-mix(in srgb, var(--fg) 13%, transparent);
   --kg-edge-prereq: color-mix(in srgb, var(--fg) 48%, transparent);
@@ -94,29 +96,20 @@
 }
 
 .dark {
-  --mode-plan: #72a9dc;
-  --mode-feynman: #b791cb;
-  --mode-quiz: #d6a45a;
-  --mode-code: #77b594;
-  --mode-crucible: #de7d73;
-
-  --kg-introduced: #94a3b8;
-  --kg-practiced: #c9a86a;
-  --kg-mastered: #4ade80;
-  --kg-gap: #f87171;
-  --kg-due: #e5a94c;
-  --kg-frontier: #4ade80;
-  --kg-blocker: #f87171;
+  --fg-muted: color-mix(in srgb, var(--fg) 70%, var(--surface));
+  --mode-plan: #91c5fa;
+  --mode-feynman: #d5a7ef;
+  --mode-code: #83d7c8;
+  --kg-practiced: #dfbd89;
   --kg-edge: color-mix(in srgb, var(--fg) 26%, transparent);
   --kg-edge-muted: color-mix(in srgb, var(--fg) 11%, transparent);
   --kg-edge-prereq: color-mix(in srgb, var(--fg) 42%, transparent);
   --kg-edge-contrast: color-mix(in srgb, var(--danger) 62%, var(--fg));
-  --kg-edge-active: var(--brand);
   --kg-label-bg: color-mix(in srgb, var(--bg) 88%, transparent);
 }
 
 [data-slot="dialog-overlay"], [data-slot="drawer-overlay"] {
-  background-color: rgb(0 0 0 / var(--glass-opacity, 0.6));
+  background-color: color-mix(in srgb, var(--scrim) calc(var(--glass-opacity, 0.59) * 100%), transparent);
 }
 
 html,
@@ -181,14 +174,19 @@ code {
   --color-ink: var(--fg);
   --color-dim: var(--fg-muted);
   --color-brand: var(--brand);
+  --color-mode: var(--mode-accent, var(--brand));
+  --color-mode-soft: color-mix(in srgb, var(--mode-accent, var(--brand)) 10%, var(--surface));
   --color-brand-soft: var(--brand-soft);
   --color-brand-contrast: var(--brand-contrast);
   --color-ok: var(--success);
+  --color-warning: var(--warning);
+  --color-message: var(--message-bg);
   --color-danger: var(--danger);
 
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -259,80 +257,45 @@ pre code {
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-subst {
-  color: #8c5a1f;
+  color: var(--warning);
   font-weight: 500;
 }
 .hljs-string,
 .hljs-doctag,
 .hljs-regexp {
-  color: #3a6b48;
+  color: var(--success);
 }
 .hljs-title,
 .hljs-section,
 .hljs-selector-id,
 .hljs-function .hljs-title {
-  color: #2f5e8a;
+  color: var(--mode-plan);
 }
 .hljs-number,
 .hljs-literal,
 .hljs-variable,
 .hljs-template-variable,
 .hljs-tag .hljs-attr {
-  color: #9c4a3b;
+  color: var(--danger);
 }
 .hljs-type,
 .hljs-class .hljs-title,
 .hljs-built_in,
 .hljs-builtin-name {
-  color: #6d4c8c;
+  color: var(--mode-feynman);
 }
 .hljs-attr,
 .hljs-attribute,
 .hljs-property {
-  color: #2f6c66;
+  color: var(--mode-code);
 }
 .hljs-addition {
-  color: #3a6b48;
-  background-color: rgba(79, 116, 72, 0.12);
+  color: var(--success);
+  background-color: color-mix(in srgb, var(--success) 10%, transparent);
 }
 .hljs-deletion {
-  color: #a8503f;
-  background-color: rgba(168, 80, 63, 0.12);
-}
-
-.dark .hljs-keyword,
-.dark .hljs-selector-tag,
-.dark .hljs-subst {
-  color: #d6b172;
-}
-.dark .hljs-string,
-.dark .hljs-doctag,
-.dark .hljs-regexp {
-  color: #93b886;
-}
-.dark .hljs-title,
-.dark .hljs-section,
-.dark .hljs-selector-id,
-.dark .hljs-function .hljs-title {
-  color: #8ab7d6;
-}
-.dark .hljs-number,
-.dark .hljs-literal,
-.dark .hljs-variable,
-.dark .hljs-template-variable,
-.dark .hljs-tag .hljs-attr {
-  color: #d99182;
-}
-.dark .hljs-type,
-.dark .hljs-class .hljs-title,
-.dark .hljs-built_in,
-.dark .hljs-builtin-name {
-  color: #bfa3dc;
-}
-.dark .hljs-attr,
-.dark .hljs-attribute,
-.dark .hljs-property {
-  color: #7cc0b5;
+  color: var(--danger);
+  background-color: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -371,12 +334,12 @@ pre code {
 
 .composer-mode-anchor {
   position: relative;
-  border-color: color-mix(in srgb, var(--mode-accent, var(--brand)) 28%, var(--border));
+  border-color: color-mix(in srgb, var(--mode-accent, var(--brand)) 20%, var(--border));
   transition: border-color 160ms ease-out;
 }
 .composer-mode-anchor:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-soft);
+  border-color: var(--mode-accent, var(--brand));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mode-accent, var(--brand)) 14%, transparent);
 }
 /* Component focus styles take precedence over this fallback. */
 @layer base {

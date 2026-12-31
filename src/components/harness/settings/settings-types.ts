@@ -23,6 +23,7 @@ export type SettingsSection =
   | "agents"
   | "providers"
   | "shortcuts"
+  | "labs"
   | "system"
   | "updates";
 
@@ -67,6 +68,7 @@ export interface SettingsPanelContext {
 
   customThemes: CustomTheme[];
   themeMode: ThemeMode;
+  resolvedDark: boolean;
   setThemeMode: (mode: ThemeMode) => void;
   themePreset: string;
   setThemePreset: (preset: string) => void;
@@ -113,6 +115,9 @@ export interface SettingsPanelContext {
   themeForeground: string;
   setThemeForeground: (value: string) => void;
   openThemeCreator: () => void;
+  editingThemeId: string | null;
+  editCustomTheme: (id: string) => void;
+  closeThemeEditor: () => void;
   createTheme: () => void;
   deleteCustomTheme: (id: string) => void;
 

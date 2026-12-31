@@ -256,8 +256,18 @@ export function createWsTransport(): ClientTransport {
   return {
     kind: "ws",
 
-    async loadWorkspace() {
-      return request<Awaited<ReturnType<ClientTransport["loadWorkspace"]>>>("workspace.get");
+    async loadWorkspace(options) {
+      return request<Awaited<ReturnType<ClientTransport["loadWorkspace"]>>>(
+        "workspace.get",
+        options?.lazyTurns ? { lazyTurns: true } : undefined,
+      );
+    },
+
+    async loadTrackTurns(trackId) {
+      const result = await request<{ turns?: unknown[] }>("workspace.trackTurns", { trackId });
+      return Array.isArray(result?.turns)
+        ? (result.turns as Awaited<ReturnType<NonNullable<ClientTransport["loadTrackTurns"]>>>)
+        : [];
     },
 
     async saveWorkspace(workspace) {

@@ -19,8 +19,12 @@ import {
   Package,
   Flame,
   BookOpenText,
+  FlaskConical,
   History,
+  Leaf,
 } from "lucide-react";
+import { toast } from "sonner";
+import { DEFAULT_LABS_SETTINGS, readLabsSettings, subscribeLabsSettings, writeLabsSettings } from "@/lib/labs";
 import {
   Command,
   CommandDialog,
@@ -65,6 +69,7 @@ export function CommandPalette({
   onOpenSetup,
   onOpenUsage,
   onOpenSettings,
+  onOpenLabs,
   onOpenSnoozed,
   snoozedCount = 0,
   onNewTrack,
@@ -94,6 +99,7 @@ export function CommandPalette({
   onOpenSetup: () => void;
   onOpenUsage: () => void;
   onOpenSettings: () => void;
+  onOpenLabs?: () => void;
   onOpenSnoozed?: () => void;
   snoozedCount?: number;
   onNewTrack: () => void;
@@ -104,6 +110,11 @@ export function CommandPalette({
   };
 
   const [query, setQuery] = React.useState("");
+  const [economyMode, setEconomyMode] = React.useState(DEFAULT_LABS_SETTINGS.economyMode);
+  React.useEffect(() => {
+    setEconomyMode(readLabsSettings().economyMode);
+    return subscribeLabsSettings((next) => setEconomyMode(next.economyMode));
+  }, []);
   const [remoteHitsState, setRemoteHitsState] = React.useState<{
     query: string;
     hits: SearchHit[];
@@ -433,6 +444,33 @@ export function CommandPalette({
               <span className="flex-1">Open settings</span>
               <kbd className="font-mono text-[10px] text-dim">⌘,</kbd>
             </CommandItem>
+            <CommandItem
+              value="control-toggle-economy-mode"
+              onSelect={() =>
+                runAndClose(() => {
+                  const next = writeLabsSettings({
+                    economyMode: !readLabsSettings().economyMode,
+                  });
+                  toast(
+                    next.economyMode
+                      ? "Economy mode enabled — low effort & standard speed"
+                      : "Economy mode turned off",
+                  );
+                })
+              }
+            >
+              <Leaf className="h-3.5 w-3.5 text-brand" />
+              <span className="flex-1">Toggle Economy mode</span>
+              <span className="font-mono text-[10px] text-dim">
+                {economyMode ? "On" : "Off"}
+              </span>
+            </CommandItem>
+            {onOpenLabs && (
+              <CommandItem value="control-labs" onSelect={() => runAndClose(onOpenLabs)}>
+                <FlaskConical className="h-3.5 w-3.5 text-brand" />
+                <span className="flex-1">Open Labs settings</span>
+              </CommandItem>
+            )}
             <CommandItem value="control-recheck-runtimes" onSelect={() => runAndClose(onRecheckRuntimes)}>
               <RefreshCw className="h-3.5 w-3.5 text-dim" />
               <span className="flex-1">Recheck installed runtimes</span>

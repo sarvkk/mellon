@@ -34,6 +34,7 @@ export interface ConceptEvidence {
   note?: string;
   outcome?: ReviewOutcome;
   confidence?: 1 | 2 | 3 | 4;
+  assisted?: boolean;
 }
 
 export interface ConceptNode {
@@ -341,6 +342,7 @@ export function gradeConceptInGraph(
     nowMs?: number;
     note?: string;
     confidence?: 1 | 2 | 3 | 4;
+    usedHint?: boolean;
     trackId?: string;
     turnId?: string;
     mode?: LearningMode;
@@ -360,15 +362,21 @@ export function gradeConceptInGraph(
 
   const nodeMap = cloneGraphNodeMap(graph.nodes, nowMs);
 
+  const assisted = Boolean(input.usedHint);
+  // Assisted passes earn practice credit but cap FSRS scheduling at Hard (2)
+  // so an unaided recall check comes due sooner.
+  const effectiveRating: FsrsRating =
+    assisted && input.rating >= 2 ? (2 as FsrsRating) : input.rating;
+
   const primary = nodeMap.get(input.conceptId)!;
-  const nextFsrs = scheduleFsrsReview(primary.fsrs, input.rating, nowMs);
+  const nextFsrs = scheduleFsrsReview(primary.fsrs, effectiveRating, nowMs);
   primary.fsrs = nextFsrs;
   primary.updatedAt = nowIso;
 
   const outcome: ReviewOutcome =
     input.rating === 1
       ? "gap"
-      : input.rating === 4 && input.verifiedTransfer
+      : !assisted && input.rating === 4 && input.verifiedTransfer
         ? "transferred"
         : "recalled";
 
@@ -377,26 +385,37 @@ export function gradeConceptInGraph(
       primary.mastery = "gap";
     } else if (outcome === "transferred") {
       primary.mastery = "mastered";
-    } else if (MASTERY_RANK.practiced > MASTERY_RANK[primary.mastery]) {
+    } else if (
+      (!assisted || primary.mastery !== "gap") &&
+      MASTERY_RANK.practiced > MASTERY_RANK[primary.mastery]
+    ) {
       primary.mastery = "practiced";
     }
   }
 
   primary.evidence.push({
     trackId: input.trackId ?? primary.trackIds[0] ?? "micro-drill",
-    turnId: input.turnId ?? `${input.verifiedTransfer ? "transfer" : "review"}-${nowMs}`,
+    turnId: input.turnId ?? `${input.verifiedTransfer && !assisted ? "transfer" : "review"}-${nowMs}`,
     mode: input.mode ?? "quiz",
     timestamp: nowIso,
-    note: input.note?.trim() || (outcome === "gap" ? "Missed during recall check" : "Passed recall check"),
+    note:
+      input.note?.trim() ||
+      (outcome === "gap"
+        ? "Missed during recall check"
+        : assisted
+          ? "Passed recall check (with hint)"
+          : "Passed recall check"),
     outcome,
     confidence: input.confidence,
+    ...(assisted ? { assisted: true } : {}),
   });
 
   // FIRe propagation along prerequisite edges when the concept was passed.
   const knockedOutIds: string[] = [];
   const propagatedIds: string[] = [];
   if (input.rating >= 2) {
-    const baseDecay = input.rating === 4 ? 0.65 : input.rating === 3 ? 0.55 : 0.35;
+    const rawDecay = input.rating === 4 ? 0.65 : input.rating === 3 ? 0.55 : 0.35;
+    const baseDecay = assisted ? rawDecay * 0.5 : rawDecay;
     const edges = input.projectId ? projectEdges(graph.edges, nodeMap, input.projectId) : graph.edges;
     const weights = computePrerequisiteWeights(primary.id, edges, baseDecay, 4);
     for (const [prereqId, weight] of weights.entries()) {

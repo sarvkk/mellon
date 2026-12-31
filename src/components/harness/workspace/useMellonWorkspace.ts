@@ -107,11 +107,17 @@ export function useMellonWorkspace() {
   React.useEffect(() => {
     markComposerUsable();
   }, []);
+  const activeTrackReady = Boolean(
+    rs.activeSessionId &&
+      !rs.loadingTrackIds[rs.activeSessionId] &&
+      (Object.prototype.hasOwnProperty.call(rs.turnsByTrack, rs.activeSessionId) ||
+        !rs.turnCountsByTrack[rs.activeSessionId]),
+  );
   React.useEffect(() => {
-    if (!rs.activeSessionId) return;
+    if (!rs.activeSessionId || !activeTrackReady) return;
     const count = (rs.turnsByTrack[rs.activeSessionId] ?? []).length;
     return startTrackReopenMeasure(rs.activeSessionId, count);
-  }, [rs.activeSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rs.activeSessionId, activeTrackReady]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     if (!urlHydratedRef.current) {
@@ -309,8 +315,13 @@ export function useMellonWorkspace() {
 
   const contexts = React.useMemo(() => rs.sessions.filter(t => activeTrack(t) &&
     (!ws.activeProject || t.projectId === ws.activeProject.id))
-    .map(t => trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id]))
-    .sort((a,b) => b.at - a.at), [rs.sessions, rs.turnsByTrack, rs.draftsByTrack, ws.activeProject]);
+    .map(t => {
+      const unloaded =
+        !Object.prototype.hasOwnProperty.call(rs.turnsByTrack, t.id) &&
+        (rs.turnCountsByTrack[t.id] ?? 0) > 0;
+      return trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id], unloaded);
+    })
+    .sort((a,b) => b.at - a.at), [rs.sessions, rs.turnsByTrack, rs.turnCountsByTrack, rs.draftsByTrack, ws.activeProject]);
   const [arrival] = React.useState(Date.now);
   const [weeklyOpen, setWeeklyOpen] = React.useState(false);
   const openTrack = (track: typeof contexts[number]) => {
@@ -341,6 +352,10 @@ export function useMellonWorkspace() {
       ui.setSettingsSection("system");
       ui.setSettingsOpen(true);
     },
+    onOpenLabs: () => {
+      ui.setSettingsSection("labs");
+      ui.setSettingsOpen(true);
+    },
     weeklyOpen, setWeeklyOpen, activeTrackBusy: derived.isStreaming,
     weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
     recipient,
@@ -353,6 +368,7 @@ export function useMellonWorkspace() {
     pendingPermissions: rs.pendingPermissions,
     activeEffort: derived.activeEffort,
     activeEfforts: derived.activeEfforts,
+    learningMode: ui.learningMode,
     activeModel: derived.activeModel,
     activeModels: derived.activeModels,
     activeProject: workspace.activeProject,
@@ -471,6 +487,7 @@ export function useMellonWorkspace() {
     rememberReader: resume.rememberReader,
     clearReaderStart: () => resume.setReaderStart(undefined),
     turnsByTrack: rs.turnsByTrack,
+    activeTrackLoading: Boolean(rs.activeSessionId && rs.loadingTrackIds[rs.activeSessionId]),
     activeSessionId: rs.activeSessionId,
     activeModel: derived.activeModel,
     projects: workspace.projects,
@@ -580,6 +597,9 @@ export function useMellonWorkspace() {
     onSelectSession: (id) => {
       actions.handleSelectSession(id);
       closeMobileSidebar();
+    },
+    onPrefetchSession: (id) => {
+      void runtime.ensureTrackLoaded(id);
     },
     onNewSession: () => {
       actions.openNewDraft();

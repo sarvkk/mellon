@@ -96,6 +96,8 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
     turns: derived.turns,
     turnsByTrack: rs.turnsByTrack,
     setTurnsByTrack: rs.setTurnsByTrack,
+    ensureTrackLoaded: (id: string) => runtime.ensureTrackLoaded(id),
+    isTrackLoaded: (id: string) => runtime.isTrackLoaded(id),
     activeProject: ws.activeProject,
   });
 
@@ -155,7 +157,7 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
   }, [ui, trackActions, performCheckpointRevert]);
 
   const handleHandoffConfirm = React.useCallback(
-    (toAgentId: AcpAgentId, note: string) => {
+    (toAgentId: AcpAgentId, promptOrNote: string) => {
       if (!rs.activeSessionId) {
         ui.setHandoffOpen(false);
         return;
@@ -166,13 +168,14 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
       const concepts = workspace.knowledgeGraph.nodes.filter((node) =>
         node.trackIds.includes(trackId),
       );
-      const prompt = buildHandoffPrompt({
+      const trimmed = promptOrNote.trim();
+      const prompt = trimmed || buildHandoffPrompt({
         fromAgentId: sourceAgent,
         toAgentId,
         learningMode: ui.learningMode,
         turns: trackTurns,
         concepts,
-        note,
+        note: "",
       });
       rs.setSessions((prev) =>
         prev.map((session) =>

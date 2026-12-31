@@ -383,7 +383,7 @@ export function NotesDrawer({
                             variant="ghost"
                             disabled={deletingName === selected.name}
                             onClick={() => void handleDeleteNote(selected.name)}
-                            className="bg-danger/15 font-medium text-danger hover:bg-danger/25"
+                            className="bg-danger/10 font-medium text-danger hover:bg-danger/15"
                           >
                             {deletingName === selected.name ? "Deleting…" : "Confirm delete"}
                           </Button>

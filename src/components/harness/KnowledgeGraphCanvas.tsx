@@ -32,6 +32,7 @@ import {
   type NeighborhoodResult,
 } from "@/lib/knowledge-graph-analytics";
 import { cn } from "@/lib/utils";
+import { THEME_PRESETS } from "@/lib/theme-presets";
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), { ssr: false });
 const ForceGraph3D = dynamic(() => import("react-force-graph-3d"), { ssr: false });
@@ -125,6 +126,7 @@ export interface KnowledgeGraphCanvasHandle {
 }
 
 interface ThemeColors {
+  dimmedNode: string;
   fg: string;
   bg: string;
   brand: string;
@@ -150,10 +152,12 @@ interface LabelRect {
   priority: number;
 }
 
+const mellon = THEME_PRESETS[0];
 const DEFAULT_THEME: ThemeColors = {
-  fg: "#dce2ec",
-  bg: "#12151a",
-  brand: "#6ba7d6",
+  dimmedNode: mellon.dark.line,
+  fg: mellon.dark.fg,
+  bg: mellon.dark.canvas,
+  brand: mellon.dark.brand,
   isDark: true,
   mastery: MASTERY_COLORS,
   due: "#e5a94c",
@@ -163,7 +167,7 @@ const DEFAULT_THEME: ThemeColors = {
   edgeMuted: "rgba(148, 163, 184, 0.14)",
   edgePrereq: "rgba(148, 163, 184, 0.52)",
   edgeContrast: "rgba(248, 113, 113, 0.62)",
-  edgeActive: "#6ba7d6",
+  edgeActive: mellon.dark.brand,
   labelBg: "rgba(18, 21, 26, 0.88)",
 };
 
@@ -456,24 +460,28 @@ export function KnowledgeGraphCanvas({
       if (!el) return;
       const isDark = document.documentElement.classList.contains("dark");
       const fallbackMastery = isDark ? MASTERY_COLORS : MASTERY_COLORS_LIGHT;
-      const fg = resolveColorToCanvas(el, resolveCssColor(el, "--fg", isDark ? "#dce2ec" : "#22211d"), isDark ? "#dce2ec" : "#22211d");
-      const bg = resolveColorToCanvas(el, resolveCssColor(el, "--bg", isDark ? "#12151a" : "#f3f1eb"), isDark ? "#12151a" : "#f3f1eb");
-      const brand = resolveColorToCanvas(el, resolveCssColor(el, "--brand", isDark ? "#6ba7d6" : "#7d6129"), isDark ? "#6ba7d6" : "#7d6129");
-      const introduced = resolveColorToCanvas(el, resolveCssColor(el, "--kg-introduced", fallbackMastery.introduced), fallbackMastery.introduced);
-      const practiced = resolveColorToCanvas(el, resolveCssColor(el, "--kg-practiced", fallbackMastery.practiced), fallbackMastery.practiced);
-      const mastered = resolveColorToCanvas(el, resolveCssColor(el, "--kg-mastered", fallbackMastery.mastered), fallbackMastery.mastered);
-      const gap = resolveColorToCanvas(el, resolveCssColor(el, "--kg-gap", fallbackMastery.gap), fallbackMastery.gap);
-      const due = resolveColorToCanvas(el, resolveCssColor(el, "--kg-due", isDark ? "#e5a94c" : "#b4690e"), isDark ? "#e5a94c" : "#b4690e");
-      const frontier = resolveColorToCanvas(el, resolveCssColor(el, "--kg-frontier", mastered), mastered);
-      const blocker = resolveColorToCanvas(el, resolveCssColor(el, "--kg-blocker", gap), gap);
-      const edge = resolveColorToCanvas(el, resolveCssColor(el, "--kg-edge", isDark ? "rgba(148,163,184,0.28)" : "rgba(71,85,105,0.34)"), isDark ? "rgba(148,163,184,0.28)" : "rgba(71,85,105,0.34)");
-      const edgeMuted = resolveColorToCanvas(el, resolveCssColor(el, "--kg-edge-muted", isDark ? "rgba(148,163,184,0.12)" : "rgba(71,85,105,0.15)"), isDark ? "rgba(148,163,184,0.12)" : "rgba(71,85,105,0.15)");
-      const edgePrereq = resolveColorToCanvas(el, resolveCssColor(el, "--kg-edge-prereq", isDark ? "rgba(148,163,184,0.48)" : "rgba(71,85,105,0.52)"), isDark ? "rgba(148,163,184,0.48)" : "rgba(71,85,105,0.52)");
-      const edgeContrast = resolveColorToCanvas(el, resolveCssColor(el, "--kg-edge-contrast", gap), gap);
-      const edgeActive = resolveColorToCanvas(el, resolveCssColor(el, "--kg-edge-active", brand), brand);
-      const labelBg = resolveColorToCanvas(el, resolveCssColor(el, "--kg-label-bg", bg), bg);
+      const fallback = isDark ? mellon.dark : mellon.light;
+      const token = (key: string, color: string) => resolveColorToCanvas(el, resolveCssColor(el, key, color), color);
+      const fg = token("--fg", fallback.fg);
+      const bg = token("--bg", fallback.canvas);
+      const brand = token("--brand", fallback.brand);
+      const dimmedNode = token("--line-base", fallback.line);
+      const introduced = token("--kg-introduced", fallbackMastery.introduced);
+      const practiced = token("--kg-practiced", fallbackMastery.practiced);
+      const mastered = token("--kg-mastered", fallbackMastery.mastered);
+      const gap = token("--kg-gap", fallbackMastery.gap);
+      const due = token("--kg-due", isDark ? "#e5a94c" : "#b4690e");
+      const frontier = token("--kg-frontier", mastered);
+      const blocker = token("--kg-blocker", gap);
+      const edge = token("--kg-edge", isDark ? "rgba(148,163,184,0.28)" : "rgba(71,85,105,0.34)");
+      const edgeMuted = token("--kg-edge-muted", isDark ? "rgba(148,163,184,0.12)" : "rgba(71,85,105,0.15)");
+      const edgePrereq = token("--kg-edge-prereq", isDark ? "rgba(148,163,184,0.48)" : "rgba(71,85,105,0.52)");
+      const edgeContrast = token("--kg-edge-contrast", gap);
+      const edgeActive = token("--kg-edge-active", brand);
+      const labelBg = token("--kg-label-bg", bg);
 
       setTheme({
+        dimmedNode,
         fg,
         bg,
         brand,
@@ -1682,7 +1690,7 @@ export function KnowledgeGraphCanvas({
             nodeColor={(rawNode) => {
               const node = rawNode as GraphNodeDatum;
               if (isAnyFocusActive && !isNodeEmphasized(node.id)) {
-                return theme.isDark ? "#272c36" : "#cbd5e1";
+                return theme.dimmedNode;
               }
               if (blockingPath?.blockerIds.has(node.id)) return theme.blocker;
               if (node.id === selectedId) return theme.brand;

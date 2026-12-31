@@ -36,6 +36,7 @@ export interface LiveQuotaBar {
   leftPct: number;
   pacePct?: number;
   resetLabel?: string;
+  resetsAtMs?: number;
   detail?: string;
 }
 
@@ -576,6 +577,11 @@ async function readCodexFileSummary(
   return summary;
 }
 
+// Skip usage history and other providers when the composer only needs limits.
+export async function readCodexQuota() {
+  return (await readCodexRecordsAndQuota(Infinity)).quota;
+}
+
 async function readCodexRecordsAndQuota(
   cutoffMs: number,
 ): Promise<{ records: LocalUsageRecord[]; quota: LiveProviderQuota | null }> {
@@ -607,7 +613,9 @@ async function readCodexRecordsAndQuota(
   for (const { file, mtimeMs, size } of fileStats.slice(0, 60)) {
     const withinRange = mtimeMs >= cutoffMs;
     // Always inspect the newest few files for latest rate_limits even if outside a 24h range
-    if (!withinRange && latestRateLimits) continue;
+    if (!withinRange && latestRateLimits) {
+      if (cutoffMs !== Infinity || mtimeMs < latestRateLimits.timestampMs) break;
+    }
 
     const summary = await readCodexFileSummary(file, mtimeMs, size);
     if (!summary) continue;
@@ -641,6 +649,7 @@ async function readCodexRecordsAndQuota(
         id: "codex-primary",
         label: `${hrs}h session window`,
         leftPct: Math.max(0, Math.min(100, Math.round(100 - used))),
+        resetsAtMs: latestRateLimits.primary.resets_at ? latestRateLimits.primary.resets_at * 1000 : undefined,
         resetLabel: expired ? "reset" : formatResetDuration(latestRateLimits.primary.resets_at),
         detail: expired
           ? "Window has reset since last recorded Codex turn"
@@ -656,6 +665,7 @@ async function readCodexRecordsAndQuota(
         id: "codex-secondary",
         label: "Weekly window",
         leftPct: Math.max(0, Math.min(100, Math.round(100 - used))),
+        resetsAtMs: latestRateLimits.secondary.resets_at ? latestRateLimits.secondary.resets_at * 1000 : undefined,
         resetLabel: expired ? "reset" : formatResetDuration(latestRateLimits.secondary.resets_at),
         detail: expired
           ? "Weekly window has reset since last recorded Codex turn"
