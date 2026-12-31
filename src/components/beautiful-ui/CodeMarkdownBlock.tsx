@@ -6,9 +6,11 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 
 const CODE_REMARK_PLUGINS = [remarkGfm];
-// Disable `detect: true` so highlight.js never brute-forces 37+ language grammars on every block.
+// rehype-highlight v7 defaults to lowlight's curated `common` grammar subset (37 languages)
+// and safely ignores unknown languages without throwing. Disable auto-detection (`detect: false`)
+// so unlabeled blocks never brute-force language grammars.
 const CODE_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
-  [rehypeHighlight, { detect: false, ignoreMissing: true }],
+  [rehypeHighlight, { detect: false }],
 ];
 
 export const CodeMarkdownBlock = React.memo(function CodeMarkdownBlock({

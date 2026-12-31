@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   Code2,
   CornerDownLeft,
+  Eye,
+  EyeOff,
   Lightbulb,
   Inbox,
   Send,
   Trash2,
   X,
 } from "lucide-react";
+import { readLabsSettings, subscribeLabsSettings } from "@/lib/labs";
 import { reviewKey, notifyProgress } from "./useReviewBatch";
 import { ACTIVE_PROJECT_STORAGE_KEY } from "@/lib/projects";
 import { resumeBatch, afterGrade, blankAttempt, type ReviewProgress } from "@/lib/review-batch";
@@ -64,13 +67,15 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function DrillEditor({
-  inputRef, mode, modifier, hint, attempt, onModeChange, onChange, onReveal,
+  inputRef, mode, modifier, hint, hideHint, attempt, onHintOpen, onModeChange, onChange, onReveal,
 }: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   mode: NonNullable<ReviewProgress["mode"]>;
   modifier: string;
   hint?: string;
+  hideHint?: boolean;
   attempt: string;
+  onHintOpen?: () => void;
   onModeChange: (mode: NonNullable<ReviewProgress["mode"]>) => void;
   onChange: (value: string) => void;
   onReveal: () => void;
@@ -80,6 +85,7 @@ function DrillEditor({
   const hintId = React.useId();
   const modeGroup = React.useRef<HTMLDivElement>(null);
   const code = mode === "code";
+  const effectiveHint = hideHint ? undefined : hint;
 
   return (
     <div className={cn("flex flex-col overflow-hidden rounded-lg border border-line bg-canvas focus-within:border-brand/55", code && "min-h-fit grow")}>
@@ -97,10 +103,16 @@ function DrillEditor({
             </Toggle>
           ))}
         </ToggleGroup>
-        {hint && (
+        {effectiveHint && (
           <button type="button" aria-expanded={showHint} aria-controls={hintId}
             className="inline-flex items-center gap-1 rounded py-1 hover:text-ink aria-expanded:text-brand"
-            onClick={() => setShowHint(value => !value)}>
+            onClick={() => {
+              setShowHint(value => {
+                const next = !value;
+                if (next) onHintOpen?.();
+                return next;
+              });
+            }}>
             <Lightbulb className="size-3.5" aria-hidden />
             {showHint ? "Hide hint" : "Hint"}
           </button>
@@ -110,7 +122,7 @@ function DrillEditor({
             : "Shift+Enter adds a line · Enter reveals"}
         </span>
       </div>
-      {hint && <p id={hintId} hidden={!showHint} className="border-b border-line bg-brand-soft/30 px-3 py-2 text-xs leading-relaxed">{hint}</p>}
+      {effectiveHint && <p id={hintId} hidden={!showHint} className="border-b border-line bg-brand-soft/30 px-3 py-2 text-xs leading-relaxed">{effectiveHint}</p>}
       <Textarea
         ref={inputRef}
         aria-label="Recall attempt from memory"
@@ -141,7 +153,7 @@ function DrillEditor({
         }}
         placeholder={code ? "Sketch the function, key invariant, or test structure…" : "Explain the idea or give an example from memory…"}
         className={cn(
-          "field-sizing-fixed resize-none rounded-none border-0 px-3 py-2.5 text-[13px] leading-5 text-ink placeholder:text-dim/70 focus-visible:ring-0 md:text-[13px] dark:bg-transparent",
+          "field-sizing-fixed resize-none rounded-none border-0 px-3 py-2.5 text-[13px] leading-5 text-ink placeholder:text-dim focus-visible:ring-0 md:text-[13px] dark:bg-transparent",
           code && "min-h-28 flex-1 font-mono [tab-size:2]",
         )}
       />
@@ -171,6 +183,13 @@ export function MicroDrillSurface({
   const [loading, setLoading] = React.useState(true);
   const [batch, setBatch] = React.useState<ReviewProgress>({remaining: [], size: 0, ...blankAttempt});
   const {attempt, confidence, revealed} = batch;
+  const usedHint = Boolean(batch.usedHint);
+  const [blindRecall, setBlindRecall] = React.useState(false);
+  const [contextRevealed, setContextRevealed] = React.useState(false);
+  React.useEffect(() => {
+    setBlindRecall(readLabsSettings().blindRecall);
+    return subscribeLabsSettings((next) => setBlindRecall(next.blindRecall));
+  }, []);
   const setRevealed = React.useCallback((revealed: boolean) => setBatch(prev => ({...prev, revealed})), []);
   const setConfidence = React.useCallback((confidence: ReviewProgress["confidence"]) => setBatch(prev => ({...prev, confidence})), []);
   const [failure, setFailure] = React.useState("");
@@ -277,6 +296,10 @@ export function MicroDrillSurface({
   }, [nativeWindow, loadTriage, loadCaptures, grading]);
 
   const currentTarget = triage?.targets.find(t => t.conceptId === batch.remaining[0]);
+  React.useEffect(() => {
+    setContextRevealed(false);
+  }, [currentTarget?.conceptId]);
+  const blindActive = blindRecall && !revealed && !contextRevealed;
 
   const implementation = currentTarget && isImplementationPrompt(currentTarget.prompt.question, currentTarget.label);
   const mode = batch.mode ?? (implementation ? "code" : "prose");
@@ -332,6 +355,7 @@ export function MicroDrillSurface({
             rating,
             confidence,
             note: attempt.trim().slice(0, 300) || undefined,
+            usedHint: usedHint || undefined,
           }),
         });
         if (!res.ok) {
@@ -617,9 +641,26 @@ export function MicroDrillSurface({
               <div className="flex grow flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {implementation && <span className="inline-flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand"><Code2 className="size-3" aria-hidden />Implementation</span>}
-                  <span className="text-[12px] font-semibold tracking-tight text-brand">
-                    {currentTarget.label}
-                  </span>
+                  {blindActive ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 rounded border border-line bg-panel-2 px-1.5 py-0.5 text-[11px] font-medium text-dim">
+                        <EyeOff className="size-3" aria-hidden />
+                        Blind recall
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setContextRevealed(true)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-dim underline-offset-2 transition-colors hover:text-ink hover:underline"
+                      >
+                        <Eye className="size-3" aria-hidden />
+                        Reveal context
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[12px] font-semibold tracking-tight text-brand">
+                      {currentTarget.label}
+                    </span>
+                  )}
                   {fireNotice}
                   <span className="ml-auto text-xs text-dim sm:hidden">{batch.size - batch.remaining.length + 1} of {batch.size}</span>
                 </div>
@@ -646,7 +687,10 @@ export function MicroDrillSurface({
                           "Check whether your answer explained both the invariant and a concrete failure case."}
                       </p>
                     </div>
-                    <p className="text-xs text-dim">Press 1–4 to choose a rating, then Enter to save. A transfer check needs a new example.</p>
+                    <p className="text-xs text-dim">
+                      Press 1–4 to choose a rating, then Enter to save. A transfer check needs a new example.
+                      {usedHint && " Hint used — passing schedules a sooner unaided check."}
+                    </p>
                   </div>
                 ) : (
                   <DrillEditor
@@ -654,7 +698,11 @@ export function MicroDrillSurface({
                     mode={mode}
                     modifier={modifier}
                     hint={currentTarget.prompt.hint}
+                    hideHint={blindActive}
                     attempt={attempt}
+                    onHintOpen={() =>
+                      setBatch(prev => (prev.usedHint ? prev : { ...prev, usedHint: true }))
+                    }
                     onModeChange={next => setBatch(prev => ({ ...prev, mode: next }))}
                     onChange={text => setBatch(prev => ({ ...prev, attempt: text }))}
                     onReveal={() => setRevealed(true)}

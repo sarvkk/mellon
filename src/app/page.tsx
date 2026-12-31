@@ -20,11 +20,227 @@ const MnemonicReaderPane = dynamic(
   { ssr: false },
 );
 
+const READER_WIDTH_STORAGE_KEY = "mellon-reader-width:v1";
+const MIN_READER_WIDTH = 280;
+const DEFAULT_READER_WIDTH = 480;
+const MAX_READER_WIDTH = 1100;
+const READER_MIN_TUTOR_WIDTH = 320;
+const READER_COLLAPSE_THRESHOLD = 160;
+const READER_COLLAPSE_IMMEDIATE = 110;
+
+function maxReaderWidthFor(containerWidth: number) {
+  if (containerWidth <= 0) return MAX_READER_WIDTH;
+  return Math.min(
+    MAX_READER_WIDTH,
+    Math.max(
+      MIN_READER_WIDTH,
+      Math.min(containerWidth - READER_MIN_TUTOR_WIDTH, Math.floor(containerWidth * 0.72)),
+    ),
+  );
+}
+
+function clampReaderWidth(width: number, containerWidth: number) {
+  return Math.min(maxReaderWidthFor(containerWidth), Math.max(MIN_READER_WIDTH, Math.round(width)));
+}
+
+function ResizableReaderPane({
+  containerRef,
+  narrow,
+  activeMobilePane,
+  onCollapse,
+  children,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  narrow: boolean;
+  activeMobilePane: "reader" | "tutor";
+  onCollapse: () => void;
+  children: React.ReactNode;
+}) {
+  const onCollapseRef = React.useRef(onCollapse);
+  onCollapseRef.current = onCollapse;
+  const [readerWidth, setReaderWidth] = React.useState(DEFAULT_READER_WIDTH);
+  const [maximumWidth, setMaximumWidth] = React.useState(MAX_READER_WIDTH);
+  const [isResizing, setIsResizing] = React.useState(false);
+  const [willCollapse, setWillCollapse] = React.useState(false);
+  const widthRef = React.useRef(DEFAULT_READER_WIDTH);
+  const dragCleanupRef = React.useRef<(() => void) | null>(null);
+
+  const measureContainer = React.useCallback(
+    () => containerRef.current?.clientWidth || window.innerWidth,
+    [containerRef],
+  );
+
+  React.useEffect(() => {
+    const initialContainer = measureContainer();
+    try {
+      const saved = Number(window.localStorage.getItem(READER_WIDTH_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_READER_WIDTH) {
+        const clamped = clampReaderWidth(saved, initialContainer);
+        widthRef.current = clamped;
+        setReaderWidth(clamped);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const syncBounds = () => {
+      const containerWidth = containerRef.current?.clientWidth ?? 0;
+      if (containerWidth <= 0) return;
+      setMaximumWidth(maxReaderWidthFor(containerWidth));
+      const clamped = clampReaderWidth(widthRef.current, containerWidth);
+      if (clamped !== widthRef.current) {
+        widthRef.current = clamped;
+        setReaderWidth(clamped);
+      }
+    };
+
+    syncBounds();
+    const el = containerRef.current;
+    const observer = typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(syncBounds) : null;
+    if (observer && el) observer.observe(el);
+    window.addEventListener("resize", syncBounds);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", syncBounds);
+      dragCleanupRef.current?.();
+    };
+  }, [containerRef, measureContainer]);
+
+  const persistWidth = (width: number) => {
+    try {
+      window.localStorage.setItem(READER_WIDTH_STORAGE_KEY, String(width));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const resetReaderWidth = () => {
+    const width = clampReaderWidth(DEFAULT_READER_WIDTH, measureContainer());
+    widthRef.current = width;
+    setReaderWidth(width);
+    persistWidth(width);
+  };
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = widthRef.current;
+    let shouldCollapse = false;
+    setIsResizing(true);
+    setWillCollapse(false);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const cleanup = () => {
+      dragCleanupRef.current = null;
+      setIsResizing(false);
+      setWillCollapse(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    const collapseNow = () => {
+      cleanup();
+      widthRef.current = startWidth;
+      setReaderWidth(startWidth);
+      onCollapseRef.current();
+    };
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const rawWidth = startWidth + (moveEvent.clientX - startX);
+      if (rawWidth <= READER_COLLAPSE_IMMEDIATE) {
+        collapseNow();
+        return;
+      }
+      shouldCollapse = rawWidth < READER_COLLAPSE_THRESHOLD;
+      setWillCollapse(shouldCollapse);
+      const next = clampReaderWidth(rawWidth, measureContainer());
+      widthRef.current = next;
+      setReaderWidth(next);
+    };
+
+    const onUp = () => {
+      if (shouldCollapse) {
+        collapseNow();
+        return;
+      }
+      cleanup();
+      persistWidth(widthRef.current);
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const resizeWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Enter" || event.key === "Home") {
+      event.preventDefault();
+      resetReaderWidth();
+      return;
+    }
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const next = clampReaderWidth(
+      widthRef.current + (event.key === "ArrowRight" ? 16 : -16),
+      measureContainer(),
+    );
+    widthRef.current = next;
+    setReaderWidth(next);
+    persistWidth(next);
+  };
+
+  return (
+    <div
+      style={narrow ? undefined : { width: `${readerWidth}px` }}
+      className={cn(
+        "relative h-full shrink-0",
+        narrow
+          ? activeMobilePane === "reader"
+            ? "w-full"
+            : "hidden"
+          : cn(!isResizing && "transition-[width,opacity] duration-150", willCollapse && "opacity-55"),
+      )}
+    >
+      {!narrow && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize mnemonic reader"
+          tabIndex={0}
+          aria-valuenow={readerWidth}
+          aria-valuemin={MIN_READER_WIDTH}
+          aria-valuemax={maximumWidth}
+          onKeyDown={resizeWithKeyboard}
+          title="Drag to resize or pull left to collapse (double-click to reset)"
+          onPointerDown={startResize}
+          onDoubleClick={resetReaderWidth}
+          className={cn(
+            "absolute top-0 -right-[3px] bottom-0 z-20 w-[6px] cursor-col-resize touch-none transition-colors",
+            willCollapse ? "bg-danger/70" : isResizing ? "bg-brand/60" : "hover:bg-brand/35",
+          )}
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
 export default function MellonPage() {
   const ws = useMellonWorkspace();
   const [mobileReaderPane, setMobileReaderPane] = React.useState<"reader" | "tutor">("reader");
+  const splitContainerRef = React.useRef<HTMLDivElement>(null);
   const readerOpen = Boolean(ws.shellContext.readerOpen);
   const activeMobilePane = readerOpen ? mobileReaderPane : "reader";
+  const closeReader = React.useCallback(() => {
+    ws.shellContext.clearReaderStart();
+    setMobileReaderPane("reader");
+    ws.shellContext.setReaderOpen?.(false);
+  }, [ws.shellContext]);
 
   if (ws.loadError) {
     return (
@@ -131,17 +347,13 @@ export default function MellonPage() {
               ))}
             </div>
           )}
-          <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden">
             {readerOpen && (
-              <div
-                className={cn(
-                  "h-full shrink-0 md:w-[44%] md:max-w-[560px]",
-                  ws.narrow
-                    ? activeMobilePane === "reader"
-                      ? "w-full"
-                      : "hidden"
-                    : "w-full",
-                )}
+              <ResizableReaderPane
+                containerRef={splitContainerRef}
+                narrow={ws.narrow}
+                activeMobilePane={activeMobilePane}
+                onCollapse={closeReader}
               >
                 <MnemonicReaderPane
                   key={ws.shellContext.activeProject?.id ?? "all"}
@@ -153,11 +365,7 @@ export default function MellonPage() {
                   projectName={ws.shellContext.activeProject?.name}
                   activeTrackId={ws.shellContext.activeSessionId}
                   turns={ws.shellContext.turns}
-                  onClose={() => {
-                    ws.shellContext.clearReaderStart();
-                    setMobileReaderPane("reader");
-                    ws.shellContext.setReaderOpen?.(false);
-                  }}
+                  onClose={closeReader}
                   onLaunchCheckpoint={(mode, prompt) => {
                     if (ws.shellContext.isStreaming) {
                       toast("A turn is already running on this track.");
@@ -169,7 +377,7 @@ export default function MellonPage() {
                     return true;
                   }}
                 />
-              </div>
+              </ResizableReaderPane>
             )}
             <div
               className={cn(

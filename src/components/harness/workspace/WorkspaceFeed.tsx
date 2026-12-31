@@ -76,6 +76,23 @@ export function WorkspaceFeed({
   }, [turns.length === 0]);
 
   if (!turns.length) {
+    if (ctx.activeTrackLoading) {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-8 sm:px-8" aria-busy="true" aria-live="polite">
+          <div className="mx-auto w-full space-y-6" style={{ maxWidth: "var(--chat-width, 900px)" }}>
+            <div className="space-y-2.5">
+              <div className="h-3 w-24 animate-pulse rounded bg-panel-2 motion-reduce:animate-none" />
+              <div className="h-4 w-2/3 animate-pulse rounded bg-panel-2 motion-reduce:animate-none" />
+            </div>
+            <div className="space-y-2.5">
+              <div className="h-3.5 w-3/4 animate-pulse rounded bg-panel-2 motion-reduce:animate-none" />
+              <div className="h-3.5 w-full animate-pulse rounded bg-panel-2 motion-reduce:animate-none" />
+              <div className="h-3.5 w-5/6 animate-pulse rounded bg-panel-2 motion-reduce:animate-none" />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8">
         <EmptyStudyState ctx={ctx}><PromptBar {...promptBar} /></EmptyStudyState>

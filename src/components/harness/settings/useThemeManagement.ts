@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { CustomTheme } from "./settings-types";
-import { THEME_CHANGE_EVENT, THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
+import { accentForeground, DEFAULT_BORDER_CONTRAST, THEME_CHANGE_EVENT, THEME_PRESETS, themeDetails } from "@/lib/theme-presets";
 
 const STORAGE_KEY = "mellon-theme";
 const LEGACY_STORAGE_KEY = "learnharness-theme";
@@ -168,6 +168,7 @@ export function useThemeManagement() {
     }
   });
   const [createThemeOpen, setCreateThemeOpen] = React.useState(false);
+  const [editingThemeId, setEditingThemeId] = React.useState<string | null>(null);
   const [themeName, setThemeName] = React.useState("");
   const [detailOverrides, setDetailOverrides] = React.useState<Partial<ReturnType<typeof themeDetails>>>({});
   const [themeCanvas, setThemeCanvas] = React.useState("#151513");
@@ -178,7 +179,7 @@ export function useThemeManagement() {
   const details = { ...themeDetails(themeCanvas, themeSurface, themeForeground, themeBrand), ...detailOverrides };
   const setDetail = (key: keyof typeof details, value: string) =>
     setDetailOverrides((prev) => ({ ...prev, [key]: value }));
-  const [contrast, setContrast] = React.useState(() => readNumber(CONTRAST_STORAGE_KEY, 70));
+  const [contrast, setContrast] = React.useState(() => readNumber(CONTRAST_STORAGE_KEY, DEFAULT_BORDER_CONTRAST));
   const [glassOpacity, setGlassOpacity] = React.useState(() => readNumber(GLASS_STORAGE_KEY, 59));
   const [cornerRadius, setCornerRadius] = React.useState<CornerRadiusOption>(() =>
     readEnum(RADIUS_STORAGE_KEY, ["preset", "sharp", "balanced", "rounded"] as const, "rounded"),
@@ -244,9 +245,9 @@ export function useThemeManagement() {
   const resolvedDark = themeMode === "system" ? systemDark : themeMode === "dark";
 
   React.useEffect(() => {
-    applyTheme(themeMode, resolvedDark);
     const root = document.documentElement;
     const customTheme = customThemes.find((theme) => theme.id === themePreset);
+    applyTheme(themeMode, customTheme ? accentForeground(customTheme.canvas) === "#ffffff" : resolvedDark);
     root.dataset.theme = customTheme || THEME_PRESETS.some(t => t.id === themePreset) ? themePreset : "mellon";
     const overrides = {
       "--bg": customTheme?.canvas,
@@ -256,7 +257,7 @@ export function useThemeManagement() {
       "--message-bg": customTheme?.message,
       "--line-base": customTheme?.line,
       "--brand": customTheme?.brand,
-      "--brand-contrast": customTheme?.canvas,
+      "--brand-contrast": customTheme && accentForeground(customTheme.brand),
       "--sidebar": customTheme?.sidebar,
     };
     for (const [key, value] of Object.entries(overrides)) {
@@ -306,19 +307,37 @@ export function useThemeManagement() {
     }
   }, [themeMode, resolvedDark, themePreset, customThemes, contrast, glassOpacity, chatLayout, chatWidth, interfaceSize, monoSize, wordWrap, cornerRadius, density, readingFont, customReadingFont, showMinimap, reduceMotion]);
 
+  const closeThemeEditor = React.useCallback(() => {
+    setCreateThemeOpen(false);
+    setEditingThemeId(null);
+  }, []);
+
+  const populateDraftFromCustom = React.useCallback((theme: CustomTheme, label: string) => {
+    const defaults = themeDetails(theme.canvas, theme.surface, theme.foreground, theme.brand);
+    setThemeName(label);
+    setThemeCanvas(theme.canvas);
+    setThemeSurface(theme.surface);
+    setThemeSidebar(theme.sidebar || theme.surface);
+    setThemeBrand(theme.brand);
+    setThemeForeground(theme.foreground);
+    setDetailOverrides({
+      ...(theme.line && theme.line !== defaults.line && { line: theme.line }),
+      ...(theme.muted && theme.muted !== defaults.muted && { muted: theme.muted }),
+      ...(theme.message && theme.message !== defaults.message && { message: theme.message }),
+    });
+  }, []);
+
   const openThemeCreator = React.useCallback(
     (activePreset: string, presets: typeof THEME_PRESETS) => {
+      if (createThemeOpen) {
+        closeThemeEditor();
+        return;
+      }
+      setEditingThemeId(null);
       const activeCustom = customThemes.find((theme) => theme.id === activePreset);
       const activeBuiltin = presets.find((preset) => preset.id === activePreset);
       if (activeCustom) {
-        setThemeName(`${activeCustom.label} copy`);
-        setThemeCanvas(activeCustom.canvas);
-        setThemeSurface(activeCustom.surface);
-        setThemeSidebar(activeCustom.sidebar || activeCustom.surface);
-        setThemeBrand(activeCustom.brand);
-        setThemeForeground(activeCustom.foreground);
-        const { line, muted, message } = activeCustom;
-        setDetailOverrides({ ...(line && { line }), ...(muted && { muted }), ...(message && { message }) });
+        populateDraftFromCustom(activeCustom, `${activeCustom.label} copy`);
       } else if (activeBuiltin) {
         const palette = resolvedDark ? activeBuiltin.dark : activeBuiltin.light;
         setThemeName("");
@@ -331,15 +350,26 @@ export function useThemeManagement() {
       } else {
         setThemeName("");
       }
-      setCreateThemeOpen((prev) => !prev);
+      setCreateThemeOpen(true);
     },
-    [customThemes, resolvedDark],
+    [closeThemeEditor, createThemeOpen, customThemes, populateDraftFromCustom, resolvedDark],
+  );
+
+  const editCustomTheme = React.useCallback(
+    (id: string) => {
+      const target = customThemes.find((theme) => theme.id === id);
+      if (!target) return;
+      setEditingThemeId(id);
+      populateDraftFromCustom(target, target.label);
+      setCreateThemeOpen(true);
+    },
+    [customThemes, populateDraftFromCustom],
   );
 
   const createTheme = React.useCallback(() => {
     const label = themeName.trim();
     if (!label) return;
-    const id = `custom:${Date.now().toString(36)}`;
+    const id = editingThemeId ?? `custom:${Date.now().toString(36)}`;
     const theme: CustomTheme = {
       id,
       label,
@@ -351,17 +381,26 @@ export function useThemeManagement() {
       ...detailOverrides,
       sidebar: themeSidebar,
     };
-    setCustomThemes((current) => [...current, theme]);
+    setCustomThemes((current) =>
+      editingThemeId && current.some((entry) => entry.id === editingThemeId)
+        ? current.map((entry) => (entry.id === editingThemeId ? theme : entry))
+        : [...current, theme],
+    );
     setThemePreset(id);
+    setEditingThemeId(null);
     setCreateThemeOpen(false);
-  }, [themeName, themeCanvas, themeSurface, themeSidebar, themeBrand, themeForeground, detailOverrides]);
+  }, [editingThemeId, themeName, themeCanvas, themeSurface, themeSidebar, themeBrand, themeForeground, detailOverrides]);
 
   const deleteCustomTheme = React.useCallback(
     (id: string) => {
       setCustomThemes((current) => current.filter((theme) => theme.id !== id));
-      if (themePreset === id) setThemePreset("true-dark");
+      if (themePreset === id) setThemePreset("mellon");
+      if (editingThemeId === id) {
+        setEditingThemeId(null);
+        setCreateThemeOpen(false);
+      }
     },
-    [themePreset],
+    [editingThemeId, themePreset],
   );
 
   const resetReadingDefaults = React.useCallback(() => {
@@ -440,6 +479,9 @@ export function useThemeManagement() {
     setWordWrap,
     resolvedDark,
     openThemeCreator,
+    editingThemeId,
+    editCustomTheme,
+    closeThemeEditor,
     createTheme,
     deleteCustomTheme,
     resetReadingDefaults,

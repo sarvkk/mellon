@@ -801,6 +801,7 @@ export async function gradeConceptInStore(input: {
   projectId?: string;
   note?: string;
   confidence?: 1 | 2 | 3 | 4;
+  usedHint?: boolean;
 }): Promise<{
   graph: KnowledgeGraphData;
   updatedNode: ConceptNode | null;
@@ -826,6 +827,7 @@ export async function gradeConceptInStore(input: {
       nowMs,
       note: input.note,
       confidence: input.confidence,
+      usedHint: input.usedHint,
     });
     if (!graded.updatedNode) {
       return { graded, normalized: null as KnowledgeGraphData | null };

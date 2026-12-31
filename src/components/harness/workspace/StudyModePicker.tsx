@@ -23,9 +23,9 @@ export function StudyModePicker({ learningMode, setLearningMode }: {
     <Popover.Root open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
       <Popover.Trigger
         aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.mode})`}
-        className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-line-strong"
+        className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
       >
-        <ActiveIntentIcon className="size-3.5 shrink-0 text-[var(--mode-accent)] @max-[320px]:hidden" aria-hidden />
+        <ActiveIntentIcon className="size-3.5 shrink-0 text-mode @max-[320px]:hidden" aria-hidden />
         <span className="capitalize @max-[280px]:text-[11px]">{activeIntent.verb}</span>
         <ChevronDown
           className="size-3.5 shrink-0 opacity-75 transition-transform duration-150 group-data-[popup-open]:rotate-180 sm:size-4"
@@ -39,16 +39,16 @@ export function StudyModePicker({ learningMode, setLearningMode }: {
               const Icon = MODE_ICONS[mode];
               const active = mode === learningMode;
               return (
-                <button key={mode} type="button" aria-pressed={active}
+                <button key={mode} data-learning-mode={mode} type="button" aria-pressed={active}
                   onClick={() => { setLearningMode(mode); setModeMenuOpen(false); }}
-                  className={cn("flex w-full items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-line-strong",
-                    active ? "bg-panel-2" : "hover:bg-panel-2/70")}>
-                  <Icon className="size-4 shrink-0" aria-hidden />
+                  className={cn("flex w-full items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand",
+                    active ? "bg-mode-soft" : "hover:bg-panel-2/70")}>
+                  <Icon className="size-4 shrink-0 text-mode" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium first-letter:uppercase">{verb} {object}</span>
                     <span className="block text-xs text-dim">{hint}</span>
                   </span>
-                  {active && <Check className="size-3.5" aria-hidden />}
+                  {active && <Check className="size-3.5 text-mode" aria-hidden />}
                   <code className="text-xs text-dim">/{mode}</code>
                 </button>
               );

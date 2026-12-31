@@ -49,6 +49,7 @@ export function TrackTree({
   showProjectName,
   emptyLabel,
   onSelectSession,
+  onPrefetchSession,
   onStartRename,
   onStartCustomSnooze,
   onArchiveSession,
@@ -67,6 +68,7 @@ export function TrackTree({
   showProjectName: boolean;
   emptyLabel: string;
   onSelectSession: (id: string) => void;
+  onPrefetchSession?: (id: string) => void;
   onStartRename: (session: StudySessionSummary) => void;
   onStartCustomSnooze: (session: StudySessionSummary) => void;
   onArchiveSession: (id: string) => void;
@@ -139,6 +141,12 @@ export function TrackTree({
                   <button
                     type="button"
                     onClick={() => onSelectSession(s.id)}
+                    onMouseEnter={() => {
+                      if (!active) onPrefetchSession?.(s.id);
+                    }}
+                    onFocus={() => {
+                      if (!active) onPrefetchSession?.(s.id);
+                    }}
                     title={s.title}
                     aria-current={active ? "page" : undefined}
                     onDoubleClick={() => onStartRename(s)}
@@ -147,13 +155,13 @@ export function TrackTree({
                       "group-hover:pr-14 group-focus-within:pr-14 [@media(hover:none)]:pr-14",
                       snoozeOpen && "pr-14",
                       "text-ink",
-                      active ? "bg-ink/[0.08]" : "hover:bg-ink/[0.045]",
-                      highlightedIndex === virtualRow.index && "bg-ink/[0.13]",
+                      active ? "bg-sidebar-accent" : "hover:bg-sidebar-hover",
+                      highlightedIndex === virtualRow.index && "ring-1 ring-inset ring-brand",
                     )}
                   >
                     <span className="flex w-full items-center gap-1.5 text-[13px] leading-snug">
                       {s.pinned && <span aria-hidden="true" className="size-3.5 shrink-0" />}
-                      <span className="min-w-0 flex-1 truncate">{displayTitle}</span>
+                      <span className={cn("min-w-0 flex-1 truncate", active && "font-medium")}>{displayTitle}</span>
                       {isFork && (
                         <Tooltip>
                           <TooltipTrigger

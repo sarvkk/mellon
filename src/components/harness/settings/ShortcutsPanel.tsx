@@ -88,7 +88,7 @@ export default function ShortcutsPanel({ ctx }: { ctx: SettingsPanelContext }) {
                                       ? "border-brand bg-brand-soft text-ink"
                                       : effective
                                         ? "border-line bg-panel text-ink hover:border-line-strong"
-                                        : "border-line bg-panel text-dim/70 hover:border-line-strong",
+                                        : "border-line bg-panel text-dim hover:border-line-strong",
                                   )}
                                 >
                                   {isRecording ? "Press keys…" : formatCombo(effective)}

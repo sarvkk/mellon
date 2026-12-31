@@ -2,6 +2,13 @@ import {trackTitle} from "@/lib/track-context";
 import * as React from "react";
 import {toast} from "sonner";
 import {compileLearnerSystemPrompt} from "@/lib/learner-profile";
+import {
+  applyEconomyPromptHint,
+  consumeEconomyBypassOnce,
+  readLabsSettings,
+  resolveEconomyEffort,
+  resolveEconomySpeed,
+} from "@/lib/labs";
 import {isHttpAgentId} from "@/lib/llm/providers";
 import {markAnswerReceived} from "@/lib/perf-metrics";
 import {
@@ -145,13 +152,20 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
         selectedModels[agentForTurn] ||
         modelConfigFor(agentSessions[agentForTurn])?.currentValue ||
         DEFAULT_MODELS_BY_AGENT[agentForTurn][0]?.value;
+      const economyMode = readLabsSettings().economyMode && !consumeEconomyBypassOnce();
+      const effortConfig = effortConfigFor(agentSessions[agentForTurn]);
       const effortForTurn = ACP_AGENTS[agentForTurn].capabilities.supportsEffort
-        ? selectedEfforts[agentForTurn] || effortConfigFor(agentSessions[agentForTurn])?.currentValue
+        ? economyMode
+          ? resolveEconomyEffort(effortConfig?.options)
+          : selectedEfforts[agentForTurn] || effortConfig?.currentValue
         : undefined;
-      const speedForTurn = resolveSpeedForSession(
+      const resolvedSpeed = resolveSpeedForSession(
         agentSessions[agentForTurn],
         selectedSpeeds[agentForTurn],
-      ).value;
+      );
+      const speedForTurn = economyMode
+        ? resolveEconomySpeed(resolvedSpeed.options, resolvedSpeed.value)
+        : resolvedSpeed.value;
       const startedAt = performance.now();
 
       const derivedTitle = origin?.createNewTrackTitle?.trim() || trackTitle(trimmedPrompt);
@@ -252,7 +266,10 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
             attachments,
             cwd: cwdForTurn,
             projectId,
-            learnerPrompt: compileLearnerSystemPrompt(learnerProfile),
+            learnerPrompt: applyEconomyPromptHint(
+              compileLearnerSystemPrompt(learnerProfile),
+              economyMode,
+            ),
             providerConfig: isHttpAgentId(agentForTurn) ? httpProviders[agentForTurn] : undefined,
             history: isHttpAgentId(agentForTurn) && !explicitHandoff
               ? httpStudyHistory(priorTurns)

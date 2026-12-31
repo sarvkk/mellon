@@ -365,6 +365,24 @@ test("keyboard sidebar resize and command palette", async ({ page }) => {
   await expect(divider).toHaveAttribute("aria-valuenow", String(width + 16));
   await divider.press("Enter");
   await expect(divider).toHaveAttribute("aria-valuenow", String(width));
+  await page.getByRole("button", { name: "Toggle split-pane mnemonic reader" }).click();
+  const readerDivider = page.getByRole("separator", { name: "Resize mnemonic reader" });
+  await expect(readerDivider).toBeVisible();
+  const readerWidth = Number(await readerDivider.getAttribute("aria-valuenow"));
+  await readerDivider.press("ArrowRight");
+  await expect(readerDivider).toHaveAttribute("aria-valuenow", String(readerWidth + 16));
+  await page.reload();
+  await expectComposer(page);
+  await page.getByRole("button", { name: "Toggle split-pane mnemonic reader" }).click();
+  await expect(page.getByRole("separator", { name: "Resize mnemonic reader" })).toHaveAttribute(
+    "aria-valuenow",
+    String(readerWidth + 16),
+  );
+  await page.getByRole("separator", { name: "Resize mnemonic reader" }).press("Enter");
+  await expect(page.getByRole("separator", { name: "Resize mnemonic reader" })).toHaveAttribute(
+    "aria-valuenow",
+    String(readerWidth),
+  );
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("combobox")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -376,6 +394,11 @@ test("replay adapters preserve a track across Claude Code and Codex handoffs", a
   await expectComposer(page);
   await sendPrompt(page, "Explain lexical scope");
   await expect(page.getByText("Replay Agent Response")).toBeVisible();
+  const detailsButton = page.getByRole("button", { name: "Turn details" }).first();
+  await expect(detailsButton).toBeVisible();
+  await detailsButton.click();
+  await expect(page.getByText("Sent", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   for (const [index, agent] of ["Claude Code", "Codex"].entries()) {
     await page.keyboard.press("Control+k");
     await page.getByText("Hand off track to another agent…").click();

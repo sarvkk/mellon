@@ -509,7 +509,7 @@ export function StudyPacksDialog({
                                 </p>
                               )}
                               {c.prompt && (
-                                <p className="mt-1 text-[11px] italic leading-snug text-dim/85">
+                                <p className="mt-1 text-[11px] italic leading-snug text-dim">
                                   Recall: {c.prompt}
                                 </p>
                               )}

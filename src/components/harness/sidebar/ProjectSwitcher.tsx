@@ -30,7 +30,7 @@ export function ProjectSwitcher({
           <button
             type="button"
             onClick={onOpenAddProject}
-            className="rounded p-0.5 text-dim transition-colors hover:bg-panel-2 hover:text-ink"
+            className="rounded p-0.5 text-dim transition-colors hover:bg-sidebar-hover hover:text-ink"
             aria-label="Add project"
             title="Link a local folder (loads AGENTS.md, CLAUDE.md, and .agents/skills)"
           >
@@ -52,7 +52,7 @@ export function ProjectSwitcher({
                   "relative flex w-full items-center gap-2 rounded-md py-2 pr-7 pl-2.5 text-left text-[13px] transition-colors",
                   isActive
                     ? "bg-sidebar-accent font-medium text-ink"
-                    : "text-dim hover:bg-panel-2/60 hover:text-ink",
+                    : "text-dim hover:bg-sidebar-hover hover:text-ink",
                 )}
               >
                 {isActive && (
@@ -66,7 +66,7 @@ export function ProjectSwitcher({
                 />
                 <span className="min-w-0 flex-1 truncate">{proj.name}</span>
                 {trackCount > 0 && (
-                  <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-dim/80 group-hover:opacity-0">
+                  <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-dim group-hover:opacity-0">
                     {trackCount}
                   </span>
                 )}

@@ -271,6 +271,8 @@ export interface HarnessTurn {
   firstTextMs?: number;
   isStreaming: boolean;
   incomplete?: boolean;
+  /** Terminal error message if this turn failed. */
+  error?: string;
   roadmapOverride?: import("../roadmap").Roadmap;
   /** Last durable terminal event represented in this snapshot. */
   streamEndSeq?: number;

@@ -12,12 +12,13 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return parsed.response;
 
   try {
-    const { conceptId, rating, note, confidence, projectId } = parsed.data;
+    const { conceptId, rating, note, confidence, projectId, usedHint } = parsed.data;
     const result = await gradeConceptInStore({
       conceptId, projectId,
       rating: rating as FsrsRating,
       note,
       confidence: confidence as 1 | 2 | 3 | 4 | undefined,
+      usedHint,
     });
     if (!result.updatedNode) {
       return NextResponse.json({ error: `Concept "${conceptId}" not found.` }, { status: 404 });

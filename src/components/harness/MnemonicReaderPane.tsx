@@ -4,17 +4,20 @@ import { navigateTabs } from "@/lib/tab-navigation";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import {
+  BookLock,
   BookOpenText,
   Brain,
   CheckCircle2,
   Circle,
   Code2,
+  Eye,
   FileText,
   Flame,
   Globe,
   MessagesSquare,
   X,
 } from "lucide-react";
+import { readLabsSettings, subscribeLabsSettings } from "@/lib/labs";
 import { toast } from "sonner";
 import { z } from "zod";
 import { getCachedPreference, setPreference } from "@/lib/preferences-sync";
@@ -168,6 +171,17 @@ export function MnemonicReaderPane({
     baselineTurnCount: number;
     prompt: string;
   } | null>(null);
+  const [closedBookReader, setClosedBookReader] = React.useState(false);
+  const [peekedSectionId, setPeekedSectionId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setClosedBookReader(readLabsSettings().closedBookReader);
+    return subscribeLabsSettings((next) => setClosedBookReader(next.closedBookReader));
+  }, []);
+
+  React.useEffect(() => {
+    setPeekedSectionId(null);
+  }, [pendingCheckpoint?.docId, pendingCheckpoint?.sectionId]);
 
   React.useEffect(() => {
     setVerifiedMap(loadVerifiedMap());
@@ -714,7 +728,29 @@ export function MnemonicReaderPane({
                   )}
                 </div>
 
-                {section.isCode ? (
+                {closedBookReader &&
+                pendingCheckpoint?.docId === doc.id &&
+                pendingCheckpoint.sectionId === section.id &&
+                peekedSectionId !== section.id ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-brand/40 bg-brand-soft/25 px-3 py-3 text-[12px]">
+                    <span className="inline-flex items-center gap-2 text-ink">
+                      <BookLock className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+                      <span>
+                        Section concealed during checkpoint{" "}
+                        <span className="text-dim">(Closed-book Reader)</span>
+                      </span>
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setPeekedSectionId(section.id)}
+                    >
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      Peek at section
+                    </Button>
+                  </div>
+                ) : section.isCode ? (
                   <pre className="mt-2 max-h-[260px] overflow-auto rounded-lg border border-line bg-panel p-2.5 font-mono text-[11px] leading-relaxed text-ink">
                     <code>{section.content}</code>
                   </pre>

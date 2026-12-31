@@ -341,6 +341,10 @@ export function useMellonWorkspace() {
       ui.setSettingsSection("system");
       ui.setSettingsOpen(true);
     },
+    onOpenLabs: () => {
+      ui.setSettingsSection("labs");
+      ui.setSettingsOpen(true);
+    },
     weeklyOpen, setWeeklyOpen, activeTrackBusy: derived.isStreaming,
     weeklyGraph: derived.scoped, weeklyTracks: contexts, openTrack,
     recipient,
@@ -353,6 +357,7 @@ export function useMellonWorkspace() {
     pendingPermissions: rs.pendingPermissions,
     activeEffort: derived.activeEffort,
     activeEfforts: derived.activeEfforts,
+    learningMode: ui.learningMode,
     activeModel: derived.activeModel,
     activeModels: derived.activeModels,
     activeProject: workspace.activeProject,
@@ -471,6 +476,7 @@ export function useMellonWorkspace() {
     rememberReader: resume.rememberReader,
     clearReaderStart: () => resume.setReaderStart(undefined),
     turnsByTrack: rs.turnsByTrack,
+    activeTrackLoading: Boolean(rs.activeSessionId && rs.loadingTrackIds[rs.activeSessionId]),
     activeSessionId: rs.activeSessionId,
     activeModel: derived.activeModel,
     projects: workspace.projects,
@@ -580,6 +586,9 @@ export function useMellonWorkspace() {
     onSelectSession: (id) => {
       actions.handleSelectSession(id);
       closeMobileSidebar();
+    },
+    onPrefetchSession: (id) => {
+      void runtime.ensureTrackLoaded(id);
     },
     onNewSession: () => {
       actions.openNewDraft();

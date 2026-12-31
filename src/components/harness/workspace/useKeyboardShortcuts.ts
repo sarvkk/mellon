@@ -100,6 +100,10 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
 
     const toggleQuickTheme = () => {
       const root = document.documentElement;
+      if (root.dataset.theme?.startsWith("custom:")) {
+        toast("Custom themes use fixed colors. Choose a preset in Appearance to switch modes.");
+        return;
+      }
       const nextDark = !root.classList.contains("dark");
       const nextMode = nextDark ? "dark" : "light";
       root.classList.toggle("dark", nextDark);

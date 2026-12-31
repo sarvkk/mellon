@@ -155,7 +155,7 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
   }, [ui, trackActions, performCheckpointRevert]);
 
   const handleHandoffConfirm = React.useCallback(
-    (toAgentId: AcpAgentId, note: string) => {
+    (toAgentId: AcpAgentId, promptOrNote: string) => {
       if (!rs.activeSessionId) {
         ui.setHandoffOpen(false);
         return;
@@ -166,14 +166,17 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
       const concepts = workspace.knowledgeGraph.nodes.filter((node) =>
         node.trackIds.includes(trackId),
       );
-      const prompt = buildHandoffPrompt({
-        fromAgentId: sourceAgent,
-        toAgentId,
-        learningMode: ui.learningMode,
-        turns: trackTurns,
-        concepts,
-        note,
-      });
+      const trimmed = promptOrNote.trim();
+      const prompt = trimmed.startsWith("[Mellon track handoff:")
+        ? trimmed
+        : buildHandoffPrompt({
+            fromAgentId: sourceAgent,
+            toAgentId,
+            learningMode: ui.learningMode,
+            turns: trackTurns,
+            concepts,
+            note: trimmed,
+          });
       rs.setSessions((prev) =>
         prev.map((session) =>
           session.id === trackId

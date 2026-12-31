@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  loadTrackTurnsForClient,
   loadWorkspaceForClient,
   patchWorkspaceForClient,
   saveWorkspaceForClient,
@@ -18,9 +19,16 @@ export const dynamic = "force-dynamic";
 
 const MAX_WORKSPACE_BYTES = 25 * 1024 * 1024;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const result = await loadWorkspaceForClient();
+    const trackId = req.nextUrl.searchParams.get("trackId")?.trim();
+    if (trackId) {
+      const result = await loadTrackTurnsForClient(trackId);
+      return NextResponse.json(result);
+    }
+    const mode = req.nextUrl.searchParams.get("mode");
+    const lazyTurns = mode === "light";
+    const result = await loadWorkspaceForClient(lazyTurns ? { lazyTurns: true } : undefined);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof UnsupportedDbSchemaError || err instanceof WorkspaceConflictError) {

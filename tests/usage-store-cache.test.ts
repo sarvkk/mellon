@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { clearLocalUsageCache, collectLocalUsage } from "@/lib/acp/usage-store";
+import { clearLocalUsageCache, collectLocalUsage, readCodexQuota } from "@/lib/acp/usage-store";
 import { nativeSqlite } from "@/lib/sqlite-files";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -555,6 +555,31 @@ test("rotating OPENROUTER_API_KEY misses cached quota and refresh=1 clears openC
     );
   } finally {
     globalThis.fetch = origFetch;
+    fx.cleanup();
+  }
+});
+
+test("composer quota reads remaining percentages and absolute reset times from Codex", async () => {
+  const fx = setupFixture();
+  try {
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    fs.writeFileSync(path.join(fx.codexSessions, "quota.jsonl"), JSON.stringify({
+      timestamp: new Date().toISOString(),
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        rate_limits: {
+          primary: { used_percent: 95, window_minutes: 300, resets_at: reset },
+          secondary: { used_percent: 30, resets_at: reset + 86400 },
+        },
+      },
+    }));
+    const quota = await readCodexQuota();
+    assert.deepEqual(quota?.bars.map(bar => [bar.leftPct, bar.resetsAtMs]), [
+      [5, reset * 1000],
+      [70, (reset + 86400) * 1000],
+    ]);
+  } finally {
     fx.cleanup();
   }
 });

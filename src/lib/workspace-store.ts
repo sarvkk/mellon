@@ -37,6 +37,10 @@ export interface WorkspaceTurn {
 export interface WorkspaceSnapshot {
   sessions: WorkspaceSession[];
   turnsByTrack: Record<string, WorkspaceTurn[]>;
+  /** Lightweight turn counts per track (populated in lazy-turns mode). */
+  turnCountsByTrack?: Record<string, number>;
+  /** Track IDs whose turns are present in `turnsByTrack` (populated in lazy-turns mode). */
+  loadedTrackIds?: string[];
   drafts: unknown[];
   draftsByTrack: Record<string, string>;
   composerDraft: string;
@@ -103,29 +107,39 @@ export function parseWorkspaceSession(raw: unknown): WorkspaceSession | null {
   return session as WorkspaceSession;
 }
 
-export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
+export function readTrackTurns(db: LocalDb, trackId: string): WorkspaceTurn[] {
+  const turnRows = db.all<{ data: string }>(
+    "SELECT data FROM turns WHERE track_id = ? ORDER BY seq ASC",
+    [trackId],
+  );
+  const turns: WorkspaceTurn[] = [];
+  for (const row of turnRows) {
+    const turn = parseJsonRecord(row.data);
+    if (turn && typeof turn.id === "string" && turn.id) {
+      turn.rawWireEvents = [];
+      turns.push(turn as WorkspaceTurn);
+    }
+  }
+  return turns;
+}
+
+export function readWorkspace(
+  db: LocalDb,
+  options?: { lazyTurns?: boolean },
+): WorkspaceSnapshot {
+  const lazyTurns = options?.lazyTurns === true;
   const snapshot = emptyWorkspaceSnapshot();
   const trackRows = db.all<{ data: string }>("SELECT data FROM tracks ORDER BY sort_order ASC, id ASC");
   for (const row of trackRows) {
     const session = parseWorkspaceSession(row.data);
     if (session) {
       snapshot.sessions.push(session);
-      if (!snapshot.turnsByTrack[session.id]) snapshot.turnsByTrack[session.id] = [];
+      if (!lazyTurns && !snapshot.turnsByTrack[session.id]) {
+        snapshot.turnsByTrack[session.id] = [];
+      }
     }
   }
   const trackIds = new Set(snapshot.sessions.map((s) => s.id));
-
-  const turnRows = db.all<{ track_id: string; data: string }>(
-    "SELECT track_id, data FROM turns ORDER BY track_id ASC, seq ASC",
-  );
-  for (const row of turnRows) {
-    if (!trackIds.has(row.track_id)) continue;
-    const turn = parseJsonRecord(row.data);
-    if (turn && typeof turn.id === "string" && turn.id) {
-      turn.rawWireEvents = [];
-      (snapshot.turnsByTrack[row.track_id] ??= []).push(turn as WorkspaceTurn);
-    }
-  }
 
   const draftRows = db.all<{ track_id: string; text: string }>("SELECT track_id, text FROM drafts");
   for (const row of draftRows) {
@@ -175,6 +189,44 @@ export function readWorkspace(db: LocalDb): WorkspaceSnapshot {
     }
   }
 
+  if (lazyTurns) {
+    const turnCountsByTrack: Record<string, number> = {};
+    for (const session of snapshot.sessions) {
+      turnCountsByTrack[session.id] = 0;
+    }
+    const countRows = db.all<{ track_id: string; cnt: number }>(
+      "SELECT track_id, COUNT(*) AS cnt FROM turns GROUP BY track_id",
+    );
+    for (const row of countRows) {
+      if (trackIds.has(row.track_id)) {
+        turnCountsByTrack[row.track_id] = Number(row.cnt) || 0;
+      }
+    }
+    snapshot.turnCountsByTrack = turnCountsByTrack;
+    const activeId =
+      snapshot.activeSessionId && trackIds.has(snapshot.activeSessionId)
+        ? snapshot.activeSessionId
+        : "";
+    if (activeId) {
+      snapshot.turnsByTrack[activeId] = readTrackTurns(db, activeId);
+      snapshot.loadedTrackIds = [activeId];
+    } else {
+      snapshot.loadedTrackIds = [];
+    }
+  } else {
+    const turnRows = db.all<{ track_id: string; data: string }>(
+      "SELECT track_id, data FROM turns ORDER BY track_id ASC, seq ASC",
+    );
+    for (const row of turnRows) {
+      if (!trackIds.has(row.track_id)) continue;
+      const turn = parseJsonRecord(row.data);
+      if (turn && typeof turn.id === "string" && turn.id) {
+        turn.rawWireEvents = [];
+        (snapshot.turnsByTrack[row.track_id] ??= []).push(turn as WorkspaceTurn);
+      }
+    }
+  }
+
   return snapshot;
 }
 
@@ -182,6 +234,7 @@ export function workspaceHasData(snapshot: WorkspaceSnapshot): boolean {
   return (
     snapshot.sessions.length > 0 ||
     Object.values(snapshot.turnsByTrack).some((list) => list.length > 0) ||
+    Object.values(snapshot.turnCountsByTrack ?? {}).some((count) => count > 0) ||
     Object.keys(snapshot.draftsByTrack).length > 0 ||
     snapshot.drafts.length > 0 ||
     snapshot.composerDraft.length > 0
@@ -311,7 +364,15 @@ export function writeWorkspace(db: LocalDb, input: Partial<WorkspaceSnapshot>): 
           existingTracks.set(session.id, { ...existing, sort_order: index });
         }
 
-        const turns = Array.isArray(turnsByTrack[session.id]) ? turnsByTrack[session.id] : [];
+        // Preserve existing turns in SQLite when a track is omitted from `turnsByTrack`
+        // (e.g. an inactive track that has not been lazily hydrated on the client yet).
+        if (
+          !Object.prototype.hasOwnProperty.call(turnsByTrack, session.id) ||
+          !Array.isArray(turnsByTrack[session.id])
+        ) {
+          return;
+        }
+        const turns = turnsByTrack[session.id];
         let priorTurns = existingTurnsByTrack.get(session.id);
         if (!priorTurns) {
           priorTurns = new Map();

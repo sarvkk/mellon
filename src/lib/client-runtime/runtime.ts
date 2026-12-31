@@ -1,7 +1,8 @@
-import type {
-  AcpAgentId,
-  AcpSessionInfo,
-  HarnessTurn,
+import {
+  normalizeAcpAgentId,
+  type AcpAgentId,
+  type AcpSessionInfo,
+  type HarnessTurn,
 } from "@/lib/acp/protocol";
 import type { StreamRequest, WorkspaceSnapshotPayload } from "@/lib/wire";
 import { hydratePreferencesFromWorkspace } from "@/lib/preferences-sync";
@@ -32,6 +33,8 @@ function resolveUpdater<T>(prev: T, value: Updater<T>): T {
 const INITIAL_STATE: RuntimeState = {
   sessions: [],
   turnsByTrack: {},
+  turnCountsByTrack: {},
+  loadingTrackIds: {},
   drafts: [],
   draftsByTrack: {},
   activeSessionId: "",
@@ -125,6 +128,9 @@ export class ClientRuntime {
   private lastSavedWorkspaceSig: string | null = null;
   private hydrateStarted = false;
   private disposed = false;
+  private lazyHydrationEnabled = false;
+  private loadedTrackIds = new Set<string>();
+  private readonly inflightTrackLoads = new Map<string, Promise<HarnessTurn[]>>();
   private readonly activeTurns = new Map<string, ActiveTurnEntry>();
 
   constructor(transport: ClientTransport) {
@@ -171,6 +177,29 @@ export class ClientRuntime {
     const contentChanged =
       next.sessions !== this.state.sessions ||
       next.turnsByTrack !== this.state.turnsByTrack;
+    if (next.turnsByTrack !== this.state.turnsByTrack && options?.persist !== false) {
+      let countsChanged = false;
+      const nextCounts = { ...next.turnCountsByTrack };
+      for (const [trackId, list] of Object.entries(next.turnsByTrack)) {
+        this.loadedTrackIds.add(trackId);
+        if (nextCounts[trackId] !== list.length) {
+          nextCounts[trackId] = list.length;
+          countsChanged = true;
+        }
+      }
+      for (const trackId of Object.keys(this.state.turnsByTrack)) {
+        if (!(trackId in next.turnsByTrack)) {
+          this.loadedTrackIds.delete(trackId);
+          if (trackId in nextCounts) {
+            delete nextCounts[trackId];
+            countsChanged = true;
+          }
+        }
+      }
+      if (countsChanged) {
+        next.turnCountsByTrack = nextCounts;
+      }
+    }
     this.state = next;
     if (contentChanged && options?.persist !== false) {
       this.contentGen += 1;
@@ -189,6 +218,8 @@ export class ClientRuntime {
     const persist =
       key !== "pendingPermissions" &&
       key !== "serverHydrated" &&
+      key !== "turnCountsByTrack" &&
+      key !== "loadingTrackIds" &&
       key !== "drafts" &&
       key !== "draftsByTrack";
     this.setState({ [key]: next } as Partial<RuntimeState>, { persist });
@@ -201,8 +232,13 @@ export class ClientRuntime {
   setDrafts = (value: Updater<RuntimeState["drafts"]>): void => this.setField("drafts", value);
   setDraftsByTrack = (value: Updater<RuntimeState["draftsByTrack"]>): void =>
     this.setField("draftsByTrack", value);
-  setActiveSessionId = (value: Updater<RuntimeState["activeSessionId"]>): void =>
+  setActiveSessionId = (value: Updater<RuntimeState["activeSessionId"]>): void => {
     this.setField("activeSessionId", value);
+    const nextId = this.state.activeSessionId;
+    if (nextId && this.state.serverHydrated && !this.isTrackLoaded(nextId)) {
+      void this.ensureTrackLoaded(nextId);
+    }
+  };
   setSelectedModels = (value: Updater<RuntimeState["selectedModels"]>): void =>
     this.setField("selectedModels", value);
   setSelectedEfforts = (value: Updater<RuntimeState["selectedEfforts"]>): void =>
@@ -216,12 +252,96 @@ export class ClientRuntime {
     trackId: string,
     updater: (prev: HarnessTurn[]) => HarnessTurn[],
   ): void {
+    this.loadedTrackIds.add(trackId);
     this.setTurnsByTrack((prev) => {
       const prevList = prev[trackId] ?? [];
       const nextList = updater(prevList);
       if (nextList === prevList) return prev;
       return { ...prev, [trackId]: nextList };
     });
+  }
+
+  isTrackLoaded(trackId: string): boolean {
+    if (!trackId) return true;
+    if (!this.lazyHydrationEnabled) return true;
+    return (
+      this.loadedTrackIds.has(trackId) ||
+      Object.prototype.hasOwnProperty.call(this.state.turnsByTrack, trackId)
+    );
+  }
+
+  ensureTrackLoaded(trackId: string): Promise<HarnessTurn[]> {
+    if (!trackId || this.isTrackLoaded(trackId) || !this.transport.loadTrackTurns) {
+      return Promise.resolve(this.state.turnsByTrack[trackId] ?? []);
+    }
+    const inflight = this.inflightTrackLoads.get(trackId);
+    if (inflight) return inflight;
+
+    const loadTrackTurns = this.transport.loadTrackTurns.bind(this.transport);
+    this.setState(
+      (prev) =>
+        prev.loadingTrackIds[trackId]
+          ? {}
+          : { loadingTrackIds: { ...prev.loadingTrackIds, [trackId]: true } },
+      { persist: false },
+    );
+
+    const promise = loadTrackTurns(trackId)
+      .then((rawTurns) => {
+        if (this.disposed) return [];
+        const normalized: HarnessTurn[] = (Array.isArray(rawTurns) ? rawTurns : []).map((t) => ({
+          ...t,
+          agentId: normalizeAcpAgentId(t?.agentId),
+        }));
+        const existingLocal = this.state.turnsByTrack[trackId] ?? [];
+        const fetchedIds = new Set(normalized.map((t) => t.id));
+        const merged = [
+          ...normalized,
+          ...existingLocal.filter((t) => !fetchedIds.has(t.id)),
+        ];
+        this.loadedTrackIds.add(trackId);
+        this.setState(
+          (prev) => {
+            const nextLoading = { ...prev.loadingTrackIds };
+            delete nextLoading[trackId];
+            return {
+              turnsByTrack: { ...prev.turnsByTrack, [trackId]: merged },
+              turnCountsByTrack: { ...prev.turnCountsByTrack, [trackId]: merged.length },
+              loadingTrackIds: nextLoading,
+            };
+          },
+          { persist: false },
+        );
+        if (this.contentGen === this.savedContentGen && this.lastSavedWorkspaceSig !== null) {
+          const payload = this.buildPersistencePayload();
+          this.lastSavedWorkspaceSig = workspaceSignature(payload.sessions, payload.turnsByTrack);
+        }
+        return merged;
+      })
+      .catch((err: unknown) => {
+        if (!this.disposed) {
+          this.setState(
+            (prev) => {
+              if (!(trackId in prev.loadingTrackIds)) return {};
+              const nextLoading = { ...prev.loadingTrackIds };
+              delete nextLoading[trackId];
+              return { loadingTrackIds: nextLoading };
+            },
+            { persist: false },
+          );
+          const message = err instanceof Error ? err.message : "Could not load track history.";
+          this.hooks.onToast?.(message, "error");
+        }
+        return this.state.turnsByTrack[trackId] ?? [];
+      })
+      .finally(() => {
+        if (this.inflightTrackLoads.get(trackId) === promise) {
+          this.inflightTrackLoads.delete(trackId);
+        }
+      });
+
+    this.inflightTrackLoads.set(trackId, promise);
+    return promise;
   }
 
   private isAnyStreaming(): boolean {
@@ -240,6 +360,7 @@ export class ClientRuntime {
     if (options?.metadataOnly) return metadata;
     const trimmedTurns: Record<string, HarnessTurn[]> = {};
     for (const [trackId, list] of Object.entries(this.state.turnsByTrack)) {
+      if (this.lazyHydrationEnabled && !this.loadedTrackIds.has(trackId)) continue;
       trimmedTurns[trackId] = list.map(trimTurnForPersistence);
     }
     return {
@@ -318,7 +439,15 @@ export class ClientRuntime {
           }
         } else {
           const serverRev = server.revision ?? null;
-          const serverWorkspaceSig = workspaceSignature(server.sessions, server.turnsByTrack);
+          const serverTurnsForSig =
+            this.lazyHydrationEnabled && server.turnsByTrack
+              ? Object.fromEntries(
+                  Object.entries(server.turnsByTrack).filter(([trackId]) =>
+                    this.loadedTrackIds.has(trackId),
+                  ),
+                )
+              : server.turnsByTrack;
+          const serverWorkspaceSig = workspaceSignature(server.sessions, serverTurnsForSig);
           if (serverRev !== this.workspaceRevision) {
             if (serverWorkspaceSig === this.lastSavedWorkspaceSig &&
                 metadataSignature(server) === this.lastSavedMetadataSig) {
@@ -446,7 +575,9 @@ export class ClientRuntime {
     if (this.hydrateStarted) return;
     this.hydrateStarted = true;
     try {
-      const loaded = await this.transport.loadWorkspace();
+      const loaded = await this.transport.loadWorkspace(
+        this.transport.loadTrackTurns ? { lazyTurns: true } : undefined,
+      );
       const server = loaded?.workspace ?? {};
       hydratePreferencesFromWorkspace(server.preferences);
       this.workspaceRevision = server.revision ?? null;
@@ -484,7 +615,29 @@ export class ClientRuntime {
       }
       if (loaded || migrate) {
         const { composerDraft, ...state } = normalizeWorkspaceSnapshot(snapshot);
-        this.setState(state, { persist: false });
+        const serverHasLazyMarker = !migrate && Array.isArray(server.loadedTrackIds);
+        this.lazyHydrationEnabled = serverHasLazyMarker;
+        if (serverHasLazyMarker) {
+          this.loadedTrackIds = new Set([
+            ...(server.loadedTrackIds ?? []),
+            ...Object.keys(state.turnsByTrack),
+          ]);
+        } else {
+          this.loadedTrackIds = new Set([
+            ...state.sessions.map((s) => s.id),
+            ...Object.keys(state.turnsByTrack),
+          ]);
+        }
+        const turnCountsByTrack: Record<string, number> = {
+          ...server.turnCountsByTrack,
+        };
+        for (const [trackId, list] of Object.entries(state.turnsByTrack)) {
+          turnCountsByTrack[trackId] = list.length;
+        }
+        this.setState(
+          { ...state, turnCountsByTrack, loadingTrackIds: {} },
+          { persist: false },
+        );
         if (migrate) {
           // Ensure a failed migration save keeps content and drafts dirty so a
           // later retry or metadata-only mutation cannot stamp revision and drop
@@ -515,6 +668,9 @@ export class ClientRuntime {
     }
     this.hooks.onLoadError?.(null);
     this.setState({ serverHydrated: true }, { persist: false });
+    if (this.state.activeSessionId && !this.isTrackLoaded(this.state.activeSessionId)) {
+      void this.ensureTrackLoaded(this.state.activeSessionId);
+    }
     await this.syncTurns();
   }
 
@@ -558,6 +714,10 @@ export class ClientRuntime {
 
   private async replayTrack(summaries: TurnSummary[], byId: Map<string, HarnessTurn>): Promise<void> {
     for (const summary of summaries) {
+      if (!this.isTrackLoaded(summary.trackId)) {
+        const loadedTurns = await this.ensureTrackLoaded(summary.trackId);
+        for (const turn of loadedTurns) byId.set(turn.id, turn);
+      }
       const localTurn = byId.get(summary.turnId);
       const shouldResume =
         summary.status === "running" || !localTurn || localTurn.isStreaming === true ||
@@ -916,6 +1076,7 @@ export class ClientRuntime {
                 ...t,
                 isStreaming: false,
                 incomplete: true,
+                error: message,
                 answerMarkdown: t.answerMarkdown || `Error: ${message}`,
               }
             : t,

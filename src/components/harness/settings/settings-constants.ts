@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Cpu, Keyboard, Monitor, Palette, RefreshCw, User, Wrench } from "lucide-react";
+import { Cpu, FlaskConical, Keyboard, Monitor, Palette, RefreshCw, User, Wrench } from "lucide-react";
 import type { SettingsSection } from "./settings-types";
 export function probeErrorNeedsAuth(error?: string) {
   return Boolean(error) && /auth|login|sign/i.test(error ?? "");
@@ -47,6 +47,12 @@ export const NAV_ITEMS: Array<{
     label: "Shortcuts",
     description: "Rebind built-in keybinds or add custom shortcuts for prompts, modes, and runtimes.",
     icon: Keyboard,
+  },
+  {
+    id: "labs",
+    label: "Labs",
+    description: "Opt-in experimental features and early prototypes you can toggle anytime.",
+    icon: FlaskConical,
   },
   {
     id: "system",

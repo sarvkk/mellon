@@ -33,6 +33,11 @@ const MathMarkdownBlock = dynamic(() => import("./MathMarkdownBlock"), {
   loading: () => null,
 });
 
+const MathCodeMarkdownBlock = dynamic(() => import("./MathCodeMarkdownBlock"), {
+  ssr: false,
+  loading: () => null,
+});
+
 const CodeMarkdownBlock = dynamic(() => import("./CodeMarkdownBlock"), {
   ssr: false,
   loading: () => null,
@@ -377,11 +382,20 @@ const MemoizedMarkdownBlock = React.memo(function MemoizedMarkdownBlock({
   const hasMath = content.includes("$") && HAS_MATH_RE.test(content);
   const hasCode = !deferHighlight && HAS_FENCE_RE.test(content);
 
+  if (hasMath && hasCode) {
+    return (
+      <MathCodeMarkdownBlock
+        content={content}
+        components={MARKDOWN_COMPONENTS}
+        urlTransform={markdownUrlTransform}
+      />
+    );
+  }
+
   if (hasMath) {
     return (
       <MathMarkdownBlock
         content={content}
-        hasCode={hasCode}
         components={MARKDOWN_COMPONENTS}
         urlTransform={markdownUrlTransform}
       />

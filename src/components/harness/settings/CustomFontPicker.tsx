@@ -359,7 +359,7 @@ export function CustomFontPicker({ value, onChange }: CustomFontPickerProps) {
             </span>
           ) : resolvedStatus === "fallback" ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] text-dim">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
+              <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />
               Not detected — using Geist fallback
             </span>
           ) : (

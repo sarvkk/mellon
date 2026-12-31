@@ -1622,7 +1622,7 @@ export function KnowledgeGraphDialog({
                                 deleteNode(selectedNode.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="rounded bg-danger/15 px-1.5 py-0.5 text-[10.5px] font-medium text-danger hover:bg-danger/25"
+                              className="rounded bg-danger/10 px-1.5 py-0.5 text-[10.5px] font-medium text-danger hover:bg-danger/15"
                             >
                               Delete
                             </button>
@@ -1665,7 +1665,7 @@ export function KnowledgeGraphDialog({
                                 onClick={() =>
                                   startConceptPractice("quiz", `/quiz ${getNextExercisePrompt(root)}`)
                                 }
-                                className="rounded bg-danger/15 px-2 py-0.5 text-[10.5px] font-medium text-danger hover:bg-danger/25"
+                                className="rounded bg-danger/10 px-2 py-0.5 text-[10.5px] font-medium text-danger hover:bg-danger/15"
                               >
                                 Fix root
                               </button>
@@ -1824,7 +1824,7 @@ export function KnowledgeGraphDialog({
                             className="flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
                           >
                             <span className="flex-1 truncate">Connections</span>
-                            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim/80">
+                            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim">
                               <span>
                                 {selectedLinks.incoming.length + selectedLinks.outgoing.length}
                               </span>
@@ -1968,7 +1968,7 @@ export function KnowledgeGraphDialog({
                             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium text-dim transition-colors hover:bg-ink/[0.045] hover:text-ink"
                           >
                             <span className="flex-1 truncate">Seen in</span>
-                            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim/80">
+                            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-dim">
                               <span>{selectedNode.evidence.length}</span>
                               <ChevronRight
                                 className={cn(

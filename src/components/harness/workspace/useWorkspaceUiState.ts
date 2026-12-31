@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type {AcpAgentId, AcpAttachment, AcpSessionMode, HarnessTurn, LearningMode} from "@/lib/acp/protocol";
+import type {SettingsSection} from "../settings/settings-types";
 
 export interface QueuedPrompt {
   prompt: string;
@@ -33,7 +34,7 @@ export function useWorkspaceUiState() {
   const [inspectorOpen, setInspectorOpen] = React.useState(false);
   const [usageOpen, setUsageOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
-  const [settingsSection, setSettingsSection] = React.useState<"learner" | "system">("learner");
+  const [settingsSection, setSettingsSection] = React.useState<SettingsSection>("learner");
   const [snoozedOpen, setSnoozedOpen] = React.useState(false);
   const [notesOpen, setNotesOpen] = React.useState(false);
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -67,9 +68,9 @@ export function useWorkspaceUiState() {
     const syncSystemTheme = () => {
       try {
         const mode = window.localStorage.getItem("mellon-theme");
-        if (mode && mode !== "system") return;
+        if (mode !== "system" || document.documentElement.dataset.theme?.startsWith("custom:")) return;
       } catch {
-        // ignore storage errors
+        return;
       }
       const root = document.documentElement;
       root.classList.toggle("dark", media.matches);

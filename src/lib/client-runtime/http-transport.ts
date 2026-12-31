@@ -99,10 +99,22 @@ export function createHttpTransport(): ClientTransport {
   return {
     kind: "http",
 
-    async loadWorkspace() {
-      const res = await fetch("/api/workspace", { cache: "no-store" });
+    async loadWorkspace(options) {
+      const url = options?.lazyTurns ? "/api/workspace?mode=light" : "/api/workspace";
+      const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) throw await errorFromResponse(res);
       return (await res.json()) as Awaited<ReturnType<ClientTransport["loadWorkspace"]>>;
+    },
+
+    async loadTrackTurns(trackId) {
+      const res = await fetch(`/api/workspace/tracks/${encodeURIComponent(trackId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw await errorFromResponse(res);
+      const data = (await res.json()) as { turns?: unknown[] };
+      return Array.isArray(data.turns)
+        ? (data.turns as Awaited<ReturnType<NonNullable<ClientTransport["loadTrackTurns"]>>>)
+        : [];
     },
 
     async saveWorkspace(workspace) {
