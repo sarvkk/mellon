@@ -53,18 +53,26 @@ doesn't rewrite the conversation history. When you return, a continuation card
 derived from saved turns, drafts, Reader sections, and live labs lets you jump
 back in with one click.
 
-The sidebar offers **All**, **Unfinished**, and **Recent** filters and hides
-repeated agent labels when all tracks share one runtime.
+The sidebar offers **All**, **Unfinished**, and **Recent** filters, stacks
+provider icons on tracks that used multiple agents, and hides repeated agent
+labels when all tracks share one runtime. Workspace hydration loads track
+metadata upfront and lazily hydrates individual track turns on demand via
+`GET /api/workspace/tracks/[trackId]`.
 
 Start with one of six learning modes (`/explain`, `/plan`, `/feynman`, `/quiz`,
 `/code`, or `/crucible`). Empty tracks hide the runtime and model controls.
 Once the conversation starts, you can choose a runtime, model, reasoning effort,
-and session mode in the composer. Press `Cmd/Ctrl+S` to stash or pop a draft
-message in the composer.
+and session mode in the composer, inspect turn details inline, or switch a
+track's runtime via the **Agent handoff** dialog (which lets you toggle recent
+context, mastered concepts, and the latest failed prompt, and edit the handoff
+summary before priming the new session). Press `Cmd/Ctrl+S` to stash or pop a
+draft message in the composer.
 
 You can retry a completed turn with the selected runtime and model. To try a
 different approach and keep the original conversation, fork the track from
-an earlier turn.
+an earlier turn (marked with a non-truncating **Fork** badge), or use the
+**Track destination** picker to switch between tracks with live provider and
+project indicators while keeping drafts intact.
 
 ### Editable track roadmaps
 
@@ -176,22 +184,27 @@ portable `.mellon-pack.json`.
 
 ## Split-pane Mnemonic Reader & AI History Audit
 
-Toggle the **Reader** from the header or `Cmd/Ctrl+K` to study a registered
-project file, a local PDF chosen via **Choose local PDF** (multipart upload up
-to 25 MB, extracted via `pdftotext` or Python fallback), an arXiv paper
-(`arxiv.org/abs/...` auto-resolved to arXiv HTML), a public article URL, or
-pasted notes/code side-by-side with the tutor (`/api/reader/load`). Project file
-listing runs server-side (`query`, `pdfOnly`, `limit`, scanning up to 10,000
-entries) with **Show more** pagination (60 initial matches, +100 per click).
-Each section carries an anchor (`§2`, page number, or `file.ts:L1-L48`) and
-one-click **Quiz checkpoint**, **Teach-back**, and **Crucible** buttons. The
-Reader saves your visible section so you can resume where you left off, and
-passing a checkpoint verifies that section only when the tutor records
-grounded, gap-free recall or transfer evidence (scoped per project root hash).
+Toggle the resizable split-pane **Reader** from the header or `Cmd/Ctrl+K` to
+study a registered project file, a local PDF chosen via **Choose local PDF**
+(multipart upload up to 25 MB, extracted via bundled `unpdf`, `pdftotext`, or
+Python fallback), an arXiv paper (`arxiv.org/abs/...` auto-resolved to arXiv
+HTML with extracted title/author metadata, protected TeX math, and inline
+trusted raster figures plus source links for object/SVG figures), a public
+article URL, or pasted notes/code side-by-side with the tutor
+(`/api/reader/load`). Project file listing runs server-side (`query`, `pdfOnly`,
+`limit`, scanning up to 10,000 entries) with **Show more** pagination (60
+initial matches, +100 per click). Sections use content-hashed IDs, each carries
+an anchor (`§2`, page number, or `file.ts:L1-L48`) and one-click **Quiz
+checkpoint**, **Teach-back**, and **Crucible** buttons, and pending checkpoints
+are preserved across source switches with replacement confirmation. The Reader
+saves your visible section so you can resume where you left off, and passing a
+checkpoint verifies that section only when the tutor records grounded, gap-free
+recall or transfer evidence (scoped per project root hash).
 
 Use **Audit ChatGPT / Claude export** in `Cmd/Ctrl+K` to parse an exported
-`conversations.json` 100% locally in the browser, cluster recurring technical
-topics across threads, and seed them into your Knowledge Graph or triage drill.
+`conversations.json` 100% locally in the browser, rank multi-word technical
+phrases and recurring topics across threads, and seed them into your Knowledge
+Graph or triage drill.
 
 ## Sandboxed Micro-Simulations, `// TODO(human)`, & Live Labs
 
@@ -258,31 +271,51 @@ remains available) across three sources.
 Results appear under **Full-text search** in the palette and jump to the track,
 turn, Notes drawer, or Knowledge Graph.
 
-The HTTP tool `save_note` writes Markdown under `<project>/.mellon/notes/` or
-`~/.mellon/notes/`. The Notes drawer can filter notes by title or content and
-delete Markdown notes (`DELETE /api/projects/notes`), which also removes them
-from the FTS5 search index.
+The HTTP tool `save_note` writes Markdown scoped to the active project under
+`<project>/.mellon/notes/` (or `~/.mellon/notes/` in the general workspace) and
+collision-safely adopts stray study-lane notes. Clicking note links in tutor
+answers opens the target note directly in the **Notes** drawer. The Notes
+drawer can filter notes by title or content and delete Markdown notes
+(`DELETE /api/projects/notes`), which also removes them from the FTS5 search
+index.
 
 ## Rich answers and tool calls
 
-Mellon renders GitHub-Flavored Markdown, syntax-highlighted code, and LaTeX.
-Code blocks include copy, wrapping, and font-size controls. Open code fences
-close automatically while a response streams. Local raster images referenced
-in answers stream through `/api/media` and can be marked up in the built-in
-**Image Annotator** (pen, arrows, lines, rectangles, ellipses, text, undo/redo)
-and attached directly back to the composer.
+Mellon renders GitHub-Flavored Markdown, syntax-highlighted code, and LaTeX
+(including math-enabled code blocks). Code blocks include copy, wrapping, and
+font-size controls. Open code fences close automatically while a response
+streams. Local raster images referenced in answers stream through `/api/media`
+and can be marked up in the built-in **Image Annotator** (pen, arrows, lines,
+rectangles, ellipses, text, undo/redo) and attached directly back to the
+composer.
 
 Each tool call appears as a chip with a description and a label. ACP v2
 events include **Subagent** and **Background shell** calls. Expand a chip
 to inspect or copy its payload.
 
-## Usage and review
+## Usage, quota guard, and review
 
 The Usage dialog shows token totals and breaks them down by model and time
 when local records are available from OpenCode, GitHub Copilot, Codex, or
-Claude Code.
+Claude Code. When Codex is active, Mellon polls `GET /api/acp/codex-quota` and
+displays remaining window quota and reset times above the composer, highlighting
+low-quota windows (`<= 10%`) and detecting rate-limit/quota errors.
 
 You can reschedule a snoozed track for review in one, three, or seven days.
+
+## Experimental Labs (`Settings → Labs`)
+
+Opt-in experimental features (all off by default, persisted in preferences):
+
+- **Economy mode:** sends turns with lower reasoning effort (`minimal`/`low`),
+  avoids priority/fast speed tiers, and adds a concise, tool-frugal tutor hint.
+  While active, an **Economy mode** banner above the composer offers a one-turn
+  **Full effort once** override or quick disable.
+- **Blind recall:** hides the concept title and hint button in Micro-Drill until
+  you commit an attempt, with a one-click **Reveal context** escape hatch.
+- **Closed-book Reader:** temporarily conceals the active section in the
+  split-pane Reader during Quiz, Teach-back, or Crucible checkpoints, revealing
+  automatically afterward or on an explicit **Peek at section**.
 
 ## Runtime inspector and resource monitor
 
@@ -294,9 +327,11 @@ the main and child processes, and each persistent ACP runtime's PID and RSS.
 
 The default preset is **Mellon** (light mode). Other presets include **Slate**,
 **True Dark**, **T3 Chat**, **Grove**, **Ocean**, **Ember**, and **Iris**. Change presets,
-theme mode (light, dark, or system), reading width, reading font (installed
+create or edit custom themes (with automatic contrast checks), adjust theme mode
+(light, dark, or system), border contrast, reading width, reading font (installed
 system fonts or uploaded `.woff2`/`.woff`/`.ttf`/`.otf` files), and code font
-settings under **Settings → Appearance**.
+settings under **Settings → Appearance**. (`Alt+T` toggles light/dark mode on
+built-in presets; custom themes use fixed colors.)
 
 Select **Custom** to use a previously uploaded reading font immediately.
 Open **Settings → Updates** to read the bundled release notes offline.

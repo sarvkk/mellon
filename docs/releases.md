@@ -39,7 +39,7 @@ workflow_dispatch on main
 
 | File | Purpose |
 | --- | --- |
-| `.releaserc.json` | Plugin order, changelog format, cross-platform artifact globs |
+| `release.config.mjs` | Plugin order, changelog format, `MELLON_RELEASE_BUMP` (`auto`/`patch`/`minor`) rules, cross-platform artifact globs |
 | `scripts/release-plan.mjs` | Selects the release version before installers are built |
 | `scripts/release-notes.mjs` | Uses a matching prepared `CHANGELOG.md` entry or generates notes from commits |
 | `scripts/release-prepare.mjs` | Prepare hook: local build+package, or skip when `MELLON_PREBUILT=1` |
@@ -201,16 +201,17 @@ so you can run without that flag.
 ## Switching cadence
 
 To release every commit, including chores, add a catch-all rule to the
-analyzer in `.releaserc.json`.
+analyzer in `release.config.mjs` (or use the `bump` input on the manual
+**release** workflow to force a `patch` or `minor` bump).
 
-```json
+```js
 ["@semantic-release/commit-analyzer", {
-  "preset": "conventionalcommits",
-  "releaseRules": [
-    { "breaking": true, "release": "major" },
-    { "type": "feat", "release": "minor" },
-    { "type": "*", "release": "patch" }
-  ]
+  preset: "conventionalcommits",
+  releaseRules: [
+    { breaking: true, release: "major" },
+    { type: "feat", release: "minor" },
+    { type: "*", release: "patch" },
+  ],
 }]
 ```
 

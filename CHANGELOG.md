@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/sarvkk/mellon/compare/v0.8.1...v0.9.0) (2026-12-31)
+
+### Features
+
+- **Experimental Labs (`Settings → Labs`):** Added opt-in **Economy mode** (low reasoning effort, standard speed tier, concise tool-frugal prompt hint, and a **Full effort once** banner override), **Blind recall** in Micro-Drill, and **Closed-book Reader** section concealment during checkpoints.
+- **UI, Themes, & Reader:** Added a resizable split-pane Mnemonic Reader, inline turn details, math code blocks, custom theme editing with contrast checks, and an editable **Agent handoff** dialog (toggle recent context, mastered concepts, and failed prompts).
+- **Performance & Quota Guard:** Added lazy per-track turn hydration (`GET /api/workspace/tracks/[trackId]`) and a live Codex quota status bar (`GET /api/acp/codex-quota`) with rate-limit/quota detection.
+- **Track & Desktop Workflows:** Added a draft-safe **Track destination** picker with live provider/project badges, non-truncating Fork badges, and native Electron file-save IPC for Scar-Tissue exports.
+
+### Bug Fixes
+
+- **Reader & PDF:** Extracted arXiv title/author metadata, protected TeX math from tag stripping, rendered trusted arXiv raster figures inline (with source links for object/SVG figures), hashed section IDs by content, preserved pending checkpoints across source switches, and bundled Node-20-compatible `unpdf@1.4.0`.
+- **Workspace & Search:** Kept `cmdk` remote search groups mounted with stable item values, stopped preference-only patches from advancing workspace revisions, and checked metadata signatures on conflict recovery.
+- **Notes & Links:** Scoped `save_note` to the active project, collision-safely adopted stray study-lane notes, and opened clickable note links directly in the Notes drawer.
+- **Tutoring, Crucible, & Audit:** Required learner-vs-tutor evidence attribution for progress checks, rejected rubber-stamped Crucible `v0` passes, preserved Quick Capture metadata with a **Studied** tab, and ranked multi-word phrases in History Audit.
+
 ## [0.8.1](https://github.com/sarvkk/mellon/compare/v0.8.0...v0.8.1) (2026-12-29)
 
 ### Features

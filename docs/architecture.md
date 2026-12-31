@@ -10,6 +10,7 @@
 ├── PERF_LOG.md                      # Measurements and changes after review
 ├── build/entitlements.mac.plist     # macOS Hardened Runtime entitlements
 ├── components.json                  # shadcn/ui config (style: base-nova, Base UI)
+├── release.config.mjs               # semantic-release config (conventional commits, MELLON_RELEASE_BUMP)
 ├── docs/                            # Detailed documentation + ADRs
 │   └── adr/0001-vite-plus-spa-evaluation.md
 ├── electron/
@@ -43,12 +44,12 @@
     ├── instrumentation.ts           # Logger bootstrap + startup maintenance
     ├── app/
     │   ├── api/
-    │   │   ├── acp/                 # status, models, stream, permission, usage, abort, turns, agents, resources
+    │   │   ├── acp/                 # status, models, stream, permission, usage, codex-quota, abort, turns, agents, resources
     │   │   ├── projects/            # browse, inspect, mkdir, notes, tracks, checkpoints
     │   │   ├── fonts/               # system + uploaded font catalog, binaries, and @font-face CSS
     │   │   ├── media/               # allowlisted local raster image streaming
     │   │   ├── profile/             # learner profile persistence
-    │   │   ├── workspace/           # SQLite workspace snapshot GET/PUT/PATCH
+    │   │   ├── workspace/           # SQLite workspace snapshot GET/PUT/PATCH + lazy track turns (`tracks/[trackId]`)
     │   │   ├── secrets/             # masked provider key status + save/delete
     │   │   ├── diagnostics/         # snapshot + copyable text
     │   │   ├── search/              # FTS5 + notes + concepts unified search (POST/GET)
@@ -73,7 +74,7 @@
     │   ├── harness/                 # Onboarding, pickers, knowledge graph, notes, settings panels, inspector
     │   └── ui/                      # shadcn/ui components on @base-ui/react
     ├── lib/
-    │   ├── acp/                     # protocol, binaries, runtime pool, study-lane, codex-app-server-runtime, grok-sdk-runtime, registry, v2-events, resources, wsl, usage
+    │   ├── acp/                     # protocol, binaries, runtime pool, study-lane, codex-app-server-runtime, grok-sdk-runtime, quota-guard, registry, v2-events, resources, wsl, usage
     │   ├── llm/                     # providers.ts (browser-safe) + server-only tools.ts
     │   ├── auth.ts                  # Session token/cookie/header extraction + loopback checks
     │   ├── local-db.ts              # SQLite driver (node:sqlite or sql.js-fts5) + schema migrations
@@ -88,13 +89,14 @@
     │   ├── fonts-server.ts          # System font discovery (fc-list) + uploaded font validation/storage
     │   ├── local-media.ts / local-media-server.ts # Allowlisted local image resolution and streaming
     │   ├── theme-presets.ts         # Shared light/dark preset palettes and CSS generation
-    │   ├── notes.ts                 # Study notes directory helpers
+    │   ├── notes.ts / note-link-bus.ts # Study notes directory helpers and in-app note-link routing
+    │   ├── labs.ts                  # Settings → Labs flags (Economy mode, Blind recall, Closed-book Reader)
     │   ├── wire.ts / wire-version.ts# Zod request/response schemas and workspace RPC version
     │   ├── store-schema.ts          # Versioned JSON store schemas/migrations
     │   ├── project-registry.ts      # Server-side ~/.mellon/projects.json allowlist
     │   ├── track-export.ts          # Markdown track export helpers
     │   ├── fsrs.ts                  # Pure FSRS v5, FIRe propagation, and backlog triage engine
-    │   ├── knowledge-graph-store.ts # Authoritative SQLite + atomic JSON mirror persistence
+    │   ├── knowledge-graph-store.ts / knowledge-graph-analytics.ts # Authoritative SQLite + JSON mirror & graph analytics
     │   ├── learner-memory.ts        # Closed-loop KG-RAG prompt retrieval & epistemic calibration stats
     │   ├── flight-sim.ts            # Ephemeral git-worktree Sabotage, Reconstruction & Red-Team engine
     │   ├── study-packs.ts / study-packs-store.ts # .mellon-pack.json schema, built-ins, SQLite store
@@ -162,12 +164,15 @@ available and search falls back to LIKE.
   (`src/lib/client-runtime/reconcile.ts`) writes `rawWireEvents: []` and
   `readWorkspace` (`src/lib/workspace-store.ts`) clears `rawWireEvents` on
   hydration.
-- **Metadata-only workspace saves:** `ClientRuntime`
+- **Lazy track hydration & metadata-only saves:** Initial workspace load fetches
+  track metadata and hydrates individual track turns on demand via
+  `GET /api/workspace/tracks/[trackId]` (or WebSocket RPC). `ClientRuntime`
   (`src/lib/client-runtime/runtime.ts`) sends only `activeSessionId`,
   `selectedModels`, `selectedEfforts`, and `showCalibration` when tracks and
   turns are unchanged (and no migration drafts are pending), skipping full
-  `tracks`/`turns` SQLite diffing. Draft edits route through the draft save
-  path without triggering full-workspace saves.
+  `tracks`/`turns` SQLite diffing. Preference-only patches do not advance
+  workspace revisions, and draft edits route through the draft save path
+  without triggering full-workspace saves.
 - **FTS5 streaming deferral & outbox:** `writeWorkspace` skips re-indexing
   when derived turn search fields (`title`, `body`) are unchanged (up to
   256 KiB per turn). While `turn.isStreaming === true`, updates defer into the
