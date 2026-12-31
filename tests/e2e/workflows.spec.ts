@@ -319,7 +319,7 @@ function allowRequest(key, nowMs) {
     ]),
   );
   await page.getByRole("button", { name: /Analyze pasted export/i }).click();
-  await expect(page.getByText("Kubernetes", { exact: true })).toBeVisible();
+  await expect(page.getByText("Kubernetes readiness", { exact: true })).toBeVisible();
   await auditPage(page);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
@@ -488,7 +488,7 @@ test("narrow packs separate authoring, restore edits and run a starter without a
   await dialog.getByRole("button", {name:"Open live lab"}).click();
   await dialog.getByRole("button", {name:/Run tests/}).click();
   await expect(dialog.getByText("2 of 3 tests passed")).toBeVisible();
-  await expect(dialog.getByText(/Tutor requests send code/)).toBeVisible();
+  await expect(dialog.getByText(/sending code and test output to a tutor/i)).toBeVisible();
   await dialog.getByRole("button", {name:"Reveal hint"}).click();
   await expect(dialog.getByText("How many seats remain when nine are taken?")).toBeVisible();
   await expect(dialog.getByText("Should equality count as a fit?")).toHaveCount(0);
@@ -544,6 +544,7 @@ test("weekly review distinguishes attempts from self-ratings and resets counts o
   await expect(dialog.locator("dd").first()).toHaveText("0");
   await expect(dialog).toContainText("Applied to a new example");
   await dialog.getByText("Practice Boundary checks").click();
+  await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page.getByRole("article").last()).toContainText(/new application/);
 });
 
@@ -557,6 +558,7 @@ test("Reader restores the visible section after a reload without marking it veri
   await page.getByRole("button",{name:"Open in reader"}).click();
   const reader = page.getByLabel("Split-pane Mnemonic Reader");
   await expect(reader.getByText(/Checkpoints send/)).toBeVisible();
+  await expect(reader.getByText(/A wave crosses the bay/).first()).toBeVisible();
   await reader.getByRole("article").nth(2).evaluate(el => el.scrollIntoView({block:"start"}));
   await expect.poll(() => page.evaluate(() => {
     const item = JSON.parse(localStorage.getItem("mellon-return:v1:all:reader") ?? "null");

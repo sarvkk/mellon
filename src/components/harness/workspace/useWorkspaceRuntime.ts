@@ -75,6 +75,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
   const [drafts, setDrafts] = useRuntimeState(runtime, "drafts");
   const [draftsByTrack, setDraftsByTrack] = useRuntimeState(runtime, "draftsByTrack");
   const [turnsByTrack, setTurnsByTrack] = useRuntimeState(runtime, "turnsByTrack");
+  const [turnCountsByTrack] = useRuntimeState(runtime, "turnCountsByTrack");
   const [loadingTrackIds] = useRuntimeState(runtime, "loadingTrackIds");
   const [showCalibration, setShowCalibration] = useRuntimeState(runtime, "showCalibration");
   const [selectedModels, setSelectedModels] = useRuntimeState(runtime, "selectedModels");
@@ -336,6 +337,7 @@ export function useWorkspaceRuntime({runtime, ui, preservePromptRef}: UseWorkspa
     setDraftsByTrack,
     turnsByTrack,
     setTurnsByTrack,
+    turnCountsByTrack,
     loadingTrackIds,
     showCalibration,
     setShowCalibration,

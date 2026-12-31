@@ -14,13 +14,20 @@ export function trackTitle(prompt: string) {
 
 // The workspace already persists turns and drafts. Derive the next action from
 // those records so edits, forks and deletions cannot leave a stale copy behind.
-export function trackContext(track: StudySessionSummary, turns: HarnessTurn[], draft = "") {
+export function trackContext(
+  track: StudySessionSummary,
+  turns: HarnessTurn[],
+  draft = "",
+  unloaded = false,
+) {
   const last = turns.at(-1);
   const answer = visibleAnswerMarkdown(last?.answerMarkdown ?? "")
     .slice(-4000).replace(/```[\s\S]*?```/g, "");
   const question = answer.match(/[^.!?\n]+\?/g)?.at(-1)?.replace(/[*#>]/g, "").trim();
   const attempt = draft.trim() || (turns.length > 1 ? last?.prompt : "");
-  const unfinished = Boolean(draft.trim() || question || last?.isStreaming || !answer || /^(Error:|Could not run )/.test(answer));
+  const unfinished = unloaded
+    ? Boolean(draft.trim())
+    : Boolean(draft.trim() || question || last?.isStreaming || !answer || /^(Error:|Could not run )/.test(answer));
   return {
     trackId: track.id, turnId: last?.id, title: track.title, mode: last?.learningMode,
     at: Date.parse(last?.createdAt ?? track.updatedAt) || 0,

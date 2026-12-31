@@ -223,6 +223,12 @@ export class ClientRuntime {
       key !== "drafts" &&
       key !== "draftsByTrack";
     this.setState({ [key]: next } as Partial<RuntimeState>, { persist });
+    if (key === "activeSessionId") {
+      const nextId = this.state.activeSessionId;
+      if (nextId && this.state.serverHydrated && !this.isTrackLoaded(nextId)) {
+        void this.ensureTrackLoaded(nextId);
+      }
+    }
   }
 
   setSessions = (value: Updater<RuntimeState["sessions"]>): void =>
@@ -232,13 +238,8 @@ export class ClientRuntime {
   setDrafts = (value: Updater<RuntimeState["drafts"]>): void => this.setField("drafts", value);
   setDraftsByTrack = (value: Updater<RuntimeState["draftsByTrack"]>): void =>
     this.setField("draftsByTrack", value);
-  setActiveSessionId = (value: Updater<RuntimeState["activeSessionId"]>): void => {
+  setActiveSessionId = (value: Updater<RuntimeState["activeSessionId"]>): void =>
     this.setField("activeSessionId", value);
-    const nextId = this.state.activeSessionId;
-    if (nextId && this.state.serverHydrated && !this.isTrackLoaded(nextId)) {
-      void this.ensureTrackLoaded(nextId);
-    }
-  };
   setSelectedModels = (value: Updater<RuntimeState["selectedModels"]>): void =>
     this.setField("selectedModels", value);
   setSelectedEfforts = (value: Updater<RuntimeState["selectedEfforts"]>): void =>
