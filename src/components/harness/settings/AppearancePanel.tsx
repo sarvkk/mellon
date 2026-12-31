@@ -87,7 +87,15 @@ export default function AppearancePanel({ ctx }: { ctx: SettingsPanelContext }) 
 
   const [hoveredThemeId, setHoveredThemeId] = React.useState<string | null>(null);
   const [specimenMode, setSpecimenMode] = React.useState<SpecimenViewMode | null>(null);
-  const defaultPreview = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches
+  const [narrowViewport, setNarrowViewport] = React.useState(false);
+  React.useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setNarrowViewport(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const defaultPreview: SpecimenViewMode = narrowViewport
     ? resolvedDark ? "dark" : "light"
     : "split";
   const draft: ThemeSwatchPalette = {

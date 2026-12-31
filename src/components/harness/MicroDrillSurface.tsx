@@ -107,11 +107,9 @@ function DrillEditor({
           <button type="button" aria-expanded={showHint} aria-controls={hintId}
             className="inline-flex items-center gap-1 rounded py-1 hover:text-ink aria-expanded:text-brand"
             onClick={() => {
-              setShowHint(value => {
-                const next = !value;
-                if (next) onHintOpen?.();
-                return next;
-              });
+              const next = !showHint;
+              setShowHint(next);
+              if (next) onHintOpen?.();
             }}>
             <Lightbulb className="size-3.5" aria-hidden />
             {showHint ? "Hide hint" : "Hint"}

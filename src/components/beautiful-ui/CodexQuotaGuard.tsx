@@ -18,10 +18,11 @@ export function CodexQuotaGuard({ streaming }: { streaming: boolean }) {
       pending = true;
       try {
         const response = await fetch("/api/acp/codex-quota", { signal: controller.signal });
-        const data = response.ok ? await response.json() : [];
-        if (!controller.signal.aborted) setBars(Array.isArray(data) ? data : []);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && Array.isArray(data)) setBars(data);
       } catch {
-        if (!controller.signal.aborted) setBars([]);
+        // Keep last valid quota reading on transient fetch errors.
       } finally {
         pending = false;
       }

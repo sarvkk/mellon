@@ -96,6 +96,8 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
     turns: derived.turns,
     turnsByTrack: rs.turnsByTrack,
     setTurnsByTrack: rs.setTurnsByTrack,
+    ensureTrackLoaded: (id: string) => runtime.ensureTrackLoaded(id),
+    isTrackLoaded: (id: string) => runtime.isTrackLoaded(id),
     activeProject: ws.activeProject,
   });
 
@@ -167,16 +169,14 @@ export function useWorkspaceActions({runtime, ui, ws, derived}: UseWorkspaceActi
         node.trackIds.includes(trackId),
       );
       const trimmed = promptOrNote.trim();
-      const prompt = trimmed.startsWith("[Mellon track handoff:")
-        ? trimmed
-        : buildHandoffPrompt({
-            fromAgentId: sourceAgent,
-            toAgentId,
-            learningMode: ui.learningMode,
-            turns: trackTurns,
-            concepts,
-            note: trimmed,
-          });
+      const prompt = trimmed || buildHandoffPrompt({
+        fromAgentId: sourceAgent,
+        toAgentId,
+        learningMode: ui.learningMode,
+        turns: trackTurns,
+        concepts,
+        note: "",
+      });
       rs.setSessions((prev) =>
         prev.map((session) =>
           session.id === trackId

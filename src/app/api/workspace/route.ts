@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  loadTrackTurnsForClient,
   loadWorkspaceForClient,
   patchWorkspaceForClient,
   saveWorkspaceForClient,
@@ -21,11 +20,6 @@ const MAX_WORKSPACE_BYTES = 25 * 1024 * 1024;
 
 export async function GET(req: NextRequest) {
   try {
-    const trackId = req.nextUrl.searchParams.get("trackId")?.trim();
-    if (trackId) {
-      const result = await loadTrackTurnsForClient(trackId);
-      return NextResponse.json(result);
-    }
     const mode = req.nextUrl.searchParams.get("mode");
     const lazyTurns = mode === "light";
     const result = await loadWorkspaceForClient(lazyTurns ? { lazyTurns: true } : undefined);

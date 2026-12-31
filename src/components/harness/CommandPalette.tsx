@@ -24,7 +24,7 @@ import {
   Leaf,
 } from "lucide-react";
 import { toast } from "sonner";
-import { readLabsSettings, writeLabsSettings } from "@/lib/labs";
+import { DEFAULT_LABS_SETTINGS, readLabsSettings, subscribeLabsSettings, writeLabsSettings } from "@/lib/labs";
 import {
   Command,
   CommandDialog,
@@ -110,6 +110,11 @@ export function CommandPalette({
   };
 
   const [query, setQuery] = React.useState("");
+  const [economyMode, setEconomyMode] = React.useState(DEFAULT_LABS_SETTINGS.economyMode);
+  React.useEffect(() => {
+    setEconomyMode(readLabsSettings().economyMode);
+    return subscribeLabsSettings((next) => setEconomyMode(next.economyMode));
+  }, []);
   const [remoteHitsState, setRemoteHitsState] = React.useState<{
     query: string;
     hits: SearchHit[];
@@ -457,7 +462,7 @@ export function CommandPalette({
               <Leaf className="h-3.5 w-3.5 text-brand" />
               <span className="flex-1">Toggle Economy mode</span>
               <span className="font-mono text-[10px] text-dim">
-                {readLabsSettings().economyMode ? "On" : "Off"}
+                {economyMode ? "On" : "Off"}
               </span>
             </CommandItem>
             {onOpenLabs && (

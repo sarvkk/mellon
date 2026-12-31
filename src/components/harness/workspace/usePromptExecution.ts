@@ -147,6 +147,18 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
         toast("A turn is already running on this track.");
         return;
       }
+      if (!isDraft && !runtime.isTrackLoaded(trackId)) {
+        await runtime.ensureTrackLoaded(trackId);
+        if (!runtime.isTrackLoaded(trackId)) {
+          toast.error("Could not load track history. Please try again.");
+          return;
+        }
+        if (!runtime.getState().sessions.some((s) => s.id === trackId)) return;
+        if (runtime.isTrackActive(trackId)) {
+          toast("A turn is already running on this track.");
+          return;
+        }
+      }
       const turnId = newWorkspaceId("turn");
       const modelForTurn =
         selectedModels[agentForTurn] ||
@@ -192,11 +204,11 @@ export function usePromptExecution(params: UsePromptExecutionParams) {
           delete next[trackId];
           return next;
         });
-        const existingTurns = turnsByTrack[trackId] ?? [];
+        const existingTurns = runtime.getState().turnsByTrack[trackId] ?? [];
         const shouldTitle =
           existingTurns.length === 0 &&
           (activeSessionId === "track-1" ||
-            (sessions.find((s) => s.id === trackId)?.title ?? "").startsWith("New track"));
+            (runtime.getState().sessions.find((s) => s.id === trackId)?.title ?? "").startsWith("New track"));
         if (shouldTitle) {
           setSessions((prev) =>
             prev.map((s) =>

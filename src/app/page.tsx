@@ -122,7 +122,9 @@ function ResizableReaderPane({
   };
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
+    dragCleanupRef.current?.();
     const startX = e.clientX;
     const startWidth = widthRef.current;
     let shouldCollapse = false;

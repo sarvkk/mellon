@@ -47,6 +47,8 @@ export interface TrackControllerContext {
       | Record<string, HarnessTurn[]>
       | ((prev: Record<string, HarnessTurn[]>) => Record<string, HarnessTurn[]>),
   ) => void;
+  ensureTrackLoaded?: (id: string) => Promise<HarnessTurn[]>;
+  isTrackLoaded?: (id: string) => boolean;
   activeProject: ProjectSummary | null;
 }
 
@@ -71,6 +73,8 @@ export function useTrackController(ctx: TrackControllerContext) {
     turns,
     turnsByTrack,
     setTurnsByTrack,
+    ensureTrackLoaded,
+    isTrackLoaded,
     activeProject,
   } = ctx;
 
@@ -286,10 +290,13 @@ export function useTrackController(ctx: TrackControllerContext) {
     toast(`Track snoozed until ${wakeLabel}.`);
   };
 
-  const onDeleteSession = (id: string) => {
+  const onDeleteSession = async (id: string) => {
     const deletedSession = sessions.find((s) => s.id === id);
     const deletedIndex = sessions.findIndex((s) => s.id === id);
-    const deletedTurns = turnsByTrack[id];
+    let deletedTurns = turnsByTrack[id];
+    if (deletedTurns === undefined && ensureTrackLoaded && isTrackLoaded && !isTrackLoaded(id)) {
+      deletedTurns = await ensureTrackLoaded(id);
+    }
     const deletedDraft = draftsByTrack[id];
     const wasActive = activeSessionId === id;
 

@@ -64,8 +64,11 @@ export function HandoffDialog({
   const hasHistory = React.useMemo(() => studyHistory(turns).length > 0, [turns]);
   const failedPrompt = React.useMemo(() => latestFailedTurnPrompt(turns), [turns]);
 
+  const wasOpenRef = React.useRef(false);
   React.useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     const preferred = candidates.find((c) => c.ready);
     setTarget(preferred?.id ?? candidates[0]?.id ?? null);
     setNote("");

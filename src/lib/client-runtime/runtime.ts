@@ -252,7 +252,9 @@ export class ClientRuntime {
     trackId: string,
     updater: (prev: HarnessTurn[]) => HarnessTurn[],
   ): void {
-    this.loadedTrackIds.add(trackId);
+    if (!this.inflightTrackLoads.has(trackId)) {
+      this.loadedTrackIds.add(trackId);
+    }
     this.setTurnsByTrack((prev) => {
       const prevList = prev[trackId] ?? [];
       const nextList = updater(prevList);
@@ -289,6 +291,18 @@ export class ClientRuntime {
     const promise = loadTrackTurns(trackId)
       .then((rawTurns) => {
         if (this.disposed) return [];
+        if (!this.state.sessions.some((s) => s.id === trackId)) {
+          this.setState(
+            (prev) => {
+              if (!(trackId in prev.loadingTrackIds)) return {};
+              const nextLoading = { ...prev.loadingTrackIds };
+              delete nextLoading[trackId];
+              return { loadingTrackIds: nextLoading };
+            },
+            { persist: false },
+          );
+          return [];
+        }
         const normalized: HarnessTurn[] = (Array.isArray(rawTurns) ? rawTurns : []).map((t) => ({
           ...t,
           agentId: normalizeAcpAgentId(t?.agentId),
@@ -304,6 +318,9 @@ export class ClientRuntime {
           (prev) => {
             const nextLoading = { ...prev.loadingTrackIds };
             delete nextLoading[trackId];
+            if (!prev.sessions.some((s) => s.id === trackId)) {
+              return { loadingTrackIds: nextLoading };
+            }
             return {
               turnsByTrack: { ...prev.turnsByTrack, [trackId]: merged },
               turnCountsByTrack: { ...prev.turnCountsByTrack, [trackId]: merged.length },
