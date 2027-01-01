@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.1](https://github.com/sarvkk/mellon/compare/v0.9.0...v0.9.1) (2027-01-01)
+
+### Features
+
+- **First-Run Walkthrough & Tour:** Opened fresh workspaces with **Welcome to Mellon** (sample tutoring exchange, optional agent/theme setup, and offline practice without an account or API key), expanded the interactive workspace tour to 5 viewport-aware steps with editable example prompts, and added replay via **Settings → Learning → Replay tour** or `⌘K` / `Ctrl+K` (`Replay Mellon walkthrough`) ([#66](https://github.com/sarvkk/mellon/pull/66)).
+- **Dark Themes & Resume Prompt:** Lightened the Mellon dark sidebar for clearer navigation contrast, refined **True Dark** with neutral grays over a pure black canvas and a softer blue control accent, and replaced the full-width resume banner with a compact, dismissible pill above the composer ([#67](https://github.com/sarvkk/mellon/pull/67)).
+
+### Bug Fixes
+
+- **Model Picker & Settings Navigation:** Routed **Configure runtimes** in `ModelPickerDialog` directly to **Settings → Agents** or **Settings → Providers** based on the selected runtime, and preserved onboarding progress across visits to connection settings ([#66](https://github.com/sarvkk/mellon/pull/66)).
+- **Feed Scroll & Continuation State:** Softened the composer seam while keeping the feed clear of the prompt dock, and kept dismissed continuation prompts hidden across reloads while track turns hydrate ([#67](https://github.com/sarvkk/mellon/pull/67)).
+
 ## [0.9.0](https://github.com/sarvkk/mellon/compare/v0.8.1...v0.9.0) (2026-12-31)
 
 ### Features
