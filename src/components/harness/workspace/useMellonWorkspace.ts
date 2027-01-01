@@ -10,6 +10,7 @@ import {ACP_AGENTS, type AcpAgentId} from "@/lib/acp/protocol";
 import type {SidebarNav} from "@/components/beautiful-ui/SidebarNav";
 import type {PromptBar} from "@/components/beautiful-ui/PromptBar";
 import {createClientRuntime} from "@/lib/client-runtime/runtime";
+import {hasWorkspaceContent} from "@/lib/client-runtime/reconcile";
 import {createBrowserTransport} from "@/lib/client-runtime/browser-transport";
 import {useWorkspaceUiState} from "./useWorkspaceUiState";
 import {useWorkspaceRuntime} from "./useWorkspaceRuntime";
@@ -283,7 +284,7 @@ export function useMellonWorkspace() {
     usageOpen: ui.usageOpen,
     inspectorOpen: ui.inspectorOpen,
     setupOpen: ui.setupOpen,
-    onboardingOpen: ui.onboardingOpen,
+    onboardingOpen: ui.onboarding === "welcome" || ui.onboarding === "exercise",
     graphOpen: ui.graphOpen,
     packsOpen: ui.packsOpen,
     scarCardOpen: ui.scarCardOpen,
@@ -339,6 +340,28 @@ export function useMellonWorkspace() {
   };
   const resume = useContinuation(ws.activeProject?.id ?? "all", rs.activeSessionId, contexts, openTrack, () => ui.setReaderOpen(true));
 
+  // Decide once, after both stores have loaded. Deleting the last track or
+  // finishing the tour shouldn't trigger another launch prompt.
+  const [returning, setReturning] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    if (returning !== null || !ws.serverHydrated || !workspace.profileLoaded) return;
+    const hasHistory = workspace.learnerProfile.onboardingCompleted || resume.hasMaterial ||
+      workspace.projects.length > 0 || hasWorkspaceContent({ ...rs, composerDraft: ui.promptInputRef.current });
+    setReturning(hasHistory);
+    if (hasHistory || ui.onboarding || ui.graphOpen || ui.packsOpen || ui.microDrillOpen ||
+        ui.settingsOpen || ui.cmdOpen || ui.modelPickerOpen || ui.readerOpen) return;
+    ui.setOnboarding("welcome");
+  }, [returning, ws.serverHydrated, workspace, resume.hasMaterial, rs, ui]);
+
+  const closeMobileSidebar = () => {
+    if (ui.narrow) ui.setSidebarCollapsed(true);
+  };
+  const openConnectionSettings = (section: "agents" | "providers") => {
+    closeMobileSidebar();
+    ui.setSettingsSection(section);
+    ui.setSettingsOpen(true);
+  };
+
   let recipient = ACP_AGENTS[ui.agentId]?.shortLabel ?? ui.agentId;
   if (isHttpAgentId(ui.agentId)) {
     const endpoint = workspace.httpProviders[ui.agentId]?.baseUrl || DEFAULT_HTTP_PROVIDERS[ui.agentId].baseUrl;
@@ -346,7 +369,7 @@ export function useMellonWorkspace() {
   }
   if (derived.activeModel) recipient += " (" + derived.activeModel + ")";
   const modalContext = {
-    returning: ws.serverHydrated && workspace.profileLoaded && (rs.sessions.length > 0 || workspace.learnerProfile.onboardingCompleted || resume.hasMaterial),
+    returning,
     settingsSection: ui.settingsSection,
     openAnalyticsSettings: () => {
       ui.setSettingsSection("system");
@@ -377,7 +400,8 @@ export function useMellonWorkspace() {
     agentId: ui.agentId,
     agentSessions: agentState.agentSessions,
     agentStatuses: agentState.agentStatuses,
-    statusKnown: agentState.statusLoaded && !agentState.statusError,
+    statusLoaded: agentState.statusLoaded,
+    statusError: agentState.statusError,
     allWireEvents: derived.allWireEvents,
     cmdOpen: ui.cmdOpen,
     copyCommand: actions.copyCommand,
@@ -413,7 +437,13 @@ export function useMellonWorkspace() {
     onDeleteSession: actions.onDeleteSession,
     onRestoreSession: actions.onRestoreSession,
     onSnoozeSession: actions.onSnoozeSession,
-    onboardingOpen: ui.onboardingOpen,
+    onboarding: ui.onboarding,
+    sidebarCollapsed: ui.sidebarCollapsed,
+    onUseTourExample: !rs.activeSessionId && !ui.promptInput && ws.serverHydrated
+      ? (prompt: string) => prepareStarter({ prompt, mode: ui.learningMode })
+      : undefined,
+    focusPrompt: () => window.requestAnimationFrame(() => ui.promptTextareaRef.current?.focus()),
+    openConnectionSettings,
     openNewDraft: actions.openNewDraft,
     probeErrors: agentState.probeErrors,
     probeHttpProvider: agentState.probeHttpProvider,
@@ -439,7 +469,7 @@ export function useMellonWorkspace() {
     setInspectorOpen: ui.setInspectorOpen,
     setLearningMode: ui.setLearningMode,
     setNotesOpen: ui.setNotesOpen,
-    setOnboardingOpen: ui.setOnboardingOpen,
+    setOnboarding: ui.setOnboarding,
     setRevertTarget: ui.setRevertTarget,
     setSelectedEfforts: rs.setSelectedEfforts,
     setSelectedModels: rs.setSelectedModels,
@@ -531,7 +561,7 @@ export function useMellonWorkspace() {
     setAuditOpen: ui.setAuditOpen,
     setMicroDrillOpen: ui.setMicroDrillOpen,
     setFlightSimOpen: ui.setFlightSimOpen,
-    setOnboardingOpen: ui.setOnboardingOpen,
+    setOnboarding: ui.setOnboarding,
     setSidebarCollapsed: ui.setSidebarCollapsed,
     setSnoozedOpen: ui.setSnoozedOpen,
     sidebarCollapsed: ui.sidebarCollapsed,
@@ -560,9 +590,6 @@ export function useMellonWorkspace() {
     return map;
   }, [orderedSessions, rs.turnsByTrack]);
 
-  const closeMobileSidebar = () => {
-    if (ui.narrow) ui.setSidebarCollapsed(true);
-  };
   const sidebarProps: React.ComponentProps<typeof SidebarNav> = {
     focusTopics: workspace.learnerProfile.focusTopics,
     onChooseTopic: topic => {
@@ -701,11 +728,7 @@ export function useMellonWorkspace() {
     onProbeAgent: agentState.probeAgent,
     onRecheck: actions.handleRecheck,
     onCopyCommand: actions.copyCommand,
-    onOpenSettings: () => {
-      closeMobileSidebar();
-      ui.setSettingsSection("learner");
-      ui.setSettingsOpen(true);
-    },
+    onOpenSettings: (browsedId) => openConnectionSettings(isHttpAgentId(browsedId) ? "providers" : "agents"),
     onSelectModelForAgent: (targetAgent, nextModel) =>
       rs.setSelectedModels((prev) => ({...prev, [targetAgent]: nextModel})),
     onSelectEffortForAgent: (targetAgent, nextEffort) =>

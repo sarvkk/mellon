@@ -37,6 +37,7 @@ const OnboardingModal = dynamic(
   () => import("@/components/harness/OnboardingModal").then((m) => m.OnboardingModal),
   { ssr: false },
 );
+const OfflineExercise = dynamic(() => import("./OfflineExercise").then(m => m.OfflineExercise), { ssr: false });
 const KnowledgeGraphDialog = dynamic(
   () => import("@/components/harness/KnowledgeGraphDialog").then((m) => m.KnowledgeGraphDialog),
   { ssr: false },
@@ -152,7 +153,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     onDeleteSession,
     onRestoreSession,
     onSnoozeSession,
-    onboardingOpen,
+    onboarding,
     openNewDraft,
     probeErrors,
     probeHttpProvider,
@@ -173,7 +174,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
     setInspectorOpen,
     setLearningMode,
     setNotesOpen,
-    setOnboardingOpen,
+    setOnboarding,
     setRevertTarget,
     setSelectedEfforts,
     setSelectedModels,
@@ -209,16 +210,23 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         )
       : [];
 
-  const [tour, setTour] = React.useState(false);
-  const complete = (defaultMode = learnerProfile.defaultMode) => {
-    setOnboardingOpen(false);
-    if (!learnerProfile.onboardingCompleted || defaultMode !== learnerProfile.defaultMode) {
-      handleLearnerProfileChange({ ...learnerProfile, defaultMode, onboardingCompleted: true });
-    }
+  const closeOnboarding = () => {
+    setOnboarding(null);
+    ctx.focusPrompt();
   };
   return (
     <>
-      {tour && <WorkspaceTour paused={ctx.modelPickerOpen} onClose={() => setTour(false)} />}
+      {onboarding === "exercise" && <OfflineExercise onClose={closeOnboarding} />}
+      {onboarding === "tour" && (
+        <WorkspaceTour
+          paused={ctx.modelPickerOpen || settingsOpen || cmdOpen || packsOpen || microDrillOpen || ctx.weeklyOpen}
+          mode={learningMode}
+          sidebarCollapsed={ctx.sidebarCollapsed}
+          onUseExample={ctx.onUseTourExample}
+          onOpenSettings={ctx.openConnectionSettings}
+          onClose={closeOnboarding}
+        />
+      )}
       {cmdOpen && (
         <CommandPalette
           open={cmdOpen}
@@ -256,6 +264,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onRecheckRuntimes={handleRecheck}
           onOpenInspector={() => setInspectorOpen(true)}
           onOpenSetup={() => setSetupOpen(true)}
+          onOpenWalkthrough={() => setOnboarding("welcome")}
           onOpenUsage={() => setUsageOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenLabs={ctx.onOpenLabs}
@@ -288,13 +297,16 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
         />
       )}
 
-      {onboardingOpen && (
+      {onboarding === "welcome" && (
         <OnboardingModal
           defaultMode={learnerProfile.defaultMode}
           agentId={agentId}
           statuses={agentStatuses}
-          statusKnown={ctx.statusKnown}
-          onFinish={(showTour, mode, agent) => {
+          checking={!ctx.statusLoaded || rechecking}
+          statusError={ctx.statusError}
+          settingsOpen={settingsOpen}
+          onOpenSettings={ctx.openConnectionSettings}
+          onFinish={(destination, mode, agent) => {
             if (mode) {
               try { localStorage.setItem(analyticsNoticeKey, "seen"); } catch { /* Storage unavailable */ }
               setLearningMode(mode);
@@ -303,8 +315,12 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
               try { localStorage.setItem("mellon:default-agent", agent); } catch { /* Session only */ }
               if (agent !== agentId) handleAgentChange(agent);
             }
-            complete(mode);
-            setTour(showTour);
+            const defaultMode = mode ?? learnerProfile.defaultMode;
+            if (!learnerProfile.onboardingCompleted || defaultMode !== learnerProfile.defaultMode) {
+              handleLearnerProfileChange({ ...learnerProfile, defaultMode, onboardingCompleted: true });
+            }
+            if (destination) setOnboarding(destination);
+            else closeOnboarding();
           }}
         />
       )}
@@ -611,7 +627,7 @@ export const WorkspaceModals = React.memo(function WorkspaceModals({
           onKeybindsChange={handleKeybindsChange}
           learnerProfile={learnerProfile}
           onLearnerProfileChange={handleLearnerProfileChange}
-          onReplayWalkthrough={() => setOnboardingOpen(true)}
+          onReplayWalkthrough={() => setOnboarding("welcome")}
           onOpenUsage={() => setUsageOpen(true)}
           onOpenInspector={() => setInspectorOpen(true)}
           initialSection={ctx.settingsSection}

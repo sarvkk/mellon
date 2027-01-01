@@ -1,14 +1,11 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { ArrowUpLeft, Clock3, FlaskConical, RefreshCw, Route } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { WorkspaceShellContext } from "./workspace-types";
 import { Continuation } from "./Continuation";
-
-const OfflineExercise = dynamic(() => import("./OfflineExercise").then(m => m.OfflineExercise), { ssr: false });
 
 export function EmptyStudyState({
   ctx,
@@ -27,11 +24,10 @@ export function EmptyStudyState({
     setupRequired,
     prepareStarter,
     rechecking,
-    setOnboardingOpen,
+    setOnboarding,
     starterItems,
   } = ctx;
 
-  const [exerciseOpen, setExerciseOpen] = React.useState(false);
   const [signingInGrok, setSigningInGrok] = React.useState(false);
   const [loginError, setLoginError] = React.useState("");
   const hasReturn = Boolean(ctx.continuation || dueReviewConcepts.length);
@@ -117,14 +113,13 @@ export function EmptyStudyState({
       )}
 
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-dim">
-        <button type="button" onClick={() => setExerciseOpen(true)} className="inline-flex items-center gap-1.5 rounded-md px-1 py-2 hover:text-ink">
+        <button type="button" onClick={() => setOnboarding("exercise")} className="inline-flex items-center gap-1.5 rounded-md px-1 py-2 hover:text-ink">
           <FlaskConical className="size-3.5" aria-hidden />Try an offline exercise
         </button>
-        <button type="button" onClick={() => setOnboardingOpen(true)} className="inline-flex items-center gap-1.5 rounded-md px-1 py-2 hover:text-ink">
+        <button type="button" onClick={() => setOnboarding("welcome")} className="inline-flex items-center gap-1.5 rounded-md px-1 py-2 hover:text-ink">
           <Route className="size-3.5" aria-hidden />Take a tour
         </button>
       </div>
-      {exerciseOpen && <OfflineExercise onClose={() => setExerciseOpen(false)} />}
     </div>
   );
 }

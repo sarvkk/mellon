@@ -38,7 +38,7 @@ export function useWorkspaceUiState() {
   const [snoozedOpen, setSnoozedOpen] = React.useState(false);
   const [notesOpen, setNotesOpen] = React.useState(false);
   const [setupOpen, setSetupOpen] = React.useState(false);
-  const [onboardingOpen, setOnboardingOpen] = React.useState(false);
+  const [onboarding, setOnboarding] = React.useState<"welcome" | "tour" | "exercise" | null>(null);
   const [graphOpen, setGraphOpen] = React.useState(false);
   const [graphScope, setGraphScope] = React.useState<"track" | "all">("all");
   const [graphConceptId, setGraphConceptId] = React.useState<string | null>(null);
@@ -116,8 +116,8 @@ export function useWorkspaceUiState() {
     setNotesOpen,
     setupOpen,
     setSetupOpen,
-    onboardingOpen,
-    setOnboardingOpen,
+    onboarding,
+    setOnboarding,
     graphOpen,
     setGraphOpen,
     graphScope,

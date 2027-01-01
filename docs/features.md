@@ -2,15 +2,22 @@
 
 ## First launch, tour, and learner profile
 
-Mellon opens with an editable prompt. Pick an example to fill it in, or
-choose **Try an offline exercise** to study without an agent. **Take a tour**
-opens `OnboardingModal`, an optional 4-step setup (starting study mode,
-detected default agent, light/dark/system theme mode and preset preview, and
-optional analytics consent). Press `Ctrl/Cmd + Enter` to advance, skip setup
-at any time, or choose **Take tour** at the end to start `WorkspaceTour` — a
-non-modal 3-step anchored popover pointing at the prompt box, model picker,
-and **New track** button. The tour pauses while the model picker is open and
-closes on `Esc` or **Close tour**.
+On first launch, **Welcome to Mellon** shows a sample tutoring exchange.
+Choose **Show me around** to follow the tour in the workspace.
+
+1. Choose **Use example** to fill the empty prompt. Edit the question before you send it.
+2. Pick a study mode. You can also type `/` in an empty prompt to switch modes.
+3. Choose a model. If you need to connect one, open **Agents** for install and sign-in instructions or **Providers** for a local server or API key. Close settings to resume the tour.
+4. Find **New track** in the sidebar. Mellon saves each conversation as a separate track.
+5. Open **Tools** for study packs and recall drills. Choose **Finish** to return to your question.
+
+Press `Enter` in the prompt to send your question to the selected model.
+To practice without a model, choose **Try an offline exercise** on the welcome screen.
+**Set up Mellon** lets you pick a default study mode, agent, and theme. Analytics are optional and off by default.
+
+Choose **Skip for now** or press `Esc` to dismiss the welcome screen. Mellon remembers that choice and leaves existing tracks and drafts open on launch.
+To return, choose **Take a tour** below an empty prompt or **Settings → Learning → Replay tour**.
+You can also search for `walkthrough` with `⌘K` on Mac or `Ctrl+K` on Windows or Linux.
 
 Returning learners can resume a track or review due questions below the
 composer. Open **Focus topics** in the sidebar to start a new track from a
@@ -60,7 +67,7 @@ metadata upfront and lazily hydrates individual track turns on demand via
 `GET /api/workspace/tracks/[trackId]`.
 
 Start with one of six learning modes (`/explain`, `/plan`, `/feynman`, `/quiz`,
-`/code`, or `/crucible`). Empty tracks hide the runtime and model controls.
+`/code`, or `/crucible`). You can choose a model before your first message.
 Once the conversation starts, you can choose a runtime, model, reasoning effort,
 and session mode in the composer, inspect turn details inline, or switch a
 track's runtime via the **Agent handoff** dialog (which lets you toggle recent

@@ -22,6 +22,7 @@ export function StudyModePicker({ learningMode, setLearningMode }: {
   return (
     <Popover.Root open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
       <Popover.Trigger
+        data-tour="mode"
         aria-label={`Study mode: ${activeIntent.verb} (/${activeIntent.mode})`}
         className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-dim transition-colors hover:bg-panel-2 hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
       >
