@@ -66,3 +66,12 @@ ${metadata}</mellon-concepts>`).question, "What comes next?");
   assert.equal(context(`Done.
 ${metadata}`).action, "Continue track");
 });
+
+test("a dismissed return point stays dismissed before its turns load", () => {
+  const track = {id: "t", title: "Name", updatedAt: old, agentId: "codex" as const};
+  const turn = {id: "a", answerMarkdown: "What comes next?"} as Parameters<typeof trackContext>[1][number];
+  const loaded = trackContext(track, [turn]).returnKey;
+  assert.equal(trackContext(track, [], "", true, 1).returnKey, loaded);
+  assert.notEqual(trackContext(track, [turn, {...turn, id: "b"}]).returnKey, loaded);
+  assert.notEqual(trackContext(track, [turn], "A draft").returnKey, loaded);
+});

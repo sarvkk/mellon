@@ -320,7 +320,8 @@ export function useMellonWorkspace() {
       const unloaded =
         !Object.prototype.hasOwnProperty.call(rs.turnsByTrack, t.id) &&
         (rs.turnCountsByTrack[t.id] ?? 0) > 0;
-      return trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id], unloaded);
+      return trackContext(t, rs.turnsByTrack[t.id] ?? [], rs.draftsByTrack[t.id], unloaded,
+        unloaded ? rs.turnCountsByTrack[t.id] : undefined);
     })
     .sort((a,b) => b.at - a.at), [rs.sessions, rs.turnsByTrack, rs.turnCountsByTrack, rs.draftsByTrack, ws.activeProject]);
   const [arrival] = React.useState(Date.now);

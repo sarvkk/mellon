@@ -108,6 +108,10 @@
   --kg-label-bg: color-mix(in srgb, var(--bg) 88%, transparent);
 }
 
+.dark[data-theme="true-dark"] {
+  --sidebar-accent: color-mix(in srgb, var(--fg) 10%, var(--sidebar));
+}
+
 [data-slot="dialog-overlay"], [data-slot="drawer-overlay"] {
   background-color: color-mix(in srgb, var(--scrim) calc(var(--glass-opacity, 0.59) * 100%), transparent);
 }

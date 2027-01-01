@@ -82,10 +82,10 @@ export function useFeedScroll(params: {
     (behavior: ScrollBehavior = "smooth") => {
       const el = feedScrollRef.current;
       if (!el) return;
-      el.scrollTo({top: el.scrollHeight, behavior});
       if (turnsRef.current.length > 0) {
         turnsVirtualizer.scrollToIndex(turnsRef.current.length - 1, {align: "end"});
       }
+      el.scrollTo({top: el.scrollHeight, behavior});
       isNearBottomRef.current = true;
       setIsNearBottom(true);
     },
@@ -112,13 +112,14 @@ export function useFeedScroll(params: {
     if (!el) return;
     const content = el.firstElementChild;
     if (!content || typeof ResizeObserver === "undefined") return;
-    // Virtualizer item measurements and streaming markdown change scrollHeight
-    // asynchronously. Keep the feed pinned while the user is at the bottom so
-    // trailing lines never sit hidden behind the floating prompt dock.
+    // Virtualizer item measurements, streaming markdown, and dock height
+    // changes alter scrollHeight/clientHeight asynchronously. Keep the feed
+    // pinned while the user is at the bottom so trailing lines stay in view.
     const observer = new ResizeObserver(() => {
       if (isNearBottomRef.current) pinToBottom();
     });
     observer.observe(content);
+    observer.observe(el);
     return () => observer.disconnect();
   }, [hasTurns, feedScrollRef, pinToBottom]);
 

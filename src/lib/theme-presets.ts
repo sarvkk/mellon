@@ -51,7 +51,7 @@ function palette(
 export const THEME_PRESETS = [
   {
     id: "mellon", label: "Mellon", radius: 10,
-    dark: palette("#090b0e", "#16191e", "#0f1216", "#33383f", "#edf0ed", "#d5f46a", "#151910"),
+    dark: palette("#090b0e", "#16191e", "#1a1d22", "#33383f", "#edf0ed", "#d5f46a", "#151910"),
     light: palette("#fafbf7", "#ffffff", "#eef1e8", "#cdd4c3", "#20251b", "#4c6510"),
   },
   {
@@ -61,7 +61,11 @@ export const THEME_PRESETS = [
   },
   {
     id: "true-dark", label: "True Dark", radius: 5,
-    dark: palette("#000000", "#121212", "#080808", "#363636", "#eeeeee", "#88beff", "#071421"),
+    // Neutral grays over black, like T3 Code. The accent stays out of message bubbles.
+    dark: {
+      ...palette("#000000", "#161616", "#111111", "#292929", "#f5f5f5", "#8aa9ff", "#0b1430"),
+      muted: "#a3a3a3", message: "#1e1e1e",
+    },
     light: palette("#fafafa", "#ffffff", "#eeeeee", "#cecece", "#1b1b1b", "#195997"),
   },
   {
