@@ -1,31 +1,39 @@
-import { X } from "lucide-react";
+import { BookOpen, FlaskConical, History, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import type { WorkspaceShellContext } from "./workspace-types";
 
 export function Continuation({ctx, compact = false}: {ctx: WorkspaceShellContext; compact?: boolean}) {
   const item = ctx.continuation;
   if (!item) return null;
   const question = item.question?.replace(/^Question:\s*/i, "");
+  const Icon = item.kind === "lab" ? FlaskConical : item.kind === "reader" ? BookOpen : History;
   return (
-    <section aria-label="Continue studying" className={compact ? "flex items-center gap-2 p-1" : "flex items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2"}>
-      <button type="button" onClick={item.resume} className="min-w-0 flex-1 rounded-md p-1 text-left hover:bg-panel-2">
-        <span className="flex items-baseline gap-2 text-xs">
+    <section aria-label="Continue studying" className={compact ? "py-1" : "mb-2"}>
+      <div className={cn("flex items-center gap-0.5", !compact && "w-fit max-w-full rounded-full border border-line bg-panel p-0.5")}>
+        <button type="button" onClick={item.resume}
+          className={cn("flex h-7 min-w-0 items-center gap-2 px-2.5 text-left text-xs transition-colors hover:bg-panel-2", compact ? "flex-1 rounded-md" : "rounded-full")}>
+          <Icon className="size-3.5 shrink-0 text-brand" aria-hidden />
           <span className="shrink-0 font-medium text-ink">{item.action}</span>
-          <span className="truncate text-dim">{item.title}</span>
-        </span>
-        {question ? (
-          <span className="mt-0.5 line-clamp-2 text-sm font-medium leading-snug text-ink">
-            {question.split(/(`[^`\n]+`)/).map((part, index) =>
-              index % 2 === 0 ? part : (
-                <code key={index} className="rounded bg-panel-2 px-1 font-mono text-[0.9em]">
-                  {part.slice(1, -1)}
-                </code>
-              ),
-            )}
-          </span>
-        ) : item.detail && <span className="block truncate text-xs text-dim">{item.detail}</span>}
-        {item.error && <span role="alert" className="text-xs text-danger">{item.error}</span>}
-      </button>
-      <button type="button" aria-label="Dismiss continuation" onClick={item.dismiss} className="rounded-md p-2 hover:bg-panel-2"><X className="size-4" /></button>
+          {/* The header already shows this track's title, so the question gets the room. */}
+          <span className={question ? "sr-only" : "truncate text-dim"}>{item.title}</span>
+          {question ? (
+            <span className="truncate text-dim">
+              {question.split(/(`[^`\n]+`)/).map((part, index) =>
+                index % 2 === 0 ? part : (
+                  <code key={index} className="rounded bg-panel-2 px-1 font-mono text-[0.9em]">
+                    {part.slice(1, -1)}
+                  </code>
+                ),
+              )}
+            </span>
+          ) : item.detail && <span className="hidden truncate text-dim sm:block">{item.detail}</span>}
+        </button>
+        <button type="button" aria-label="Dismiss continuation" onClick={item.dismiss}
+          className={cn("inline-flex size-7 shrink-0 items-center justify-center text-dim transition-colors hover:bg-panel-2 hover:text-ink", compact ? "rounded-md" : "rounded-full")}>
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
+      {item.error && <p role="alert" className="mt-1 px-2.5 text-xs text-danger">{item.error}</p>}
     </section>
   );
 }

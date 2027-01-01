@@ -112,15 +112,16 @@ export function useContinuation(scope: string, activeId: string, tracks: TrackCo
   const linked = tracks.find(t => t.trackId === item?.trackId);
   const task = item && (!activeId || item.trackId === activeId) && (!item.trackId || linked) && item.at >= (latest?.at ?? 0) ? item.task : undefined;
   const track = task ? linked : latest;
-  const id = task ? String(item?.at) : JSON.stringify([track?.trackId, track?.turnId, track?.action]);
+  const id = task ? String(item?.at) : track?.returnKey ?? "";
   const [resumed, setResumed] = React.useState("");
   const visible = saved?.key === key && !(activeId && resumed === id) && saved.dismissed !== id && (task || track);
   const continuation = visible ? {
+    kind: task?.kind,
     action: task?.kind === "lab" ? "Resume lab" : task ? "Continue reading" : activeId ? track?.action : "Continue studying",
     title: task?.kind === "lab" ? task.title : task ? task.doc.title : track?.title,
     question: !task && activeId ? track?.question : undefined,
     detail: task?.kind === "reader" ? task.doc.sections.find(s => s.id === task.sectionId)?.heading
-      : task ? "Open the saved lab draft" : activeId ? track?.attempt : undefined,
+      : !task && activeId ? track?.attempt : undefined,
     error,
     dismiss() {
       setSaved({key, item, dismissed: id});

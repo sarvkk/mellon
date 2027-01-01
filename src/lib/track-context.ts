@@ -19,6 +19,7 @@ export function trackContext(
   turns: HarnessTurn[],
   draft = "",
   unloaded = false,
+  turnCount = turns.length,
 ) {
   const last = turns.at(-1);
   const answer = visibleAnswerMarkdown(last?.answerMarkdown ?? "")
@@ -29,6 +30,8 @@ export function trackContext(
     ? Boolean(draft.trim())
     : Boolean(draft.trim() || question || last?.isStreaming || !answer || /^(Error:|Could not run )/.test(answer));
   return {
+    // Identifies this return point whether or not the track's turns are loaded.
+    returnKey: JSON.stringify([track.id, turnCount, Boolean(draft.trim())]),
     trackId: track.id, turnId: last?.id, title: track.title, mode: last?.learningMode,
     at: Date.parse(last?.createdAt ?? track.updatedAt) || 0,
     question, attempt, unfinished, hasDraft: Boolean(draft.trim()),
